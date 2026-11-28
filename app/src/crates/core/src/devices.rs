@@ -99,7 +99,9 @@ pub fn load_le(dir: &Path) -> Vec<SavedDevice> {
     load_all(dir).into_iter().filter(|d| d.le_audio).collect()
 }
 
-fn save_kind(dir: &Path, address: &str, name: &str, le_audio: bool) -> std::io::Result<()> {
+/// `rename`: a saved device takes `name` (else it keeps its own, the one
+/// the user may have chosen)
+fn save_kind(dir: &Path, address: &str, name: &str, le_audio: bool, rename: bool) -> std::io::Result<()> {
     let mut devices = load_all(dir);
     let address = address.to_uppercase();
     // Another earbud of a saved pair: the same device
@@ -108,7 +110,7 @@ fn save_kind(dir: &Path, address: &str, name: &str, le_audio: bool) -> std::io::
         && saved_set_member(dir, &devices, &address);
     match devices.iter_mut().find(|d| d.address == address && d.le_audio == le_audio) {
         Some(d) => {
-            if !name.is_empty() {
+            if rename && !name.is_empty() {
                 d.name = name.to_string();
             }
         }
@@ -145,7 +147,13 @@ fn remove_kind(dir: &Path, address: &str, le_audio: bool) -> std::io::Result<()>
 
 /// Adds or renames a classic device (an empty name keeps the known one)
 pub fn save(dir: &Path, address: &str, name: &str) -> std::io::Result<()> {
-    save_kind(dir, address, name, false)
+    save_kind(dir, address, name, false, true)
+}
+
+/// Adds a classic device not saved yet; a saved one keeps its name (issue
+/// #627: a stream started with the profile's older name undid a rename)
+pub fn add(dir: &Path, address: &str, name: &str) -> std::io::Result<()> {
+    save_kind(dir, address, name, false, false)
 }
 
 /// Forgets a classic device (its LE Audio entry stays)
@@ -155,7 +163,12 @@ pub fn remove(dir: &Path, address: &str) -> std::io::Result<()> {
 
 /// Adds or renames an LE Audio device (an empty name keeps the known one)
 pub fn save_le(dir: &Path, address: &str, name: &str) -> std::io::Result<()> {
-    save_kind(dir, address, name, true)
+    save_kind(dir, address, name, true, true)
+}
+
+/// Adds an LE Audio device not saved yet; a saved one keeps its name
+pub fn add_le(dir: &Path, address: &str, name: &str) -> std::io::Result<()> {
+    save_kind(dir, address, name, true, false)
 }
 
 /// Forgets an LE Audio device (its classic entry stays)
@@ -326,6 +339,21 @@ mod tests {
         assert_eq!(load(&dir).len(), 1);
         // No LE Audio device: no file of them
         assert!(!paths::le_devices_file(&dir).exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_stream_keeps_the_name_the_user_chose() {
+        let dir = temp_dir("keep-name");
+        add(&dir, "AA:BB:CC:DD:EE:FF", "AirPods Pro").unwrap();
+        save(&dir, "AA:BB:CC:DD:EE:FF", "My AirPods").unwrap();
+        // The stream starts with the name its profile kept
+        add(&dir, "AA:BB:CC:DD:EE:FF", "AirPods Pro").unwrap();
+        assert_eq!(load(&dir)[0].name, "My AirPods");
+        add_le(&dir, "AA:BB:CC:DD:EE:FF", "AirPods Pro").unwrap();
+        save_le(&dir, "AA:BB:CC:DD:EE:FF", "My AirPods LE").unwrap();
+        add_le(&dir, "AA:BB:CC:DD:EE:FF", "AirPods Pro").unwrap();
+        assert_eq!(load_le(&dir)[0].name, "My AirPods LE");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
