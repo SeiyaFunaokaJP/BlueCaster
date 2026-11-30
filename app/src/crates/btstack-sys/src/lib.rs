@@ -31,6 +31,7 @@ mod att;
 mod callbacks;
 pub mod consts;
 mod ctkd;
+mod early_att;
 mod encryption_gate;
 pub mod events;
 mod ffi;

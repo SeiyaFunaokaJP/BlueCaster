@@ -1536,6 +1536,10 @@ impl HciBackend for UsbTransport {
         Some(descriptors(&o.device))
     }
 
+    fn has_split_usb_rx(&self) -> bool {
+        true
+    }
+
     fn is_h2(&self) -> bool {
         // Decided before open: with SCO wanted (module docs, SCO)
         self.sco

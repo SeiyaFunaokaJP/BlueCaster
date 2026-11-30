@@ -60,6 +60,7 @@ use crate::consts::{
     HCI_EVENT_PACKET, HCI_OPCODE_READ_LOCAL_SUPPORTED_COMMANDS, HCI_OPCODE_READ_LOCAL_SUPPORTED_FEATURES,
     HCI_OPCODE_WRITE_LE_HOST_SUPPORTED, OGF_LE_CONTROLLER, TIMER_ENCRYPTION_GATE,
 };
+use crate::early_att::EarlyAtt;
 use crate::encryption_gate::{Gate, HOLD_LIMIT_MS};
 use crate::{GENERATION, WAKE_APP, WAKE_FLAGS, post_wake};
 
@@ -97,6 +98,10 @@ pub trait HciBackend: Send {
     /// The open device's USB descriptors, for a chip report
     fn usb_descriptors(&mut self) -> Option<UsbDescriptors> {
         None
+    }
+    /// Whether events and ACL arrive over independent USB pipes.
+    fn has_split_usb_rx(&self) -> bool {
+        false
     }
     /// Whether this backend is an "H2" (USB isochronous) transport: BTstack
     /// then sizes SCO payloads to 3 ms of audio, takes
@@ -289,6 +294,7 @@ thread_local! {
     /// The controller's address resolution is hidden from BTstack (module
     /// docs)
     static RESOLUTION_HIDDEN: Cell<bool> = const { Cell::new(true) };
+    static EARLY_ATT: RefCell<EarlyAtt> = RefCell::new(EarlyAtt::default());
     /// Channel requests held until their link is encrypted
     /// ([`crate::encryption_gate`])
     static GATE: RefCell<Gate> = RefCell::new(Gate::default());
@@ -553,6 +559,7 @@ pub(crate) fn loss_expected() -> bool {
 
 /// Clears what a previous run left
 pub(crate) fn reset() {
+    EARLY_ATT.with(|rx| *rx.borrow_mut() = EarlyAtt::default());
     let mut q = RX.lock().unwrap_or_else(|e| e.into_inner());
     if !q.packets.is_empty() {
         tracing::debug!(target: "hci", "transport reset: {} queued packet(s) dropped", q.packets.len());
@@ -642,6 +649,7 @@ pub(crate) fn open() -> bool {
 }
 
 pub(crate) fn close() {
+    EARLY_ATT.with(|rx| *rx.borrow_mut() = EarlyAtt::default());
     tracing::debug!(target: "hci", "HCI transport closing (open {})", OPEN.with(|o| o.get()));
     OPEN.with(|o| o.set(false));
     BACKEND.with(|b| {
@@ -660,6 +668,7 @@ pub(crate) fn uninstall() {
 
 /// Raw mode on or off ([`crate::Stack::raw_begin`])
 pub(crate) fn set_raw(on: bool) {
+    EARLY_ATT.with(|rx| *rx.borrow_mut() = EarlyAtt::default());
     RAW.with(|r| r.set(on));
     if !on {
         // The loader's "packet sent" reports are not BTstack's: HCI would
@@ -709,7 +718,15 @@ pub(crate) fn send(packet_type: u8, packet: &[u8]) -> bool {
     if packet_type == HCI_COMMAND_DATA_PACKET {
         GATE.with(|g| g.borrow_mut().on_command(packet));
     }
-    let ok = BACKEND.with(|b| b.borrow_mut().as_mut().is_some_and(|b| b.send(packet_type, packet)));
+    let ok = BACKEND.with(|backend| {
+        let mut backend = backend.borrow_mut();
+        let Some(backend) = backend.as_mut() else { return false };
+        let sent = backend.send(packet_type, packet);
+        if packet_type == HCI_COMMAND_DATA_PACKET && backend.has_split_usb_rx() {
+            EARLY_ATT.with(|rx| rx.borrow_mut().command(packet, sent));
+        }
+        sent
+    });
     tracing::trace!(target: "hci", "send type 0x{packet_type:02X}, {} bytes: {ok}", packet.len());
     ok
 }
@@ -753,16 +770,29 @@ pub(crate) fn pump(mut raw: impl FnMut(u8, &[u8])) {
         if RAW.with(|r| r.get()) {
             tracing::trace!(target: "hci", "raw deliver type 0x{packet_type:02X}, {} bytes", buf.len());
             raw(packet_type, &buf);
+        } else if packet_type == HCI_ACL_DATA_PACKET
+            && EARLY_ATT.with(|rx| rx.borrow_mut().hold(&buf, std::time::Instant::now(), acl_registered))
+        {
+            tracing::debug!(target: "hci", "holding an ATT packet until LE Connection Complete");
         } else if packet_type == HCI_ACL_DATA_PACKET && gate_hold(&buf) {
             // Kept by the gate until its link is encrypted
         } else {
             let event = packet_type == HCI_EVENT_PACKET;
-            if event {
+            let early = if event {
                 GATE.with(|g| g.borrow_mut().on_event(&buf));
-            }
+                EARLY_ATT.with(|rx| rx.borrow_mut().event(&buf, std::time::Instant::now()))
+            } else {
+                None
+            };
             deliver(packet_type, &mut buf, le_hidden());
             if event {
                 gate_release(false);
+            }
+            if let Some((handle, mut acl)) = early
+                && acl_registered(handle)
+            {
+                tracing::debug!(target: "hci", "delivering held ATT on registered LE handle 0x{handle:04x}");
+                deliver(HCI_ACL_DATA_PACKET, &mut acl, le_hidden());
             }
         }
         let mut q = RX.lock().unwrap_or_else(|e| e.into_inner());
@@ -770,6 +800,11 @@ pub(crate) fn pump(mut raw: impl FnMut(u8, &[u8])) {
             q.free.push(buf);
         }
     }
+}
+
+fn acl_registered(handle: u16) -> bool {
+    // SAFETY: on the run loop. The shim returns -1 for an absent connection.
+    unsafe { crate::ffi::bluecaster_acl_encryption_key_size(handle) >= 0 }
 }
 
 /// Holds `acl` back if its link is not encrypted yet (true)
@@ -876,6 +911,40 @@ fn deliver(packet_type: u8, buf: &mut [u8], hidden: bool) {
 mod tests {
     use super::*;
     use crate::consts::{HCI_ACL_DATA_PACKET, HCI_ISO_DATA_PACKET};
+
+    #[test]
+    fn split_usb_receive_arms_early_att_even_without_sco() {
+        struct Backend(bool);
+
+        impl HciBackend for Backend {
+            fn is_async(&self) -> bool {
+                true
+            }
+            fn open(&mut self, _: Upstream) -> Result<(), String> {
+                Ok(())
+            }
+            fn close(&mut self) {}
+            fn send(&mut self, _: u8, _: &[u8]) -> bool {
+                true
+            }
+            fn has_split_usb_rx(&self) -> bool {
+                self.0
+            }
+        }
+
+        let command = [0x43, 0x20, 0];
+        let request = [0x10, 0x20, 11, 0, 7, 0, 4, 0, 8, 1, 0, 0xff, 0xff, 0x3a, 0x2b];
+        // LE Audio enables controller LE commands before installing the backend.
+        LE_HIDDEN.with(|hidden| hidden.set(false));
+        for split_usb in [false, true] {
+            BACKEND.with(|b| *b.borrow_mut() = Some(Box::new(Backend(split_usb))));
+            assert_eq!(kind(), TransportKind::Async);
+            assert!(send(HCI_COMMAND_DATA_PACKET, &command));
+            let held = EARLY_ATT.with(|rx| rx.borrow_mut().hold(&request, std::time::Instant::now(), |_| false));
+            assert_eq!(held, split_usb);
+            uninstall();
+        }
+    }
 
     #[test]
     fn address_resolution_is_read_from_the_supported_commands() {
