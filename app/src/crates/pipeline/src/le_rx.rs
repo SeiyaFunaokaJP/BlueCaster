@@ -488,12 +488,9 @@ fn run(
     stats: &MicStats,
 ) {
     while !stop.load(Ordering::Acquire) {
-        let mut any = false;
         while let Ok(sdu) = consumer.pop() {
             decoder.push(&sdu);
-            any = true;
-        }
-        if any {
+            // Release ready frames before a burst can fill the jitter buffer.
             decoder.process(out.as_mut());
         }
         std::thread::sleep(POLL);
@@ -665,19 +662,20 @@ mod tests {
             stats: Arc::default(),
         };
         let out = Collect::default();
-        let p = LeRxPipeline::start(rx, Box::new(out.clone())).unwrap();
-        assert_eq!(p.sample_rate(), 16000);
-        for (i, f) in tone_frames(12).iter().enumerate() {
+        // Queue a burst larger than the jitter buffer before the thread starts.
+        for (i, f) in tone_frames(24).iter().enumerate() {
             producer.push(sdu(0, i as u16, 0, f)).unwrap();
         }
+        let p = LeRxPipeline::start(rx, Box::new(out.clone())).unwrap();
+        assert_eq!(p.sample_rate(), 16000);
         for _ in 0..500 {
-            if p.stats().frames_out == 10 {
+            if p.stats().frames_out == 22 {
                 break;
             }
             std::thread::sleep(Duration::from_millis(2));
         }
         let c = p.stop();
-        assert_eq!((c.sdus, c.frames_out), (12, 10));
-        assert_eq!(out.0.lock().unwrap().len(), 1600);
+        assert_eq!((c.sdus, c.frames_out, c.resyncs), (24, 22, 0));
+        assert_eq!(out.0.lock().unwrap().len(), 3520);
     }
 }
