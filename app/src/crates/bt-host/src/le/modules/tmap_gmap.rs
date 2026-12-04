@@ -474,6 +474,26 @@ impl LeGroupHooks for TmapGmapHooks {
             // Still low latency, the BAP way: every BAP sink takes the "_1"
             // presets (issue #86: EarFun earbuds have no GMAP role)
             request.preset_order = low_latency_first(&request.preset_order);
+            // LC3 LL with an explicit 16 kHz mic can use Game playback
+            // on sinks that advertise the context without a GMAP role.
+            if request.conversational && request.source_rate == Some(16000) {
+                let ids = devices.to_vec();
+                let game_available = host
+                    .le_run(RUN_TIMEOUT, move |ctx| {
+                        !ids.is_empty()
+                            && ids.iter().all(|&id| {
+                                ctx.device(id).is_some_and(|d| d.available_sink_contexts & CONTEXT_GAME != 0)
+                            })
+                    })
+                    .unwrap_or(false);
+                if game_available {
+                    let duplex_presets = ["48_5_1", "48_3_1"];
+                    request.preset_order.retain(|name| !duplex_presets.contains(&name.as_str()));
+                    request.preset_order.splice(..0, duplex_presets.map(String::from));
+                    request.contexts = CONTEXT_GAME;
+                    request.sinks_follow_microphone = false;
+                }
+            }
             tracing::info!(
                 "LE Audio: GMAP: not used: {why}; BAP low latency first ({})",
                 request.preset_order.iter().take_while(|n| n.ends_with("_1")).cloned().collect::<Vec<_>>().join(", ")

@@ -583,8 +583,15 @@ pub fn plan_stream(
         .map(|(d, _)| d.available_sink_contexts)
         .collect();
     let mic_contexts_everywhere = available.iter().fold(request.source_contexts, |c, a| c & a) != 0;
-    let requested =
-        if source.is_some() && mic_contexts_everywhere { request.source_contexts } else { request.contexts };
+    let game = crate::defs::CONTEXT_GAME;
+    let game_duplex = request.contexts == game
+        && matches!(preset.name.as_str(), "48_5_1" | "48_3_1")
+        && available.iter().all(|contexts| contexts & game != 0);
+    let requested = if source.is_some() && mic_contexts_everywhere && !game_duplex {
+        request.source_contexts
+    } else {
+        request.contexts
+    };
     Ok(StreamPlan {
         preset: preset.clone(),
         cig_id: 1,
@@ -1250,6 +1257,28 @@ mod tests {
         let dir = p.cis[0].source_ase.unwrap();
         assert_eq!(dir.allocation, FL);
         assert_eq!(source_codec_config_ltvs(&p, &dir), [2, 1, 6, 2, 2, 1, 5, 3, 1, 0, 0, 0, 3, 4, 80, 0, 2, 5, 1]);
+    }
+
+    #[test]
+    fn game_duplex_uses_smaller_playback_preset_when_needed() {
+        let mut device = with_mic(sink(1, FL | FR, 2, 0x03), FL);
+        device.sink_pacs[0].caps.frame_durations |= FD_BIT_7500US;
+        device.source_pacs[0].caps.frame_durations |= FD_BIT_7500US;
+        device.source_pacs[0].caps.min_octets = 30;
+        let request = StreamRequest {
+            preset_order: vec!["48_5_1".into(), "48_3_1".into()],
+            contexts: CONTEXT_GAME,
+            source_rate: Some(16000),
+            sinks_follow_microphone: false,
+            ..conversational()
+        };
+        for (max_octets, expected) in [(117, "48_5_1"), (90, "48_3_1")] {
+            device.sink_pacs[0].caps.max_octets = max_octets;
+            let p = plan(std::slice::from_ref(&device), &request, EMU_ISO).unwrap();
+            assert_eq!((p.preset.name.as_str(), p.contexts), (expected, CONTEXT_GAME));
+            let mic = p.source.unwrap();
+            assert_eq!((mic.preset.name.as_str(), mic.contexts), ("16_1_1", CONTEXT_CONVERSATIONAL));
+        }
     }
 
     #[test]
