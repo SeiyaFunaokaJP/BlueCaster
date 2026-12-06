@@ -396,6 +396,7 @@ mod tests {
                 "sound and screens",
                 settings_call(|x| {
                     x.dev_features.crossfeed = true;
+                    x.dev_features.swap_channels = true;
                     x.dev_features.developer_codecs = true;
                     x.dev_features.tws = true;
                     x.dev_features.measure = true;

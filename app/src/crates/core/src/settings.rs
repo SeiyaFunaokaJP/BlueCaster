@@ -732,6 +732,12 @@ impl Settings {
         self.debug_mode && self.dev_features.crossfeed
     }
 
+    /// A device's left and right swapped in force: developer mode with
+    /// Features > Swap L/R on
+    pub fn swap_channels(&self) -> bool {
+        self.debug_mode && self.dev_features.swap_channels
+    }
+
     /// The codecs of developer mode (Opus 05, Samsung SSC) offered and used
     pub fn developer_codecs(&self) -> bool {
         self.debug_mode && self.dev_features.developer_codecs
@@ -864,8 +870,9 @@ mod tests {
         .unwrap();
         assert_eq!(s.dev_features, ipc::DevFeatures::default());
         assert!(!s.afh_blend() && !s.crossfeed() && !s.developer_codecs() && s.shared_radio().is_none());
+        assert!(!s.swap_channels());
         s.dev_features = ipc::DevFeatures::ALL_ON;
-        assert!(s.afh_blend() && s.crossfeed() && s.developer_codecs());
+        assert!(s.afh_blend() && s.crossfeed() && s.developer_codecs() && s.swap_channels());
         assert!(s.shared_radio().is_some());
         s.dev_features = ipc::DevFeatures {
             peripherals: false,
@@ -881,7 +888,7 @@ mod tests {
         // Developer mode off: none of them, whatever the switches say
         s.dev_features = ipc::DevFeatures::ALL_ON;
         s.debug_mode = false;
-        assert!(!s.afh_blend() && !s.crossfeed() && !s.developer_codecs());
+        assert!(!s.afh_blend() && !s.crossfeed() && !s.developer_codecs() && !s.swap_channels());
         // LE Audio is not one of them any more
         assert!(s.le_audio() && s.dual_mode());
     }

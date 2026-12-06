@@ -467,26 +467,16 @@ impl Adapter {
     }
 
     fn head() -> Div {
-        div()
-            .flex()
-            .items_center()
-            .gap(theme::S3)
-            .min_h(px(36.))
-            .child(
-                div()
-                    .flex_1()
-                    .font_family(theme::FONT_DISPLAY)
-                    .text_size(theme::FS_PAGE)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(t("ui.nav.adapter")),
-            )
-            .child(
-                div().flex().flex_wrap().gap(theme::S2).child(
-                    ui::button("adapter-restart", t("ui.adapter.restart"), ButtonKind::Default)
-                        .icon(icon(IconName::ArrowReset))
-                        .on_click(|_, _, cx| app::send(Method::AdapterRestart, cx)),
-                ),
-            )
+        ui::page_head(
+            t("ui.nav.adapter"),
+            Some(
+                ui::button("adapter-restart", t("ui.adapter.restart"), ButtonKind::Default)
+                    .icon(icon(IconName::ArrowReset))
+                    .on_click(|_, _, cx| app::send(Method::AdapterRestart, cx))
+                    .into_any_element(),
+            ),
+            false,
+        )
     }
 
     /// The stack's state and which adapter it has open
@@ -1172,18 +1162,8 @@ impl Render for Adapter {
         // use, the choice then stands on its own below the cards
         let chip_at = chip_card(&sorted);
 
-        let mut page = div()
-            .id("adapter")
-            .size_full()
-            .flex()
-            .flex_col()
+        let mut page = ui::page_column(false)
             .gap(theme::S4)
-            .p(theme::S6)
-            .pb(theme::S8)
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            .child(ui::reveal_presses(&self.scroll))
-            .child(Adapter::head())
             .child(Adapter::stack_line(&snap, cx))
             .when(chosen_missing(&adapter.adapters, &chosen), |d| {
                 d.child(ui::banner(
@@ -1293,7 +1273,20 @@ impl Render for Adapter {
         }
         self.drawn = true;
 
-        div().relative().size_full().child(page).vertical_scrollbar(&self.scroll).into_any_element()
+        let scrolled = div()
+            .id("adapter")
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(theme::S4)
+            .p(theme::S6)
+            .pb(theme::S8)
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .child(ui::reveal_presses(&self.scroll))
+            .child(Adapter::head())
+            .child(page);
+        div().relative().size_full().child(scrolled).vertical_scrollbar(&self.scroll).into_any_element()
     }
 }
 

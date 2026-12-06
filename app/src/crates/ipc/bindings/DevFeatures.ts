@@ -12,6 +12,10 @@ export type DevFeatures = {
  */
 crossfeed: boolean, 
 /**
+ * Each device's left and right swapped (Audio Devices)
+ */
+swap_channels: boolean, 
+/**
  * Tools > Peripherals (keyboards and mice, Share with Windows): turned
  * on through a confirmation that asks for more than a click
  */

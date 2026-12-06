@@ -483,13 +483,14 @@ impl Render for DeviceSettings {
                 ))
             });
         // The equalizer and the other settings (crossfeed, Swap L/R, one earbud),
-        // each a line that opens a dialog, as the microphone adjustments'
+        // each a line that opens a dialog, as the microphone adjustments';
+        // no line for other settings while the device has none
         let sound = div()
             .flex()
             .flex_col()
             .gap(theme::S1)
             .child(super::media_eq::media_eq_line(&self.device, cx))
-            .child(super::le_channels::channels_line(&self.device, cx));
+            .children(super::le_channels::channels_line(&self.device, cx));
         let [input_source, processing] = self.input.clone();
         // A device without an input side (no microphone to show) has no
         // right halves

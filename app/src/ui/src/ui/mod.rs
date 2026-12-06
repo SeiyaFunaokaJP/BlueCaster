@@ -686,7 +686,44 @@ pub fn section(title: impl Into<SharedString>, actions: Option<AnyElement>, cx: 
 
 /// A screen: its heading, then its cards, scrolling as one
 pub fn page(id: impl Into<ElementId>, title: impl Into<SharedString>) -> Page {
-    Page { id: id.into(), title: title.into(), children: Vec::new(), scroll: None }
+    Page { id: id.into(), title: title.into(), children: Vec::new(), scroll: None, full_width: false, actions: None }
+}
+
+/// The widest a page's cards get (72rem less the page's padding)
+pub const PAGE_MAX: Pixels = px(1104.);
+
+/// A page's heading and cards one below the other, at most [`PAGE_MAX`]
+/// wide and in the middle of a wider page, so the room left over is not
+/// all on one side (`full_width`: as wide as the page)
+pub fn page_column(full_width: bool) -> Div {
+    div().flex_none().w_full().flex().flex_col().when(!full_width, |d| d.max_w(PAGE_MAX).mx_auto())
+}
+
+/// A page's heading: its title at the page's top left, wherever the cards
+/// are, and what the screen is for first (`actions`) at the right end of
+/// the cards' column ([`page_column`]), in the title's line
+pub fn page_head(title: impl Into<SharedString>, actions: Option<AnyElement>, full_width: bool) -> Div {
+    div()
+        .relative()
+        .flex_none()
+        .w_full()
+        .flex()
+        .items_center()
+        .min_h(px(36.))
+        .child(
+            div()
+                .font_family(theme::FONT_DISPLAY)
+                .text_size(theme::FS_PAGE)
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(text(title)),
+        )
+        .when_some(actions, |d, a| {
+            d.child(
+                div().absolute().inset_0().flex().items_center().child(
+                    div().w_full().flex().justify_end().when(!full_width, |d| d.max_w(PAGE_MAX).mx_auto()).child(a),
+                ),
+            )
+        })
 }
 
 /// What [`page`] makes; add the cards with `.child(..)`
@@ -696,9 +733,25 @@ pub struct Page {
     title: SharedString,
     children: Vec<AnyElement>,
     scroll: Option<ScrollHandle>,
+    full_width: bool,
+    actions: Option<AnyElement>,
 }
 
 impl Page {
+    /// What the screen is for first (adding a device), in its heading's
+    /// line above the cards' right end: in view however long the page gets
+    pub fn actions(mut self, actions: impl IntoElement) -> Self {
+        self.actions = Some(actions.into_any_element());
+        self
+    }
+
+    /// As wide as the window lets it be, for a screen of charts or tools
+    /// or one that puts cards side by side
+    pub fn full_width(mut self) -> Self {
+        self.full_width = true;
+        self
+    }
+
     /// Scrolls with `handle` (the screen's own, for a ScrollAnchor in it)
     /// instead of one the page keeps
     pub fn scroll(mut self, handle: ScrollHandle) -> Self {
@@ -736,14 +789,8 @@ impl RenderOnce for Page {
                     .overflow_y_scroll()
                     .track_scroll(&scroll)
                     .child(reveal_presses(&scroll))
-                    .child(
-                        div()
-                            .font_family(theme::FONT_DISPLAY)
-                            .text_size(theme::FS_PAGE)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(text(self.title)),
-                    )
-                    .children(self.children),
+                    .child(page_head(self.title, self.actions, self.full_width))
+                    .child(page_column(self.full_width).gap(theme::S3).children(self.children)),
             )
             .vertical_scrollbar(&scroll);
         div().size_full().flex().flex_col().child(body)

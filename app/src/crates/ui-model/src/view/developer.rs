@@ -86,6 +86,13 @@ pub fn feature_groups() -> Vec<FeatureGroup> {
                     |s, v| s.dev_features.crossfeed = v,
                 ),
                 switch(
+                    "dev-feature-swap-channels",
+                    "ui.profile.le_swap_channels",
+                    None,
+                    |s| s.dev_features.swap_channels,
+                    |s, v| s.dev_features.swap_channels = v,
+                ),
+                switch(
                     "dev-hide-cable-warning",
                     "ui.dev.hide_cable_warning",
                     None,

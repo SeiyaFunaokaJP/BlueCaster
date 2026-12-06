@@ -1178,7 +1178,10 @@ impl Render for Developer {
         // A tool turned off in Features while it was shown: the first one
         self.sync_tool(window, cx);
         if self.tools_page {
-            return ui::page("tools", t("ui.dev.tools")).child(self.tools_tab(&snap.settings, cx)).into_any_element();
+            return ui::page("tools", t("ui.dev.tools"))
+                .full_width()
+                .child(self.tools_tab(&snap.settings, cx))
+                .into_any_element();
         }
         let tabs = vec![
             Choice::new(Tab::Features, t("ui.dev.features")).icon(IconName::Settings),
@@ -1194,6 +1197,7 @@ impl Render for Developer {
             Tab::Debug => self.debug_tab(&snap, cx).into_any_element(),
         };
         ui::page("developer", t("ui.nav.developer"))
+            .full_width()
             .child(ui::tab_bar(
                 "developer-tabs",
                 &self.tab,

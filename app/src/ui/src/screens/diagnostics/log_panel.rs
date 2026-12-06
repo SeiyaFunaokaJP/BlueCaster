@@ -469,23 +469,27 @@ impl Render for LogPanel {
                 )
             });
 
-        // Grows with the window: the heading, the report card, the capture
-        // line, the tabs and the tools above it take about this much
-        let height = (window.viewport_size().height - px(660.)).max(px(256.));
+        // Down to the bottom of the window: the page gives this tab the
+        // height the rest leaves, and the list takes what the tools leave
         let count = self.shown.len();
         let list: gpui_kit::AnyElement = if count == 0 {
             div().p(theme::S3).text_color(p.text_2).child(SharedString::from(t("ui.diag.no_log"))).into_any_element()
         } else {
             uniform_list("log-lines", count, cx.processor(|this, range, _, cx| this.render_lines(range, cx)))
                 .track_scroll(&self.scroll)
-                .size_full()
+                .flex_1()
+                .min_h_0()
+                .w_full()
                 .into_any_element()
         };
         let log = div()
             .id("log")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_log_key))
-            .h(height)
+            .flex_1()
+            .min_h(px(256.))
+            .flex()
+            .flex_col()
             .py(theme::S2)
             .bg(p.surface)
             .border_1()
@@ -496,7 +500,7 @@ impl Render for LogPanel {
             .overflow_hidden()
             .child(list);
 
-        div().flex().flex_col().gap(theme::S3).child(tools).child(actions).child(log)
+        div().flex_1().flex().flex_col().gap(theme::S3).child(tools).child(actions).child(log)
     }
 }
 

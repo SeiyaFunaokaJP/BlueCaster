@@ -172,19 +172,18 @@ impl Render for Devices {
         let weak = cx.entity().downgrade();
         ui::page("devices", t("ui.nav.devices"))
             .scroll(self.scroll.clone())
+            // Beside the heading, not under the list: a long list does not
+            // push it out of view
+            .actions(
+                ui::button("devices-add", t("ui.home.add_device"), ButtonKind::Strong)
+                    .icon(icon(IconName::Add))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_add(window, cx))),
+            )
             .child(cable_notes(self.devices.as_deref(), move |cx| {
                 let _ = weak.update(cx, |this, cx| this.load(cx));
             }))
             .child(all_devices(&settings, cx))
             .child(self.picker.clone())
-            // The page's width, its text in the middle
-            .child(
-                ui::button("devices-add", t("ui.home.add_device"), ButtonKind::Default)
-                    .icon(icon(IconName::Add))
-                    .w_full()
-                    .h(gpui_kit::px(40.))
-                    .on_click(cx.listener(|this, _, window, cx| this.open_add(window, cx))),
-            )
             .into_any_element()
     }
 }

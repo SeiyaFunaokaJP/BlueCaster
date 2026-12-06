@@ -1653,6 +1653,8 @@ impl Default for DevLog {
 pub struct DevFeatures {
     /// Each device's crossfeed (Audio Devices, the flyout)
     pub crossfeed: bool,
+    /// Each device's left and right swapped (Audio Devices)
+    pub swap_channels: bool,
     /// Tools > Peripherals (keyboards and mice, Share with Windows): turned
     /// on through a confirmation that asks for more than a click
     pub peripherals: bool,
@@ -1680,6 +1682,7 @@ impl DevFeatures {
     /// Every feature on
     pub const ALL_ON: DevFeatures = DevFeatures {
         crossfeed: true,
+        swap_channels: true,
         peripherals: true,
         afh_blend: true,
         developer_codecs: true,

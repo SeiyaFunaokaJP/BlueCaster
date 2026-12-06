@@ -626,6 +626,7 @@ fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
     d.le_mic_retry_same_link = b.le_mic_retry_same_link;
     let (f, b) = (&mut m.dev_features, &base.dev_features);
     f.crossfeed = b.crossfeed;
+    f.swap_channels = b.swap_channels;
     f.developer_codecs = b.developer_codecs;
     f.tws = b.tws;
     f.measure = b.measure;
@@ -3655,7 +3656,8 @@ impl CoreState {
         let ui = to_ipc_settings(&s);
         let hid_on = s.hid_host();
         self.service.set_settings(s);
-        // Developer mode on / off: the crossfeed of the profile in use
+        // Developer mode on / off: the crossfeed and the swapped channels of
+        // the profile in use
         self.apply_crossfeed();
         self.publish(Event::Settings(ui));
         // Turned off: the keyboards and mice found are out of date
@@ -3665,8 +3667,8 @@ impl CoreState {
         Ok(())
     }
 
-    /// The crossfeed of the profile streaming (none without one), as the
-    /// settings say now: developer mode on or off
+    /// The crossfeed and the swapped channels of the profile streaming
+    /// (none without one), as the settings say now: developer mode on or off
     fn apply_crossfeed(&self) {
         let (_, s) = self.snapshot();
         let saved = s
@@ -3675,6 +3677,10 @@ impl CoreState {
             .as_deref()
             .and_then(|name| profiles::load(&self.config_dir()).into_iter().find(|p| p.name == name));
         bluecaster_core::crossfeed::apply(saved.as_ref().map(|p| &p.crossfeed), self.service.settings().crossfeed());
+        // No stream, no profile: nothing to change (the next stream sets its own)
+        if let Some(p) = &saved {
+            bluecaster_core::le_channels::apply(p.le_channels(), self.service.settings().swap_channels());
+        }
     }
 
     /// The Bluetooth LE keyboards and mice of a scan; published if they
@@ -4072,7 +4078,10 @@ impl CoreState {
             profile.as_deref().and_then(|name| profiles::load(&self.config_dir()).into_iter().find(|p| p.name == name));
         media_eq::apply(saved.as_ref().filter(|p| !self.eq_off(&p.device_address)).map(|p| &p.media_eq));
         bluecaster_core::crossfeed::apply(saved.as_ref().map(|p| &p.crossfeed), self.service.settings().crossfeed());
-        bluecaster_core::le_channels::apply(saved.as_ref().map(CoreProfile::le_channels).unwrap_or_default());
+        bluecaster_core::le_channels::apply(
+            saved.as_ref().map(CoreProfile::le_channels).unwrap_or_default(),
+            self.service.settings().swap_channels(),
+        );
         self.publish(Event::Stream(StreamStatus {
             state: StreamState::Connecting,
             message: Msg::new("status.initializing"),
@@ -4205,7 +4214,7 @@ impl CoreState {
         if restart_after_save(&s.stream, &key) {
             media_eq::apply((!self.eq_off(&in_order.device_address)).then_some(&call_eq));
             bluecaster_core::crossfeed::apply(Some(&in_order.crossfeed), self.service.settings().crossfeed());
-            bluecaster_core::le_channels::apply(in_order.le_channels());
+            bluecaster_core::le_channels::apply(in_order.le_channels(), self.service.settings().swap_channels());
             // The hearing aid beside it takes its volume and delay in place
             bluecaster_core::asha::set_beside_settings(in_order.hearing_aid_volume, in_order.hearing_aid_delay_ms);
         }

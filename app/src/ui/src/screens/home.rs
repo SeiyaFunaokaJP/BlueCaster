@@ -256,7 +256,10 @@ impl Render for Home {
         } else {
             // A card per device side by side, at least 20rem wide, as many
             // to a row as fit the window's width (`.home-devices`' grid)
-            let cell = || div().flex().flex_col().flex_grow(1.).flex_shrink(1.).flex_basis(px(320.)).min_w_0();
+            // and no wider than half the page: a lone card does not stretch over it
+            let cell = || {
+                div().flex().flex_col().flex_grow(1.).flex_shrink(1.).flex_basis(px(320.)).min_w_0().max_w(px(CARD_MAX))
+            };
             // The space between the rows is under each card, not a gap of
             // the rows: a row of empty cells alone takes no height
             let mut items: Vec<AnyElement> =
@@ -300,16 +303,31 @@ impl Render for Home {
                 .into_any_element()
         };
 
+        // What is said above the devices stays as wide as text reads well,
+        // in the middle; the devices' cards take the page's whole width
+        let mut notices: Vec<AnyElement> = Vec::new();
+        notices.extend(v1_running(cx).into_iter().map(IntoElement::into_any_element));
+        notices.extend(adapter_hung(cx).into_iter().map(IntoElement::into_any_element));
+        notices.extend(
+            error
+                .map(|HomeError { code, message }| error_panel("home-error", code.as_deref(), &message, None, cx))
+                .into_iter()
+                .map(IntoElement::into_any_element),
+        );
+        notices.extend(firmware_missing(&snap, cx).into_iter().map(IntoElement::into_any_element));
+        notices.extend(other_radio(&snap, cx).into_iter().map(IntoElement::into_any_element));
+        notices.extend(hi_res.into_iter().map(IntoElement::into_any_element));
+        // No device yet: the card that says so is one of them
+        let grid = if entries.is_empty() {
+            notices.push(devices);
+            None
+        } else {
+            Some(devices)
+        };
         ui::page("home", t("ui.nav.home"))
-            .children(v1_running(cx))
-            .children(adapter_hung(cx))
-            .children(
-                error.map(|HomeError { code, message }| error_panel("home-error", code.as_deref(), &message, None, cx)),
-            )
-            .children(firmware_missing(&snap, cx))
-            .children(other_radio(&snap, cx))
-            .children(hi_res)
-            .child(devices)
+            .full_width()
+            .children((!notices.is_empty()).then(|| ui::page_column(false).gap(theme::S3).children(notices)))
+            .children(grid)
             .into_any_element()
     }
 }
@@ -339,6 +357,9 @@ pub struct DeviceCard {
 /// Below this width the card's ring is smaller, leaving the name and codec
 /// more room
 const NARROW_CARD: f32 = 440.;
+
+/// The widest a device's card gets on Home: two side by side fill the page
+const CARD_MAX: f32 = 544.;
 
 /// The card's name is wider than its line (`line`, measured; 0: not yet),
 /// so the line cuts it

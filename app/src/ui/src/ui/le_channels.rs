@@ -87,10 +87,16 @@ fn other_side(device: &Device, cx: &App) -> Option<Device> {
     twin_of(&snap.devices, &device.address, device.le_audio).cloned()
 }
 
-/// The device's channel settings for its dialog: the crossfeed (developer
-/// mode), left and right swapped (classic and LE Audio; in Both modes saved
-/// for both sides, the one that streams takes it), and what an earbud alone
-/// plays (an LE Audio set only)
+/// Developer > Features > Swap L/R, in developer mode
+fn swap_shown(cx: &App) -> bool {
+    app::core(cx).read(cx).snap().is_some_and(|s| ui_model::view::developer::feature(&s.settings, |f| f.swap_channels))
+}
+
+/// The device's channel settings for its dialog: the crossfeed and left and
+/// right swapped (each a feature of developer mode; classic and LE Audio; in
+/// Both modes saved for both sides, the one that streams takes it), and what
+/// an earbud alone plays (an LE Audio set only). None for most devices
+/// outside developer mode.
 pub fn le_channels(device: &Device, cx: &App) -> Vec<AnyElement> {
     let key = device_key(&device.address, device.le_audio);
     let other = other_side(device, cx);
@@ -100,7 +106,7 @@ pub fn le_channels(device: &Device, cx: &App) -> Vec<AnyElement> {
     let le_profile = le_key.as_ref().and_then(|k| entry_of(k, cx)).and_then(|e| e.profile);
     let swapped = profile.as_ref().is_some_and(|p| p.le_swap_channels);
     let alone = AloneChannel::of(le_profile.as_ref());
-    let swap = {
+    let swap = swap_shown(cx).then(|| {
         let keys: Vec<String> =
             std::iter::once(key.clone()).chain(other.as_ref().map(|d| device_key(&d.address, d.le_audio))).collect();
         super::toggle(
@@ -117,7 +123,8 @@ pub fn le_channels(device: &Device, cx: &App) -> Vec<AnyElement> {
             },
             cx,
         )
-    };
+        .into_any_element()
+    });
     let key = le_key.unwrap_or(key);
     let choices = AloneChannel::ALL.iter().map(|&c| Choice::new(c, c.label())).collect();
     // Only a set has an earbud that can be left alone
@@ -141,35 +148,46 @@ pub fn le_channels(device: &Device, cx: &App) -> Vec<AnyElement> {
         )
         .into_any_element()
     });
-    super::crossfeed::device_field(device, cx)
-        .into_iter()
-        .chain(std::iter::once(swap.into_any_element()))
-        .chain(alone_field)
-        .collect()
+    super::crossfeed::device_field(device, cx).into_iter().chain(swap).chain(alone_field).collect()
 }
 
-/// Audio Devices: the device's other settings (crossfeed, channels) as a
-/// line that opens them in a dialog, beside the microphone adjustments'
-/// line; no value (there are too many to sum up)
-pub fn channels_line(device: &Device, cx: &App) -> gpui_kit::Stateful<gpui_kit::Div> {
+/// Audio Devices: the device's other settings on the output side
+/// (crossfeed, channels); no line while there are none
+pub fn channels_line(device: &Device, cx: &App) -> Option<gpui_kit::Stateful<gpui_kit::Div>> {
     let d = device.clone();
-    super::nav_line(
-        "device-more-settings",
+    more_settings_line("device-more-settings", move |cx| le_channels(&d, cx), cx)
+}
+
+/// A side's other settings as a line that opens them in a dialog, under the
+/// side's own lines (the output's equalizer, the input's microphone
+/// adjustments); no value (there are too many to sum up). `settings` is
+/// what the dialog shows now: without any there is no line, so a side with
+/// every such setting turned off gives its place back.
+pub fn more_settings_line(
+    id: &'static str,
+    settings: impl Fn(&App) -> Vec<AnyElement> + Clone + 'static,
+    cx: &App,
+) -> Option<gpui_kit::Stateful<gpui_kit::Div>> {
+    if settings(cx).is_empty() {
+        return None;
+    }
+    Some(super::nav_line(
+        id,
         t("ui.profile.more_settings"),
         "",
         false,
         move |_, window, cx| {
-            let d = d.clone();
+            let settings = settings.clone();
             super::dialog::ask(
                 super::dialog::Question::new(t("ui.profile.more_settings")),
-                move |_, cx| div().flex().flex_col().gap(theme::S3).children(le_channels(&d, cx)).into_any_element(),
+                move |_, cx| div().flex().flex_col().gap(theme::S3).children(settings(cx)).into_any_element(),
                 |_, _| {},
                 window,
                 cx,
             );
         },
         cx,
-    )
+    ))
 }
 
 #[cfg(test)]

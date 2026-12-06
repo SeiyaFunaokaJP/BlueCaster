@@ -125,8 +125,8 @@ impl Question {
     }
 }
 
-/// The widest a dialog gets: a page's cards (72rem less the page's padding)
-const MAX_WIDTH: Pixels = px(1104.);
+/// The widest a dialog gets: a page's cards
+const MAX_WIDTH: Pixels = super::PAGE_MAX;
 
 /// The width of each window's page (beside the navigation), told by the
 /// window as it draws; a window without one (the setup) has none
@@ -157,15 +157,16 @@ pub fn width(window: &Window, cx: &App) -> Pixels {
     page_inner_width(window, cx).min(MAX_WIDTH)
 }
 
-/// The room a page's cards have: the page's width less its padding;
-/// without a page, the window's width less the same margin
+/// The room a page's cards have: the page's width less its padding, at
+/// most [`super::PAGE_MAX`]; without a page, the window's width less the
+/// same margin
 pub fn page_inner_width(window: &Window, cx: &App) -> Pixels {
     let viewport = window.viewport_size().width;
     let page = cx
         .try_global::<PageWidths>()
         .and_then(|p| p.0.get(&window.window_handle().window_id()).copied())
         .unwrap_or(viewport);
-    (page.min(viewport) - theme::S6 * 2.).max(px(0.))
+    (page.min(viewport) - theme::S6 * 2.).clamp(px(0.), super::PAGE_MAX)
 }
 
 /// Opens the dialog. `question` and `body` run again whenever the dialog is
