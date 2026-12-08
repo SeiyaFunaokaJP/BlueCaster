@@ -13,7 +13,12 @@
 //! screens (the one `BLUECASTER_INSTANCE` names, as for the window), and
 //! the steps press the real controls: they connect, forget a device or
 //! change a setting as a click of the user's would. Every request the
-//! window sent goes to `<path>.calls.jsonl`, one JSON object per line. The
+//! window sent goes to `<path>.calls.jsonl`, one JSON object per line.
+//! Before the first request that can change what the core keeps, the
+//! core's settings folder is copied beside itself (`<folder>.shot-backup-
+//! <time>`, without the logs; the newest five stay), and the copy's path is
+//! a line of that file. Without the copy the request is refused. To go
+//! back: quit the core and put the copy in the folder's place. The
 //! names of devices nearby are text other people chose: a script that reads
 //! the JSON treats them as data.
 //!
@@ -138,7 +143,13 @@ async fn run(out: &Path, cx: &mut AsyncApp) -> Result<(), String> {
 /// connection from a real one
 async fn wait_for_state(cx: &mut AsyncApp) -> Result<(), String> {
     for _ in 0..CONNECT_TRIES {
-        if cx.update(|cx| crate::app::core(cx).read(cx).snap().is_some()) {
+        let folder = cx.update(|cx| crate::app::core(cx).read(cx).snap().map(|s| s.config_dir.clone()));
+        if let Some(folder) = folder {
+            #[cfg(feature = "dev-tools")]
+            if !folder.is_empty() {
+                let _ = SETTINGS_FOLDER.set(PathBuf::from(folder));
+            }
+            let _ = folder;
             return Ok(());
         }
         pause(CONNECT_POLL, cx).await;
@@ -153,7 +164,7 @@ pub fn recorded(inner: Arc<dyn Transport>) -> Arc<dyn Transport> {
     let Some(out) = out() else { return inner };
     let path = out.with_extension("calls.jsonl");
     match std::fs::File::create(&path) {
-        Ok(file) => Arc::new(Recorded { inner, file: std::sync::Mutex::new(file) }),
+        Ok(file) => Arc::new(Recorded { inner, file: std::sync::Mutex::new(file), backed_up: AtomicBool::new(false) }),
         Err(e) => {
             // No record, no requests: the steps would act unseen
             eprintln!("ui-shot: {} was not written: {e}", path.display());
@@ -166,6 +177,78 @@ pub fn recorded(inner: Arc<dyn Transport>) -> Arc<dyn Transport> {
 struct Recorded {
     inner: Arc<dyn Transport>,
     file: std::sync::Mutex<std::fs::File>,
+    /// The settings folder was copied for this run
+    backed_up: AtomicBool,
+}
+
+/// The requests that change nothing the core keeps. Every other one, also
+/// one this list does not know yet, gets the settings folder copied first.
+#[cfg(feature = "dev-tools")]
+const READS_ONLY: &[&str] = &[
+    "state.snapshot",
+    "diag.subscribe",
+    "diag.recent_logs",
+    "diag.info",
+    "diag.flow",
+    "adapter.list",
+    "adapter.windows_devices",
+    "adapter.firmware_files",
+    "audio.devices",
+    "audio.input_devices",
+    "audio.apps",
+    "audio.mixer",
+    "auracast.mix",
+    "tws.mix",
+    "receiver.status",
+    "sink.status",
+    "hid.status",
+];
+
+/// How many copies of the settings folder stay
+#[cfg(feature = "dev-tools")]
+const BACKUPS_KEPT: usize = 5;
+
+/// The core's settings folder, as its state names it (set once the state
+/// has arrived, before any step runs)
+#[cfg(feature = "dev-tools")]
+static SETTINGS_FOLDER: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Copies the core's settings folder beside itself, without the logs, and
+/// removes the oldest copies over [`BACKUPS_KEPT`] -> the copy's path
+#[cfg(feature = "dev-tools")]
+fn back_up() -> Result<PathBuf, String> {
+    use ui_host::logging::paths;
+    let folder = SETTINGS_FOLDER.get().ok_or("the core's settings folder is not known yet")?;
+    let name = folder.file_name().ok_or("the settings folder has no name")?.to_string_lossy().into_owned();
+    let parent = folder.parent().ok_or("the settings folder has no parent")?;
+    let prefix = format!("{name}.shot-backup-");
+    let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let copy = parent.join(format!("{prefix}{seconds:012}"));
+    paths::copy_dir(folder, &copy, &|entry| entry != "logs")
+        .map_err(|e| format!("{} was not copied: {e}", folder.display()))?;
+    // The names sort by time
+    let mut copies: Vec<PathBuf> = std::fs::read_dir(parent)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&prefix)))
+        .collect();
+    copies.sort();
+    for old in copies.iter().rev().skip(BACKUPS_KEPT) {
+        let _ = std::fs::remove_dir_all(old);
+    }
+    Ok(copy)
+}
+
+#[cfg(feature = "dev-tools")]
+impl Recorded {
+    fn record(&self, line: Value) {
+        use std::io::Write as _;
+        if let Ok(mut file) = self.file.lock() {
+            let _ = writeln!(file, "{line}");
+        }
+    }
 }
 
 #[cfg(feature = "dev-tools")]
@@ -179,11 +262,22 @@ impl Transport for Recorded {
         method: String,
         params: Option<Value>,
     ) -> tokio::sync::oneshot::Receiver<Result<Value, ipc::ErrorInfo>> {
-        use std::io::Write as _;
-        let line = json!({ "method": method, "params": params });
-        if let Ok(mut file) = self.file.lock() {
-            let _ = writeln!(file, "{line}");
+        if !READS_ONLY.contains(&method.as_str()) && !self.backed_up.load(Ordering::Relaxed) {
+            match back_up() {
+                Ok(copy) => {
+                    self.backed_up.store(true, Ordering::Relaxed);
+                    self.record(json!({ "backup": copy }));
+                }
+                Err(reason) => {
+                    // No copy, no change
+                    self.record(json!({ "refused": method, "params": params, "reason": reason }));
+                    let (tx, rx) = tokio::sync::oneshot::channel();
+                    let _ = tx.send(Err(ipc::ErrorInfo { code: "shot.no_backup".into(), message: ipc::Msg::new("") }));
+                    return rx;
+                }
+            }
         }
+        self.record(json!({ "method": method, "params": params }));
         self.inner.call(method, params)
     }
 }
