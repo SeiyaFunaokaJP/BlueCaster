@@ -47,20 +47,22 @@ fn main() {
     let launch = Launch::from_args(std::env::args().skip(1));
     let demo = demo::from_env();
     #[cfg(feature = "ui-shot")]
-    if shot::wanted() && demo.is_none() {
-        eprintln!("ui-shot: BLUECASTER_UI_SHOT needs a demo state (BLUECASTER_UI_DEMO)");
+    if shot::wanted() && demo.is_none() && !cfg!(feature = "dev-tools") {
+        eprintln!("ui-shot: BLUECASTER_UI_SHOT needs a demo state (BLUECASTER_UI_DEMO), or a dev-tools build");
         std::process::exit(2);
     }
     // A second launch (from the tray or the Start menu) only forwards its
     // arguments to the first and ends before anything else starts
     let mut primary = None;
-    if demo.is_none() {
+    // A picture of the real core's screens (dev-tools) is a process of its
+    // own beside the user's window
+    if demo.is_none() && !demo::hidden() {
         match single_instance::acquire_with(&single_instance::identifier(), launch) {
             Instance::Secondary => return,
             Instance::Primary(p) => primary = Some(p),
         }
     }
-    tracing::info!("bluecaster {} starting ({launch:?})", host::VERSION);
+    tracing::info!("bluecaster {} starting ({launch:?})", host::VERSION_SHOWN);
     if primary.is_some() {
         ui_host::webview_data::remove_in_background(&single_instance::identifier());
     }
@@ -75,7 +77,11 @@ fn main() {
             Some(demo) => (demo, None, None),
             None => {
                 let (backend, events) = ui_host::start();
-                (Arc::new(host::Connection(backend.clone())), Some(backend), Some(events))
+                let transport: Arc<dyn Transport> = Arc::new(host::Connection(backend.clone()));
+                // What the steps of a picture made the window ask of a real core
+                #[cfg(feature = "dev-tools")]
+                let transport = shot::recorded(transport);
+                (transport, Some(backend), Some(events))
             }
         };
         let status = transport.status();

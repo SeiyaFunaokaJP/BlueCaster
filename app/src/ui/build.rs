@@ -4,7 +4,20 @@
 
 include!("../../resources/version_rc.rs");
 
+/// The development features stay out of a build that is given out: one with
+/// the updater's key (build-release.ps1 sets it) does not compile with them
+fn refuse_dev_features_in_a_release() {
+    println!("cargo:rerun-if-env-changed=BLUECASTER_UPDATER_PUBKEY");
+    let dev = ["UI_SHOT", "DEV_TOOLS"].iter().any(|f| std::env::var_os(format!("CARGO_FEATURE_{f}")).is_some());
+    let keyed = std::env::var("BLUECASTER_UPDATER_PUBKEY").is_ok_and(|key| !key.trim().is_empty());
+    assert!(
+        !(dev && keyed),
+        "the ui-shot and dev-tools features are for development: not with BLUECASTER_UPDATER_PUBKEY"
+    );
+}
+
 fn main() {
+    refuse_dev_features_in_a_release();
     embed_resource::compile("resources/ui.rc", embed_resource::NONE).manifest_optional().unwrap();
     let rc = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("version.rc");
     std::fs::write(&rc, version_rc("bluecaster.exe", "BlueCaster")).unwrap();

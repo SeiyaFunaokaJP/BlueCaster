@@ -17,6 +17,9 @@ use crate::core::{ConnStatus, Transport};
 
 /// The UI's own version
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The version as About and the log show it: a `dev-tools` build says so
+pub const VERSION_SHOWN: &str =
+    if cfg!(feature = "dev-tools") { concat!(env!("CARGO_PKG_VERSION"), " dev-tools") } else { VERSION };
 
 /// The in-app update (ui_host::update::Phase)
 #[derive(Debug, Clone, PartialEq, Eq)]

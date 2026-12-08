@@ -18,6 +18,10 @@ le-game-codec = []
 # Pictures of the demo screens without a window on the screen (src/shot.rs):
 # for development, never in a release build
 ui-shot = ["gpui-kit/test-support"]
+# A build for the developer's own PC that accepts the risk: the pictures and
+# their steps also work on a real core, so a script can press what the user
+# can (src/shot.rs). build.rs refuses it in a build with the updater's key.
+dev-tools = ["ui-shot"]
 
 [build-dependencies]
 embed-resource = "3"

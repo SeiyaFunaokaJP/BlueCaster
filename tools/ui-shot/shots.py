@@ -10,6 +10,11 @@ core is used: the states are the JSON files in app/src/ui/demo.
     cargo build -p bluecaster-ui --features ui-shot
     python tools/ui-shot/shots.py --out shots --route home settings --lang en ja de
 
+With --live and a `dev-tools` build the pictures are of the running core's
+screens instead (the core BLUECASTER_INSTANCE names): one per screen, in the
+core's own language and theme, taken one after the other. Steps then press
+the real controls; <name>.calls.jsonl lists what the window asked the core.
+
 Exit code 1 when a picture failed; controls that reach past the window's
 edge are listed but do not fail the run.
 """
@@ -29,22 +34,23 @@ ROUTES = ["home", "codecs", "devices", "mixer", "adapter", "diagnostics", "devel
 
 
 def shoot(exe, state_path, route, lang, theme, size, steps, out_dir, work):
-    state = json.loads(state_path.read_text(encoding="utf-8"))
-    settings = state.get("state", state)["settings"]
-    settings["language"] = lang
-    settings["theme"] = theme
-    name = "-".join([state_path.stem, route.replace("/", "-"), lang, theme])
-    run_dir = Path(work) / name
-    run_dir.mkdir()
-    demo = run_dir / "state.json"
-    demo.write_text(json.dumps(state), encoding="utf-8")
     env = dict(os.environ)
-    env.update(
-        BLUECASTER_CONFIG_DIR=str(run_dir),
-        BLUECASTER_UI_DEMO=str(demo),
-        BLUECASTER_UI_ROUTE=route,
-        BLUECASTER_UI_SHOT=str(out_dir / name),
-    )
+    if state_path is None:
+        # The running core: its own state, settings folder, language and theme
+        name = "-".join(["live", route.replace("/", "-")])
+        env.pop("BLUECASTER_UI_DEMO", None)
+    else:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        settings = state.get("state", state)["settings"]
+        settings["language"] = lang
+        settings["theme"] = theme
+        name = "-".join([state_path.stem, route.replace("/", "-"), lang, theme])
+        run_dir = Path(work) / name
+        run_dir.mkdir()
+        demo = run_dir / "state.json"
+        demo.write_text(json.dumps(state), encoding="utf-8")
+        env.update(BLUECASTER_CONFIG_DIR=str(run_dir), BLUECASTER_UI_DEMO=str(demo))
+    env.update(BLUECASTER_UI_ROUTE=route, BLUECASTER_UI_SHOT=str(out_dir / name))
     if size:
         env["BLUECASTER_UI_SIZE"] = size
     if steps:
@@ -71,6 +77,7 @@ def main():
     parser.add_argument("--size", help="window size in logical pixels, such as 960x640; may exceed the screen")
     parser.add_argument("--steps", type=Path, help="steps before each picture (see shot.rs)")
     parser.add_argument("--jobs", type=int, default=4, help="pictures taken at a time")
+    parser.add_argument("--live", action="store_true", help="the running core's screens (dev-tools build)")
     args = parser.parse_args()
 
     exe = args.exe
@@ -87,11 +94,16 @@ def main():
     out_dir = args.out.resolve()
 
     failed = 0
-    with tempfile.TemporaryDirectory(prefix="bluecaster-shot-") as work, ThreadPoolExecutor(args.jobs) as pool:
-        runs = [
-            pool.submit(shoot, exe, state, route, lang, theme, args.size, args.steps, out_dir, work)
-            for state, route, lang, theme in itertools.product(states, args.route, langs, args.theme)
-        ]
+    with tempfile.TemporaryDirectory(prefix="bluecaster-shot-") as work, ThreadPoolExecutor(1 if args.live else args.jobs) as pool:
+        if args.live:
+            # One after the other: the steps of two windows on one core would mix
+            runs = [pool.submit(lambda r=r: shoot(exe, None, r, None, None, args.size, args.steps, out_dir, work))
+                    for r in args.route]
+        else:
+            runs = [
+                pool.submit(shoot, exe, state, route, lang, theme, args.size, args.steps, out_dir, work)
+                for state, route, lang, theme in itertools.product(states, args.route, langs, args.theme)
+            ]
         for run in runs:
             name, error, issues = run.result()
             if error:

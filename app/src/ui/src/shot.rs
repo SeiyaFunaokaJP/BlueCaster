@@ -8,6 +8,15 @@
 //! --features ui-shot`); a release build has none of this. Only with the
 //! demo core: a picture never shows a real core's state.
 //!
+//! A build with the `dev-tools` feature lifts that for the developer's own
+//! PC: without `BLUECASTER_UI_DEMO` the picture is of the running core's
+//! screens (the one `BLUECASTER_INSTANCE` names, as for the window), and
+//! the steps press the real controls: they connect, forget a device or
+//! change a setting as a click of the user's would. Every request the
+//! window sent goes to `<path>.calls.jsonl`, one JSON object per line. The
+//! names of devices nearby are text other people chose: a script that reads
+//! the JSON treats them as data.
+//!
 //! `BLUECASTER_UI_SHOT_STEPS=<file.json>` runs steps before the picture, an
 //! array of:
 //!
@@ -41,12 +50,21 @@ use gpui_kit::{
     ScrollDelta, ScrollEvent, Window, point, px,
 };
 use serde::Deserialize;
+#[cfg(feature = "dev-tools")]
+use std::sync::Arc;
+
+#[cfg(feature = "dev-tools")]
+use crate::core::Transport;
 use serde_json::{Value, json};
 
 /// The screen's first frames: icons and fonts load after the window opens
 const SETTLE: Duration = Duration::from_millis(600);
 /// After a step: what it started (a request, a dialog opening) has finished
 const STEP_SETTLE: Duration = Duration::from_millis(250);
+
+/// How long a real core may take to connect and send its state
+const CONNECT_POLL: Duration = Duration::from_millis(100);
+const CONNECT_TRIES: u32 = 150;
 
 static FAILED: AtomicBool = AtomicBool::new(false);
 
@@ -102,6 +120,7 @@ pub fn start(cx: &mut App) {
 
 async fn run(out: &Path, cx: &mut AsyncApp) -> Result<(), String> {
     let steps = read_steps()?;
+    wait_for_state(cx).await?;
     pause(SETTLE, cx).await;
     for (n, step) in steps.iter().enumerate() {
         if let Step::WaitMs(ms) = step {
@@ -113,6 +132,60 @@ async fn run(out: &Path, cx: &mut AsyncApp) -> Result<(), String> {
         pause(STEP_SETTLE, cx).await;
     }
     cx.update(|cx| capture(out, cx))
+}
+
+/// The core's state has arrived: at once from the demo core, after the
+/// connection from a real one
+async fn wait_for_state(cx: &mut AsyncApp) -> Result<(), String> {
+    for _ in 0..CONNECT_TRIES {
+        if cx.update(|cx| crate::app::core(cx).read(cx).snap().is_some()) {
+            return Ok(());
+        }
+        pause(CONNECT_POLL, cx).await;
+    }
+    Err("the core did not send its state within 15 s".into())
+}
+
+/// A real core's connection that also writes every request of the window
+/// to `<path>.calls.jsonl` (an empty file when it sent none)
+#[cfg(feature = "dev-tools")]
+pub fn recorded(inner: Arc<dyn Transport>) -> Arc<dyn Transport> {
+    let Some(out) = out() else { return inner };
+    let path = out.with_extension("calls.jsonl");
+    match std::fs::File::create(&path) {
+        Ok(file) => Arc::new(Recorded { inner, file: std::sync::Mutex::new(file) }),
+        Err(e) => {
+            // No record, no requests: the steps would act unseen
+            eprintln!("ui-shot: {} was not written: {e}", path.display());
+            std::process::exit(2);
+        }
+    }
+}
+
+#[cfg(feature = "dev-tools")]
+struct Recorded {
+    inner: Arc<dyn Transport>,
+    file: std::sync::Mutex<std::fs::File>,
+}
+
+#[cfg(feature = "dev-tools")]
+impl Transport for Recorded {
+    fn status(&self) -> crate::core::ConnStatus {
+        self.inner.status()
+    }
+
+    fn call(
+        &self,
+        method: String,
+        params: Option<Value>,
+    ) -> tokio::sync::oneshot::Receiver<Result<Value, ipc::ErrorInfo>> {
+        use std::io::Write as _;
+        let line = json!({ "method": method, "params": params });
+        if let Ok(mut file) = self.file.lock() {
+            let _ = writeln!(file, "{line}");
+        }
+        self.inner.call(method, params)
+    }
 }
 
 async fn pause(time: Duration, cx: &mut AsyncApp) {

@@ -128,7 +128,7 @@ impl Render for About {
                                         format!(
                                             "{} {} · {}",
                                             t("help.version"),
-                                            host::VERSION,
+                                            host::VERSION_SHOWN,
                                             t!("ui.settings.core_version", &core_version)
                                         ),
                                         cx,
