@@ -218,6 +218,25 @@ pub(crate) fn err(code: &str, key: &str) -> ErrorInfo {
 }
 
 /// A request whose parameters do not make sense (ipc.error.bad_request)
+/// More headphones (developer mode) as the clients see them
+fn to_ipc_outputs(service: &Service) -> Vec<ipc::OutputState> {
+    service
+        .outputs_status()
+        .into_iter()
+        .map(|o| ipc::OutputState {
+            address: bt_host::addr_str(&o.addr).to_uppercase(),
+            state: o.phase.key().into(),
+            codec: o.codec,
+            bitrate_kbps: o.bitrate_kbps,
+            reported_ms: o.reported_ms,
+            offset_ms: o.offset_ms,
+            added_ms: o.added_ms,
+            codec_choice: o.choice.map(|k| k.key().into()),
+            codecs: o.codecs.iter().map(|k| k.key().into()).collect(),
+        })
+        .collect()
+}
+
 pub(crate) fn bad_request(code: &str, method: &str, why: String) -> ErrorInfo {
     ErrorInfo {
         code: code.into(),
@@ -538,6 +557,8 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             le_mic_preset: s.dev_debug.le_mic_preset.clone(),
             le_media_preset: s.dev_debug.le_media_preset.clone(),
             le_game_context: s.dev_debug.le_game_context,
+            le_game_mode: s.dev_debug.le_game_mode,
+            le_game_flush_timeout: s.dev_debug.le_game_flush_timeout,
             le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
         },
         bt_chip_pid: s.bt_chip_pid,
@@ -625,6 +646,8 @@ fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
     d.le_mic_preset.clone_from(&b.le_mic_preset);
     d.le_media_preset.clone_from(&b.le_media_preset);
     d.le_game_context = b.le_game_context;
+    d.le_game_mode = b.le_game_mode;
+    d.le_game_flush_timeout = b.le_game_flush_timeout;
     d.le_mic_retry_same_link = b.le_mic_retry_same_link;
     let (f, b) = (&mut m.dev_features, &base.dev_features);
     f.crossfeed = b.crossfeed;
@@ -632,6 +655,9 @@ fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
     f.tws = b.tws;
     f.measure = b.measure;
     f.services = b.services;
+    // Only shows the screen; turning the tool on needs an administrator
+    // (sink.start)
+    f.a2dp_sink = b.a2dp_sink;
     m
 }
 
@@ -797,6 +823,8 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         le_mic_preset: s.dev_debug.le_mic_preset.trim().to_string(),
         le_media_preset: s.dev_debug.le_media_preset.trim().to_string(),
         le_game_context: s.dev_debug.le_game_context,
+        le_game_mode: s.dev_debug.le_game_mode,
+        le_game_flush_timeout: s.dev_debug.le_game_flush_timeout.min(8),
         le_mic_retry_same_link: s.dev_debug.le_mic_retry_same_link,
     };
     c.bt_chip_pid = s.bt_chip_pid;
@@ -929,12 +957,17 @@ fn le_audio_now(running: Option<bool>, adapters: &[AdapterInfo]) -> Option<bool>
 }
 
 /// The adapter in use (AdapterState::active) from its entry in the list:
-/// the one on WinUSB if two have this VID:PID. One not listed (yet) gets
-/// what its VID:PID tells.
-fn active_adapter(vid: u16, pid: u16, adapters: &[AdapterInfo]) -> ipc::ActiveAdapter {
+/// the one at `instance` (the device the stack opened), else the one on
+/// WinUSB if two have this VID:PID. One not listed (yet) gets what its
+/// VID:PID tells.
+fn active_adapter(vid: u16, pid: u16, instance: Option<&str>, adapters: &[AdapterInfo]) -> ipc::ActiveAdapter {
     let same = |a: &&AdapterInfo| a.vid == vid && a.pid == pid;
-    let listed =
-        adapters.iter().filter(same).find(|a| a.driver == DriverKind::Winusb).or_else(|| adapters.iter().find(same));
+    let listed = adapters
+        .iter()
+        .filter(same)
+        .find(|a| instance.is_some_and(|i| a.instance_id.eq_ignore_ascii_case(i)))
+        .or_else(|| adapters.iter().filter(same).find(|a| a.driver == DriverKind::Winusb))
+        .or_else(|| adapters.iter().find(same));
     let realtek_driver_chip = || bt_host::realtek_btnic::chip(vid, pid).map(|(chip, _)| chip.to_owned());
     match listed {
         Some(a) => ipc::ActiveAdapter {
@@ -1004,58 +1037,99 @@ fn other_radio(adapters: &[AdapterInfo]) -> Option<OtherRadio> {
     Some(OtherRadio { name: radio.name, paired })
 }
 
-/// The adapters, and whether one seems hung (AdapterState::hung)
-fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo>, bool) {
+/// What Windows' Bluetooth tells about an adapter: its radio while Windows
+/// runs it. A radio it cannot be asked on or that is not running (a
+/// vendor's driver, a MediaTek composite device) may still have what
+/// Windows' stack stored on its device node: also for an adapter BlueCaster
+/// does not support (issue #86)
+fn windows_radio(
+    radios: &[win_sys::bt_radios::WindowsRadio],
+    instance_id: &str,
+) -> Option<win_sys::bt_radios::WindowsRadio> {
+    radios
+        .iter()
+        .find(|r| r.on_device(instance_id))
+        .cloned()
+        .map(|mut r| {
+            if r.address.is_none()
+                && let Some(p) = win_sys::bt_radios::device_radio(instance_id)
+            {
+                r.address = p.address;
+                r.hci_version = r.hci_version.or(p.hci_version);
+                r.lmp_version = r.lmp_version.or(p.lmp_version);
+                r.manufacturer = r.manufacturer.or(p.manufacturer);
+            }
+            r
+        })
+        .or_else(|| win_sys::bt_radios::device_radio(instance_id))
+}
+
+/// The adapters, and whether one seems hung (AdapterState::hung). `busy`:
+/// the adapters a stack has open (Service::adapters_in_use)
+fn adapter_infos(config_dir: &Path, settings: &CoreSettings, busy: &[String]) -> (Vec<AdapterInfo>, bool) {
+    use bluecaster_core::adapter::Known;
     let radios = win_sys::bt_radios::radios();
     let (adapters, unreadable) = bluecaster_core::adapter::scan(false, settings.adapter_filter_on());
-    let list: Vec<AdapterInfo> = adapters
-        .into_iter()
+    // An adapter nothing has open tells its address itself (issue #786)
+    bluecaster_core::adapter::read_free_addresses(config_dir, &adapters, busy);
+    // Two of one model: the address an earlier version kept per VID:PID
+    // is not known to be either's
+    let alone = |a: &bluecaster_core::adapter::Adapter| {
+        adapters.iter().filter(|o| (o.device.vid, o.device.pid) == (a.device.vid, a.device.pid)).count() == 1
+    };
+    // What Windows' Bluetooth tells now is kept for when the adapter is on
+    // WinUSB (issue #86)
+    let before = Known::load(config_dir);
+    let radios: Vec<Option<win_sys::bt_radios::WindowsRadio>> = adapters
+        .iter()
         .map(|a| {
-            // Windows' Bluetooth runs it: what Device Manager shows, kept
-            // for when it is on WinUSB (issue #86). A radio it cannot be asked
-            // on or that is not running (a vendor's driver, a MediaTek
-            // composite device) may still have what Windows' stack stored on
-            // its device node: also for an adapter BlueCaster does not support
-            let radio = radios
-                .iter()
-                .find(|r| r.on_device(&a.device.instance_id))
-                .cloned()
-                .map(|mut r| {
-                    if r.address.is_none()
-                        && let Some(p) = win_sys::bt_radios::device_radio(&a.device.instance_id)
-                    {
-                        r.address = p.address;
-                        r.hci_version = r.hci_version.or(p.hci_version);
-                        r.lmp_version = r.lmp_version.or(p.lmp_version);
-                        r.manufacturer = r.manufacturer.or(p.manufacturer);
-                    }
-                    r
-                })
-                .or_else(|| win_sys::bt_radios::device_radio(&a.device.instance_id));
-            if let Some(r) = &radio {
-                bluecaster_core::adapter::save_windows_radio(
-                    config_dir,
-                    a.device.vid,
-                    a.device.pid,
-                    &r.name,
-                    r.address.as_deref(),
-                    r.hci_version,
-                );
-                if let Some(c) = r.manufacturer {
-                    bluecaster_core::adapter::save_company(config_dir, a.device.vid, a.device.pid, c);
-                }
+            let (vid, pid, id) = (a.device.vid, a.device.pid, a.device.instance_id.as_str());
+            let radio = windows_radio(&radios, id)?;
+            if let Some(address) = &radio.address {
+                bluecaster_core::adapter::save_address(config_dir, vid, pid, id, address);
             }
+            let address = radio.address.clone().or_else(|| before.of(vid, pid, id, alone(a)).address);
+            bluecaster_core::adapter::save_windows_radio(
+                config_dir,
+                vid,
+                pid,
+                address.as_deref(),
+                &radio.name,
+                radio.hci_version,
+            );
+            if let Some(c) = radio.manufacturer {
+                bluecaster_core::adapter::save_company(config_dir, vid, pid, address.as_deref(), c);
+            }
+            Some(radio)
+        })
+        .collect();
+    let known = Known::load(config_dir);
+    let list: Vec<AdapterInfo> = adapters
+        .iter()
+        .zip(radios)
+        .map(|(a, radio)| {
+            let (vid, pid) = (a.device.vid, a.device.pid);
+            // What Windows' radio of this very device reads now, else what
+            // it, a stack of BlueCaster or the adapter itself told before
+            // (kept for this USB device), else a Realtek adapter's USB
+            // serial: an adapter neither ran yet (Windows uses one radio
+            // only, the second one tells nothing) still shows it (issue #86)
+            let address = radio
+                .as_ref()
+                .and_then(|r| r.address.clone())
+                .or_else(|| known.of(vid, pid, &a.device.instance_id, alone(a)).address)
+                .or_else(|| bluecaster_core::adapter::serial_address(a.vendor, &a.device.instance_id));
+            // This adapter's own values once its address is known, else its
+            // model's (issue #786)
+            let remembered = known.with_address(vid, pid, address);
             // A chip its USB ID does not tell, by the company ID its
             // controller reported (#616: Barrot dongles of other IDs)
-            let company = radio
-                .as_ref()
-                .and_then(|r| r.manufacturer)
-                .or_else(|| bluecaster_core::adapter::company(config_dir, a.device.vid, a.device.pid));
+            let company = radio.as_ref().and_then(|r| r.manufacturer).or(remembered.company);
             let vendor = chips::vendor_with_company(a.vendor, company);
             let display_name = if vendor == a.vendor {
                 a.display_name.clone()
             } else {
-                chips::display_name(a.device.vid, a.device.pid, a.realtek_pid, vendor)
+                chips::display_name(vid, pid, a.realtek_pid, vendor)
             };
             let driver = match a.device.driver_kind {
                 win_sys::driver::DriverKind::WinUsb => DriverKind::Winusb,
@@ -1081,7 +1155,7 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
                     version: bt_host::driver_package_version(path),
                 }),
                 _ if driver_fw.is_some() => None,
-                _ => bluecaster_core::adapter::driver_firmware(config_dir, a.device.vid, a.device.pid),
+                _ => remembered.driver_firmware,
             };
             if let Some(name) = driver_fw.as_ref().filter(|_| from_driver) {
                 check = Some(chips::FirmwareCheck { present: true, invalid_file: None });
@@ -1089,8 +1163,8 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
             }
             AdapterInfo {
                 instance_id: a.device.instance_id.clone(),
-                vid: a.device.vid,
-                pid: a.device.pid,
+                vid,
+                pid,
                 display_name,
                 device_name: a.device.display_name().to_owned(),
                 vendor: vendor.name().to_string(),
@@ -1103,26 +1177,17 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
                 firmware_from_driver: from_driver,
                 firmware_driver: driver_fw.is_some(),
                 firmware_invalid: check.and_then(|c| c.invalid_file),
-                vendor_note: vendor_note(vendor, a.device.vid, a.device.pid),
+                vendor_note: vendor_note(vendor, vid, pid),
                 restart_needed: a.device.problem_code == Some(CM_PROB_NEED_RESTART),
-                le_audio: bluecaster_core::adapter::le_audio(config_dir, a.device.vid, a.device.pid),
-                // What Windows' radio of this very device reads now, else
-                // what it or a stack of BlueCaster read when one ran it (kept per
-                // VID:PID), else a Realtek adapter's USB serial: an adapter
-                // neither ran yet (Windows uses one radio only, the second
-                // one tells nothing) still shows it (issue #86)
-                address: radio
-                    .as_ref()
-                    .and_then(|r| r.address.clone())
-                    .or_else(|| bluecaster_core::adapter::address(config_dir, a.device.vid, a.device.pid))
-                    .or_else(|| bluecaster_core::adapter::serial_address(a.vendor, &a.device.instance_id)),
+                le_audio: remembered.le_audio,
+                address: remembered.address,
                 // The running firmware's: on WinUSB BlueCaster's own read
                 // (issue #427: the firmware it loaded, not Windows' driver's)
                 bt_version: bluecaster_core::adapter::shown_hci_version(
                     driver == DriverKind::Winusb,
                     radio.as_ref().and_then(|r| r.hci_version),
-                    bluecaster_core::adapter::hci_version(config_dir, a.device.vid, a.device.pid),
-                    bluecaster_core::adapter::windows_hci_version(config_dir, a.device.vid, a.device.pid),
+                    remembered.hci_version,
+                    remembered.windows_hci_version,
                 )
                 .and_then(bluecaster_core::adapter::bt_core_version)
                 .map(str::to_owned),
@@ -1130,16 +1195,9 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
                 // radios: the device's own product string, as Device
                 // Manager shows it (the WinUSB INF only names it "WinUSB
                 // Device", in Windows' language)
-                windows_name: bluecaster_core::adapter::windows_name(config_dir, a.device.vid, a.device.pid).or_else(
-                    || {
-                        a.device
-                            .bus_reported_name
-                            .as_deref()
-                            .map(str::trim)
-                            .filter(|n| !n.is_empty())
-                            .map(str::to_owned)
-                    },
-                ),
+                windows_name: remembered.windows_name.or_else(|| {
+                    a.device.bus_reported_name.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(str::to_owned)
+                }),
                 driver_firmware,
             }
         })
@@ -1153,7 +1211,7 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings) -> (Vec<AdapterInfo
     (list, hung)
 }
 
-/// What a new adapter list tells about the firmware against the last one
+// What a new adapter list tells about the firmware against the last one
 #[derive(Debug, Default, PartialEq, Eq)]
 struct FirmwareChange {
     /// An adapter's firmware was missing or invalid and is there now
@@ -1357,6 +1415,15 @@ fn split_scan(found: &[ScannedDevice]) -> (Vec<Device>, Vec<Device>) {
 
 /// The codec the UI shows for an LE Audio (experimental) stream
 const LE_CODEC: &str = "LC3";
+
+// The window names Game Mode's default flush timeout from the protocol's copy
+const _: () = assert!(ipc::LE_GAME_FLUSH_TIMEOUT_DEFAULT == bt_host::GAME_FLUSH_TIMEOUT_DEFAULT);
+
+/// The codec the UI shows for the core's LE Audio codec name: "LC3" for
+/// "LC3 (LE Audio)", a vendor codec's own name ("Game Mode")
+fn le_codec(core_name: &str) -> String {
+    core_name.strip_suffix(" (LE Audio)").unwrap_or(LE_CODEC).to_owned()
+}
 
 /// The service's state message while a scan's LE Audio part runs
 const LE_SCANNING_KEY: &str = "status.le_scanning";
@@ -1597,7 +1664,8 @@ pub struct BroadcastStream {
 
 /// The source of a broadcast (stream.start_broadcast, auracast.set_source):
 /// "tone", "loopback" (also empty), "output" / "virtual" (the loopback of
-/// the output device `id`) or "input" (the recording device `id`). None:
+/// the output device `id`), "input" (the recording device `id`) or
+/// "bluetooth" (what the A2DP sink tool receives). None:
 /// "app", which the broadcast refuses itself (error.le_audio_capture).
 pub fn broadcast_source(
     kind: &str,
@@ -1617,6 +1685,7 @@ pub fn broadcast_source(
     };
     Ok(Some(match kind.as_str() {
         "tone" => SourceRequest::TestTone,
+        "bluetooth" => SourceRequest::Received,
         "" | "loopback" => SourceRequest::SystemLoopback,
         "output" | "virtual" => {
             device("output device")?;
@@ -2666,7 +2735,7 @@ impl CoreState {
         let legacy = settings.legacy_max_media_payload();
         let profiles: Vec<Profile> = profiles::load(&dir).iter().map(|p| to_ipc_profile(p, legacy)).collect();
         let active = Some(settings.last_profile.clone()).filter(|n| profiles.iter().any(|p| &p.name == n));
-        let (adapters, hung) = adapter_infos(&dir, &settings);
+        let (adapters, hung) = adapter_infos(&dir, &settings, &service.adapters_in_use());
         warn_invalid_firmware(&dir, &firmware_change(&[], &adapters).invalid);
         let service_mode = paths::service_mode();
         let snapshot = Snapshot {
@@ -2680,6 +2749,7 @@ impl CoreState {
                 hung,
                 loader: None,
                 active: None,
+                active_instance: None,
                 shared_radio: None,
             },
             devices: saved_devices(&dir, &[], &service.device_codecs()),
@@ -2696,6 +2766,8 @@ impl CoreState {
             // Where main.rs has the log files written
             log_dir: if service_mode { String::new() } else { paths::log_dir(&dir).display().to_string() },
             service_mode,
+            sink: None,
+            outputs: Vec::new(),
             capture: None,
             // Set by logging::init, first thing in main
             clock_ms: crate::logging::hub().clock(),
@@ -2777,9 +2849,12 @@ impl CoreState {
 
     pub fn snapshot(&self) -> (u64, Snapshot) {
         let (rev, mut snap) = self.snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        // The countdowns as of now, not as of the last event
+        // The countdowns as of now, not as of the last event. The notice
+        // too, read after them: a device that just left the countdowns
+        // already has its notice.
         if !snap.hid_checks.is_empty() {
             snap.hid_checks = to_ipc_hid_checks(&self.service);
+            snap.hid_rolled_back = to_ipc_hid_rolled_back(&self.service);
         }
         (rev, snap)
     }
@@ -2838,6 +2913,8 @@ impl CoreState {
                     s.hid_rolled_back = rolled_back.clone();
                 }
                 Event::HidHealth(h) => s.hid_health = h.clone(),
+                Event::Sink(v) => s.sink = v.clone(),
+                Event::Outputs(v) => s.outputs = v.clone(),
                 // Not state: no revision
                 Event::Link(_)
                 | Event::Log(_)
@@ -3222,7 +3299,7 @@ impl CoreState {
                 // LE Audio (experimental): what the stream was set up with
                 let le = self.service.le_stream().map(|d| to_ipc_le_stream(&d));
                 stream.info = Some(ipc::StreamInfo {
-                    codec: if le.is_some() { LE_CODEC.into() } else { i.codec },
+                    codec: if le.is_some() { le_codec(&i.codec) } else { i.codec },
                     bitrate_kbps: i.bitrate_kbps,
                     sample_rate: i.sample_rate,
                     channels: i.channels,
@@ -3275,10 +3352,11 @@ impl CoreState {
                 return;
             }
             // The adapter a stack opened, or none any more
-            ServiceEvent::Adapter(ids) => {
-                let active = ids.map(|(vid, pid)| active_adapter(vid, pid, &s.adapter.adapters));
-                if active != s.adapter.active {
-                    self.publish(Event::Adapter(AdapterState { active, ..s.adapter }));
+            ServiceEvent::Adapter(ids, instance) => {
+                let active = ids.map(|(vid, pid)| active_adapter(vid, pid, instance.as_deref(), &s.adapter.adapters));
+                let active_instance = ids.and(instance);
+                if active != s.adapter.active || active_instance != s.adapter.active_instance {
+                    self.publish(Event::Adapter(AdapterState { active, active_instance, ..s.adapter }));
                 }
                 return;
             }
@@ -3311,6 +3389,22 @@ impl CoreState {
                 let h = to_ipc_hid_health(&self.service);
                 if h != s.hid_health {
                     self.publish(Event::HidHealth(h));
+                }
+                return;
+            }
+            // The A2DP sink tool (developer mode)
+            ServiceEvent::Sink => {
+                let v = self.service.sink_status();
+                if v != s.sink {
+                    self.publish(Event::Sink(v));
+                }
+                return;
+            }
+            // More headphones (developer mode)
+            ServiceEvent::Outputs => {
+                let v = to_ipc_outputs(&self.service);
+                if v != s.outputs {
+                    self.publish(Event::Outputs(v));
                 }
                 return;
             }
@@ -3759,13 +3853,17 @@ impl CoreState {
     /// now that was missing or invalid
     fn list_adapters(&self) -> (Vec<AdapterInfo>, bool) {
         let (_, s) = self.snapshot();
-        let (list, hung) = adapter_infos(&self.config_dir(), &self.service.settings());
+        let (list, hung) = adapter_infos(&self.config_dir(), &self.service.settings(), &self.service.adapters_in_use());
         let change = firmware_change(&s.adapter.adapters, &list);
         warn_invalid_firmware(&paths::firmware_dir(&self.config_dir()), &change.invalid);
         let le_audio = le_audio_now(self.service.le_audio_supported(), &list);
         let other_radio = other_radio(&list);
         // What the new list tells about the adapter in use
-        let active = s.adapter.active.as_ref().map(|a| active_adapter(a.vid, a.pid, &list));
+        let active = s
+            .adapter
+            .active
+            .as_ref()
+            .map(|a| active_adapter(a.vid, a.pid, s.adapter.active_instance.as_deref(), &list));
         self.publish(Event::Adapter(AdapterState {
             adapters: list.clone(),
             le_audio,
@@ -5812,6 +5910,81 @@ impl CoreState {
                 }))
                 .await
             }
+            Method::SinkStart { output, adapter, codecs } => {
+                self.developer_only()?;
+                let codecs = match codecs {
+                    Some(keys) => codec::caps::sink_codecs_from_keys(&keys).map_err(|key| {
+                        bad_request("sink.bad_codec", "sink.start", format!("the tool does not offer codec \"{key}\""))
+                    })?,
+                    None => codec::caps::sink_default_codecs(),
+                };
+                blocking(Box::new(move |me| {
+                    // Beside a stream to headphones: on the same stack, or on
+                    // a second adapter in a process of its own
+                    let output = bluecaster_core::sink::SinkOutput::Device(output);
+                    let place = bluecaster_core::sink::SinkPlace::from_id(&adapter);
+                    me.service
+                        .sink_start(output, place, codecs)
+                        .map_err(|m| ErrorInfo { code: "sink.failed".into(), message: msg(&m) })?;
+                    Ok(json(&me.service.sink_status()))
+                }))
+                .await
+            }
+            Method::SinkStop => {
+                blocking(Box::new(move |me| {
+                    me.service.sink_stop();
+                    Ok(Value::Null)
+                }))
+                .await
+            }
+            Method::SinkStatus => Ok(json(&self.service.sink_status())),
+            Method::OutputsAdd { address } => {
+                self.developer_only()?;
+                if !self.service.settings().multi_output() {
+                    return Err(err("developer.off", "ipc.error.developer_only"));
+                }
+                let addr = bt_host::parse_addr(address.trim())
+                    .ok_or_else(|| bad_request("outputs.address", "outputs.add", format!("\"{address}\"")))?;
+                self.service.outputs_add(addr, String::new()).map_err(|e| {
+                    if e == bluecaster_core::OUTPUT_IS_STREAM {
+                        err("outputs.stream", "ipc.error.output_is_stream")
+                    } else {
+                        err("outputs.full", "ipc.error.failed")
+                    }
+                })?;
+                Ok(json(&to_ipc_outputs(&self.service)))
+            }
+            Method::OutputsRemove { address } => {
+                if let Some(addr) = bt_host::parse_addr(address.trim()) {
+                    blocking(Box::new(move |me| {
+                        me.service.outputs_remove(addr);
+                        Ok(json(&to_ipc_outputs(&me.service)))
+                    }))
+                    .await
+                } else {
+                    Ok(json(&to_ipc_outputs(&self.service)))
+                }
+            }
+            Method::OutputsOffset { address, ms } => {
+                if let Some(addr) = bt_host::parse_addr(address.trim()) {
+                    self.service.outputs_offset(addr, ms);
+                }
+                Ok(json(&to_ipc_outputs(&self.service)))
+            }
+            Method::OutputsCodec { address, codec: wanted } => {
+                let key = wanted.as_deref().map(str::trim).filter(|k| !k.is_empty() && !k.eq_ignore_ascii_case("auto"));
+                let choice = match key {
+                    Some(k) => Some(
+                        codec::CodecKind::from_key(k)
+                            .ok_or_else(|| bad_request("outputs.codec", "outputs.codec", format!("\"{k}\"")))?,
+                    ),
+                    None => None,
+                };
+                if let Some(addr) = bt_host::parse_addr(address.trim()) {
+                    self.service.outputs_codec(addr, choice);
+                }
+                Ok(json(&to_ipc_outputs(&self.service)))
+            }
             Method::ReceiverConnect { target } => {
                 let target = if target.trim().is_empty() { receiver::AUTO.to_string() } else { target.trim().into() };
                 if receiver::split_target(&target).is_none() {
@@ -6255,6 +6428,7 @@ mod tests {
         assert_eq!(source("tone", None, None).unwrap(), SourceRequest::TestTone);
         assert_eq!(source("loopback", None, None).unwrap(), SourceRequest::SystemLoopback);
         assert_eq!(source("", None, None).unwrap(), SourceRequest::SystemLoopback);
+        assert_eq!(source("bluetooth", None, None).unwrap(), SourceRequest::Received);
         let output = SourceRequest::OutputDevice { id: "{spk}".into(), name: "Speakers".into(), auto_switch: false };
         assert_eq!(source("output", Some("{spk}"), Some("Speakers")).unwrap(), output);
         // An older client's virtual device: the same loopback, the default output left alone
@@ -6323,7 +6497,7 @@ mod tests {
     fn list_adapter_infos() {
         let dir = std::env::temp_dir().join(format!("bluecaster-adapter-infos-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (list, hung) = adapter_infos(&dir, &CoreSettings::default());
+        let (list, hung) = adapter_infos(&dir, &CoreSettings::default(), &[]);
         println!("hung adapter: {hung}");
         for a in list {
             println!(
@@ -8484,6 +8658,8 @@ mod tests {
         assert!(le.low_latency);
         assert_eq!(le.summary, d.summary);
         assert_eq!(LE_CODEC, "LC3");
+        assert_eq!(le_codec("LC3 (LE Audio)"), "LC3");
+        assert_eq!(le_codec("Game Mode (LE Audio)"), "Game Mode");
         assert_eq!(bluecaster_core::Msg::new(LE_SCANNING_KEY).key, "status.le_scanning");
     }
 
@@ -8504,7 +8680,7 @@ mod tests {
         ours.windows_name = Some("TP-Link UB500 Adapter".into());
         ours.bt_version = Some("5.1".into());
         ours.address = Some("00:11:22:33:44:55".into());
-        let a = active_adapter(0x0BDA, 0x8771, &[windows, ours]);
+        let a = active_adapter(0x0BDA, 0x8771, None, &[windows.clone(), ours.clone()]);
         assert_eq!(
             a,
             ipc::ActiveAdapter {
@@ -8520,8 +8696,14 @@ mod tests {
         // Neither the address nor the instance ID reaches it
         let json = serde_json::to_string(&a).unwrap();
         assert!(!json.contains("00:11:22") && !json.contains("VID_0BDA"), "{json}");
+        // Two of one model on WinUSB (issue #786): the device the stack opened
+        let mut twin = ours.clone();
+        twin.instance_id = r"USB\VID_0BDA&PID_8771\3".into();
+        twin.bt_version = Some("5.4".into());
+        let opened = active_adapter(0x0BDA, 0x8771, Some(r"usb\vid_0bda&pid_8771\3"), &[windows, ours, twin]);
+        assert_eq!(opened.bt_version.as_deref(), Some("5.4"));
         // Not listed: what its VID:PID tells
-        let intel = active_adapter(0x8087, 0x0033, &[]);
+        let intel = active_adapter(0x8087, 0x0033, None, &[]);
         assert_eq!((intel.vendor.as_str(), intel.chip, intel.windows_name), ("Intel", None, None));
         assert!(intel.display_name.contains("0x8087:0x0033"), "{}", intel.display_name);
     }
@@ -8565,18 +8747,18 @@ mod tests {
         let state = state_in(&dir);
         let mut events = state.subscribe();
         let rev = state.rev();
-        state.on_service_event(ServiceEvent::Adapter(Some((0x0BDA, 0x8771))));
+        state.on_service_event(ServiceEvent::Adapter(Some((0x0BDA, 0x8771)), None));
         let active = state.snapshot().1.adapter.active.expect("an adapter in use");
         assert_eq!((active.vid, active.pid, active.vendor.as_str()), (0x0BDA, 0x8771, "Realtek"));
         assert_eq!(state.rev(), rev + 1);
         // The same again: nothing new
-        state.on_service_event(ServiceEvent::Adapter(Some((0x0BDA, 0x8771))));
+        state.on_service_event(ServiceEvent::Adapter(Some((0x0BDA, 0x8771)), None));
         assert_eq!(state.rev(), rev + 1);
         // A button: an event without a revision of its own
         let press = ipc::ButtonPress { button: ipc::MediaButton::Next, pressed: true, le_audio: false };
         state.on_service_event(ServiceEvent::Button(press));
         assert_eq!(state.rev(), rev + 1);
-        state.on_service_event(ServiceEvent::Adapter(None));
+        state.on_service_event(ServiceEvent::Adapter(None, None));
         assert_eq!(state.snapshot().1.adapter.active, None);
         let got: Vec<(u64, Event)> =
             std::iter::from_fn(|| events.try_recv().ok()).map(|(r, e)| (r, (*e).clone())).collect();

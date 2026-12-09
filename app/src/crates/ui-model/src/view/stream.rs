@@ -308,6 +308,7 @@ pub enum SourceIcon {
     Speaker2,
     Mic,
     WindowApps,
+    Bluetooth,
 }
 
 /// What a running stream captures, in words
@@ -334,6 +335,8 @@ pub fn source_text(src: &SourceInfo, profile: Option<&Profile>) -> SourceText {
         "output" => device(SourceIcon::Speaker2, or(&src.name, "capture.output")),
         // A recording device (an Auracast broadcast's source)
         "input" => plain(SourceIcon::Mic, or(&src.name, "capture.input")),
+        // What the A2DP sink tool receives (developer mode)
+        "bluetooth" => plain(SourceIcon::Bluetooth, t("capture.bluetooth")),
         "app" => {
             let known = profile
                 .filter(|p| !p.app_exe.is_empty() && p.app_exe.to_lowercase() == src.name.to_lowercase())
@@ -568,11 +571,35 @@ pub fn entry_name(entry: &AudioEntry) -> &str {
 pub fn pill_label(snap: &Snapshot, entry: Option<&AudioEntry>) -> String {
     let state = pill_state(snap, entry);
     let device = entry.map(entry_name).unwrap_or_default().to_owned();
+    // A headphone added in More headphones: its own state and codec
+    if let Some(o) = pill_added(snap, entry) {
+        let codec = crate::view::multi::output_codec(o).unwrap_or_default();
+        return [device, crate::view::multi::output_status(o), codec]
+            .into_iter()
+            .filter(|x| !x.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ");
+    }
     let codec = match snap.stream.info.as_ref().filter(|_| state != StreamState::Idle) {
         Some(i) => format!("{} {}", codec_name(i), codec_details(i).join(" ")),
         None => String::new(),
     };
-    [device, pill_state_text(snap, state), codec].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ")
+    let also = if state == StreamState::Idle { None } else { crate::view::multi::also_on(snap) };
+    [device, pill_state_text(snap, state), codec, also.unwrap_or_default()]
+        .into_iter()
+        .filter(|x| !x.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The block of a headphone added in More headphones that takes part in
+/// the stream: its output (it shows that one's state and codec)
+pub fn pill_added<'a>(snap: &'a Snapshot, entry: Option<&AudioEntry>) -> Option<&'a ipc::OutputState> {
+    let e = entry?;
+    if entry_state(snap, e) != StreamState::Idle {
+        return None;
+    }
+    crate::view::multi::active_output(snap, &e.address)
 }
 
 // ---------------------------------------------------------------------------

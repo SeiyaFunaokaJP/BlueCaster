@@ -28,11 +28,14 @@ pub mod media_eq;
 pub mod messages;
 mod mic_test;
 pub mod migrate;
+pub mod multi_out;
 pub mod paths;
 pub mod profiles;
 mod service;
 pub mod service_data;
 pub mod settings;
+pub mod sink;
+pub mod sink_child;
 pub mod stream;
 pub mod vendor;
 mod voice;
@@ -43,7 +46,7 @@ pub use le_stream::{
     broadcast_config, duplex_failed_line, le_mic_target, le_silence_set, le_stats_line, manual_game_duplex, start_mic,
 };
 pub use messages::{CodecStop, CodecStopKind, Msg};
-pub use service::{LeCliOptions, ScannedDevice, Service, ServiceEvent, ServiceOptions, VoiceChange};
+pub use service::{LeCliOptions, OUTPUT_IS_STREAM, ScannedDevice, Service, ServiceEvent, ServiceOptions, VoiceChange};
 pub use stream::{
     AacDetails, AacDeviceCaps, AptxAdaptiveDetails, CodecDetails, CodecDeviceCaps, KnownCodecs, SbcDetails,
     SbcDeviceCaps, SourceInfo, SourceRequest, StreamInfo, StreamRequest, StreamState, VolumeSync,
@@ -52,6 +55,7 @@ pub use voice::{HeadsetMic, MicOutput, MicTarget, apply_mic_processing, mic_conf
 pub use voice_link::{MicDsp, VoiceCodec};
 pub mod diag;
 pub mod firmware;
+mod game_tuning;
 pub mod mute_output;
 pub mod probe_report;
 pub mod receiver;

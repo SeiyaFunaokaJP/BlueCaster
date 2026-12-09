@@ -42,7 +42,9 @@ bluecaster_decode --le-audio on both sides:
     allocation within the PACS locations of the sink it goes to; mic.py: the
     headset microphone of the mic-* cases, run with --headset-mic
     --mic-output <out>/le-<case>/mic.wav)
-Outputs go to tools/emu/out/le-<case>/.
+Outputs go to tools/emu/out/le-<case>/. The case game-mode (Game Mode, vendor
+codec, experimental; le_audio_tests/game_mode.py) also checks the encoder's
+SNR through the decoder.
 
     python tools/emu/run_test.py --asha [case ...]
 
@@ -189,8 +191,9 @@ list, which the background connection uses):
   - hid-le-scan: --hid-scan lists the device as an LE keyboard or mouse;
     the device scan of LE Audio (--scan --le-audio, keyboards and mice off)
     does not list it
-  - hid-le-audio-untouched: keyboards and mice on, LE Audio off: only the
-    HID module runs, the device reads BlueCaster's GATT services and finds
+  - hid-le-audio-untouched: keyboards and mice on, LE Audio off (Share
+    with Windows set up, the only way to turn LE Audio off): only the HID
+    module runs, the device reads BlueCaster's GATT services and finds
     none of LE Audio, no LE Audio advertiser is listed
   - hid-le-leds: a background connection with --hid-leds 5: the lights
     are written to the Output report (Report Reference type 2)
@@ -245,6 +248,8 @@ import time
 import wave
 
 import asha_tests
+import multi_tests
+import sink_tests
 import le_audio_tests
 import le_audio_tests.auracast
 
@@ -1607,6 +1612,15 @@ LINK_CASES = {
         ('bluecaster.log', r'the headphones connected again.*reconnected on attempt 1', True),
         ('sink.log', r'turned on', True),
     ]),
+    # ...and every authentication of BlueCaster's on that link collides
+    # with the device's own (EDIFIER W830NB, issue #775): a new link of
+    # BlueCaster's connects on the first attempt
+    'device-link-collision': (['--turn-off-after', '4', '--ssp-host', '--auth-collision'],
+                              ['--duration', '16', '--wait-off'], [
+        ('sink.log', r'turned on.*collision \(0x2A\)', True),
+        ('bluecaster.log', r'authentication collided with ours \(0x2A\): reconnecting over a new link'
+                           r'.*reconnected on attempt 1', True),
+    ]),
     'device-a2dp': (['--turn-off-after', '4', '--opens-a2dp'], ['--duration', '16', '--wait-off'], [
         ('bluecaster.log', r'connected A2DP itself.*reconnected on attempt 1', True),
         ('bluecaster.log', r'closing a leftover AVDTP', False),
@@ -1624,6 +1638,20 @@ LINK_CASES = {
     # Headphones that page the PC after its Disconnect and open A2DP
     # themselves, then end the link when the PC closes that connection (Sony,
     # issue #602): Connect goes over their connection
+    # The device opens A2DP while the PC's connect still waits for the end
+    # of its SDP query, which comes after the PC asked for the first
+    # capabilities on that connection (MediaTek-based LDAC headphones,
+    # 2026-12-08). BTstack sent that request again: every SEP was matched to
+    # the answer of the one before, and LDAC was configured on an SBC
+    # endpoint, which the headphones refused. The emulated sink takes any
+    # configuration, so the SEID is checked: LDAC is the sink's SEP 6.
+    'device-a2dp-during-sdp': (['--opens-a2dp-during-sdp', '0.001'], ['-c', 'ldac', '--duration', '4'], [
+        ('sink.log', r'A2DP opened.*SDP: channel close confirmed late', True),
+        ('bluecaster.log', r'nothing sent again', True),
+        ('bluecaster.log', r'remote supports AAC \(SEID 2,.*remote supports AAC \(SEID 3,', False),
+        ('bluecaster.log', r'remote supports LDAC \(SEID 6,.*codec configured \(local \d+, remote 6\)'
+                           r'.*LDAC: initialized.*state Streaming', True),
+    ]),
     'device-a2dp-idle': (['--pages-after-disconnect', '1', '--ends-link-on-a2dp-close'],
                          ['--duration', '12', '--sessions', '2'], [
         ('bluecaster.log', r'Connecting again.*connected A2DP itself, connecting over it.*state Streaming', True),
@@ -2904,6 +2932,21 @@ HID_LE_CASES = {
     'hid-le-passkey': (['--passkey-file', PASSKEY_FILE],
                        ['--hid-le-device', HID_LE_ADDRESS, '--hid-connect', HID_LE_ADDRESS]),
 }
+# The settings.json an LE case starts with. LE Audio is on unless Share
+# with Windows is set up (Settings::le_audio). With keyboards and mice on,
+# the core skips the sharing and starts without LE Audio: the one way to
+# have keyboards and mice on with LE Audio off.
+HID_LE_SETTINGS = {
+    'hid-le-audio-untouched': {
+        # Current settings, not v1's: no migration in between
+        'schema_version': 10,
+        'debug_mode': True,
+        'dev_features': {'peripherals': True},
+        'shared_radio_enabled': True,
+        'shared_radio_adapter': '8087:0033',
+        'shared_radio_peers': [{'address': 'AC:8E:BD:28:83:A3', 'name': ''}],
+    },
+}
 # The cases with a second link (the device drops the first one and comes back)
 HID_LE_TWO_LINKS = ('hid-le-reconnect', 'hid-le-privacy', 'hid-le-early-report')
 # The services of LE Audio the PC's GATT server has with it on (PACS, ASCS,
@@ -2942,10 +2985,15 @@ def le_capture(path):
     return counts
 
 
-def run_core(args, out, port, mode, emu_args, seconds):
+def run_core(args, out, port, mode, emu_args, seconds, settings=None):
     """emu_hid_le.py and one bluecaster-core run against it: (exit code,
-    BlueCaster's output, the device's log)"""
+    BlueCaster's output, the device's log). `settings`: the settings.json
+    the core starts with"""
     os.makedirs(out, exist_ok=True)
+    if settings is not None:
+        os.makedirs(os.path.join(out, 'config'), exist_ok=True)
+        with open(os.path.join(out, 'config', 'settings.json'), 'w', encoding='utf-8') as f:
+            json.dump(settings, f)
     port = free_port(port)
     emu_log = os.path.join(out, 'hid.log')
     emu_args, passkey_file = with_passkey_file(emu_args, out)
@@ -2992,7 +3040,7 @@ def run_hid_le_case(args, case, port):
         return failures, f'on: {len(on)} entry, off: {len(off)} entries'
 
     rc, text, emu_text = run_core(args, out, port, ['--hid-test', str(HID_LE_SECONDS)] + cli_args, device_args,
-                                  HID_LE_SECONDS)
+                                  HID_LE_SECONDS, HID_LE_SETTINGS.get(case))
     if rc != 0:
         failures.append(f'BlueCaster exited with {rc} (see bluecaster.log)')
     cap = le_capture(os.path.join(out, 'bluecaster.pklg'))
@@ -3064,6 +3112,9 @@ def run_hid_le_case(args, case, port):
                     failures.append(f'a private address in a HID line: {line.strip()[:120]}')
                     break
     if case == 'hid-le-audio-untouched':
+        # The precondition: the host started without LE Audio
+        if not re.search(r'host config: .* LE false \(cli ', text):
+            failures.append('LE Audio not off at the start (see "host config" in bluecaster.log)')
         services = re.search(r'hid: host services (.*)', emu_text)
         if services is None:
             failures.append("the device did not read BlueCaster's GATT services (see hid.log)")
@@ -3235,6 +3286,12 @@ def main():
     parser.add_argument('--asha', nargs='*', metavar='CASE',
                         help=f'run the hearing aid cases instead ({", ".join(asha_tests.CASES)}; '
                              'default: all of them)')
+    parser.add_argument('--sink', nargs='*', metavar='CASE',
+                        help=f'run the A2DP sink tool cases instead ({", ".join(sink_tests.CASES)}; '
+                             'default: all of them)')
+    parser.add_argument('--multi', nargs='*', metavar='CASE',
+                        help=f'run the more headphones cases instead ({", ".join(multi_tests.CASES)}; '
+                             'default: all of them)')
     parser.add_argument('--duration', type=int, default=5, help='seconds of streaming per codec')
     parser.add_argument('--max-packet', type=int, help='passed to BlueCaster --max-packet (default: its own)')
     parser.add_argument('--build-dir', default=os.path.join(REPO, 'build'),
@@ -3276,6 +3333,10 @@ def main():
         main_hid(args)
     if args.asha is not None:
         asha_tests.main(sys.modules[__name__], args)
+    if args.sink is not None:
+        sink_tests.main(sys.modules[__name__], args)
+    if args.multi is not None:
+        multi_tests.main(sys.modules[__name__], args)
 
     def one(index, codec):
         print(f'--- {codec} ...', flush=True)

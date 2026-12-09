@@ -148,6 +148,14 @@ pub fn access(m: &Method) -> Access {
         // Connects the service to any host the client names
         Method::ReceiverConnect { .. } => Admin,
         Method::ReceiverDisconnect | Method::ReceiverConfigure { .. } | Method::ReceiverStatus => Open,
+        // Makes the PC discoverable and lets any device pair and play to it
+        Method::SinkStart { .. } => Admin,
+        // The way out, and what it shows
+        Method::SinkStop | Method::SinkStatus => Open,
+        // Connects the service to any device the client names
+        Method::OutputsAdd { .. } => Admin,
+        // Only headphones added already
+        Method::OutputsRemove { .. } | Method::OutputsOffset { .. } | Method::OutputsCodec { .. } => Open,
         Method::MicTestRecord
         | Method::MicTestStop
         | Method::MicTestPlay
