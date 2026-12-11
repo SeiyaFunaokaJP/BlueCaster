@@ -285,6 +285,16 @@ pub(crate) fn queue_depth(iso_packets: u8, cis: usize) -> u8 {
     queue_depth_within(iso_packets, cis, depth_limit())
 }
 
+/// The unicast jitter buffer's prefill base: the sets the CIS sender takes
+/// ahead of real time ([`LEAD_SETS`]), fewer when the controller has fewer
+/// ISO buffers than that for every CIS; at least 1. Not the controller
+/// queue depth: the sender is paced by the SDU interval, so a MediaTek
+/// queue of 12 never fills at once, and a prefill of 12 + margin stood in
+/// the jitter buffer for the whole stream (issue #828: 100 ms more delay)
+pub(crate) fn cis_prefill_base(iso_packets: u8, cis: usize) -> u8 {
+    queue_depth_within(iso_packets, cis, LEAD_SETS as u8).max(1)
+}
+
 /// The most SDUs one of `cis` CIS may have queued in the controller: its
 /// share of the ISO buffers, at most [`MAX_CIS_QUEUE_DEPTH`] (on MediaTek's:
 /// [`MEDIATEK_QUEUE_DEPTH`] or the Debug setting); 0: not even one per CIS
@@ -2822,6 +2832,17 @@ mod tests {
         assert_eq!(depth_limit_for(false, 6), QUEUE_DEPTH);
         assert_eq!(depth_limit_for(true, 0), MEDIATEK_QUEUE_DEPTH);
         assert_eq!(depth_limit_for(true, 2), 2);
+    }
+
+    #[test]
+    fn cis_prefill_follows_the_lead_not_the_controller_queue() {
+        // Issue #828: an MT7925 (queue 12) buffered 12 + 3 sets before
+        // playing; the sender only ever runs LEAD_SETS ahead
+        assert_eq!(cis_prefill_base(64, 1), LEAD_SETS as u8);
+        assert_eq!(cis_prefill_base(64, 2), LEAD_SETS as u8);
+        // Fewer buffers than the lead for every CIS, and none at all: 1
+        assert_eq!(cis_prefill_base(3, 2), 1);
+        assert_eq!(cis_prefill_base(1, 2), 1);
     }
 
     #[test]

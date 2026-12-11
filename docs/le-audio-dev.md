@@ -549,7 +549,10 @@ Status and profile:
   and encodes LC3 per channel.
 - It pushes one SDU set per frame (10 or 7.5 ms) into the jitter buffer
   (`le_audio::sdu_queue::SduQueue`):
-  - prefill queue + 3 sets;
+  - prefill 3 sets on top of a base: for a unicast stream the sender's lead
+    (2 sets; the sender is paced by the SDU interval, so the controller queue,
+    12 on MediaTek, never fills at once), for a broadcast the controller
+    queue depth;
   - one more per underrun, up to 4 more;
   - 16 at most, dropping the oldest beyond that.
 - Developer > Debug's jitter buffer margin (0-7 frames) replaces the 3 for the

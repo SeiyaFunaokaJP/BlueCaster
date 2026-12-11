@@ -22,7 +22,7 @@ use le_audio::sdu_queue::{SduQueue, SduSet};
 use super::core::{ConnectOptions, ConnectResult, LeCtx, LeDone, LeLinkParams};
 use super::gatt_client::GattService;
 use super::iso_recv::{LeRxHandle, LeRxStats, LeRxStream, RX_RING_SDUS};
-use super::iso_send::queue_depth;
+use super::iso_send::{cis_prefill_base, queue_depth};
 use super::{
     HearingAidAdvert, LeAddr, LeDeviceId, LeDeviceInfo, LeReconfigureError, LeScanResult, LeSduSink, LeStreamRequest,
     LeStreamStarted, LeStreamStats, LeStreamStatus,
@@ -446,14 +446,12 @@ impl BtHost {
         // with a sink direction)
         let queue = Arc::new(Mutex::new(SduQueue::new()));
         let sending = plan.sink_cis().count();
-        tracing::debug!(
-            "LE Audio: jitter buffer for {sending} CIS, controller queue depth {}",
-            queue_depth(iso_count, sending).max(1)
-        );
+        let base = cis_prefill_base(iso_count, sending);
+        tracing::debug!("LE Audio: jitter buffer for {sending} CIS, prefill base {base} (the sender's lead)");
         {
             let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
             q.set_prefill_extra(super::bap::buffer_margin());
-            q.configure(queue_depth(iso_count, sending).max(1), silence(&plan));
+            q.configure(base, silence(&plan));
             // A vendor codec's developer replay: its frames in place of the
             // audio, one per SDU interval
             if let Some(feed) = le_audio::replay::feed_for(&plan) {

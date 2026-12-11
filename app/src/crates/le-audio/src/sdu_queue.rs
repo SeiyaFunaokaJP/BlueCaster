@@ -8,8 +8,9 @@
 //! the queue between the two behind a mutex (`LeSduSink`).
 //!
 //! Buffering: before audio starts and after an underrun the queue holds
-//! sets back until it has `prefill` of them: queue depth + 3 at first, one
-//! more after each underrun up to queue depth + 7. A full queue
+//! sets back until it has `prefill` of them: base + 3 at first, one more
+//! after each underrun up to base + 7. The base is the caller's: the CIS
+//! sender's lead for unicast, the controller queue depth for broadcast. A full queue
 //! ([`CAPACITY`]) drops the oldest set. While nothing can be popped the
 //! sender sends the encoded silence set ([`SduQueue::silence`]).
 //!
