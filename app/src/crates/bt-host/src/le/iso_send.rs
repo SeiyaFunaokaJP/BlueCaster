@@ -3281,7 +3281,7 @@ mod tests {
 
         fill_align_samples(&mut s, [10, 48], FAST_ALIGN_MIN_SAMPLES);
         s.check_alignment();
-        assert_eq!(s.stats().cis_resync_needed, false);
+        assert!(!s.stats().cis_resync_needed);
         for _ in 0..ALIGN_CONFIRM {
             fill_align_samples(&mut s, [10, 48], FAST_ALIGN_MIN_SAMPLES);
             s.check_alignment();
