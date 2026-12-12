@@ -501,7 +501,7 @@
   "ui.dev.feature_developer_codecs": "Opus (PipeWire) codec",
   "ui.dev.feature_pairing_keys": "Show pairing keys",
   "ui.dev.feature_services": "Show services",
-  "ui.dev.feature_chip_tools": "Chip tools",
+  "ui.dev.feature_chip_tools": "Chip tools and unsupported adapters",
   "ui.dev.feature_tray_battery": "Show battery level on the tray icon",
   "ui.dev.feature_realtek_package_patch": "Use firmware from the adapter's driver for Realtek chips other than RTL8761B",
   "ui.dev.vendors_intro": "Manufacturer-specific earbud protocols. Changes take effect when the next stream starts.",

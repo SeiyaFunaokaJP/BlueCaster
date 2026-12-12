@@ -501,7 +501,7 @@
   "ui.dev.feature_developer_codecs": "Codec Opus (PipeWire)",
   "ui.dev.feature_pairing_keys": "Mostrar chaves de pareamento",
   "ui.dev.feature_services": "Mostrar serviços",
-  "ui.dev.feature_chip_tools": "Ferramentas do chip",
+  "ui.dev.feature_chip_tools": "Ferramentas do chip e adaptadores incompatíveis",
   "ui.dev.feature_tray_battery": "Mostrar o nível de bateria no ícone da área de notificação",
   "ui.dev.feature_realtek_package_patch": "Usar o firmware do driver do adaptador em chips Realtek, exceto o RTL8761B",
   "ui.dev.vendors_intro": "Protocolos de fones específicos de cada fabricante. As alterações entram em vigor na próxima transmissão.",
