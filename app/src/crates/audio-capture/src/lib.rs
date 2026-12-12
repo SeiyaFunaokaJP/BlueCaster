@@ -251,13 +251,15 @@ impl Drop for PanicGuard {
     }
 }
 
-/// MMCSS "Audio" for the calling (capture) thread; without the service the
-/// thread keeps normal priority, as in v1
-pub(crate) fn register_mmcss() -> Option<win_sys::mmcss::MmcssGuard> {
+/// Keep the capture thread's scheduling guard until capture ends.
+pub(crate) fn register_mmcss() -> Option<Box<dyn std::any::Any>> {
+    if let Some(guard) = win_sys::mmcss::TimeCritical::acquire("audio capture") {
+        return Some(Box::new(guard));
+    }
     match win_sys::mmcss::MmcssGuard::register(win_sys::mmcss::MmcssTask::Audio) {
         Ok(g) => {
             tracing::info!("audio capture: MMCSS Audio (task {})", g.task_index());
-            Some(g)
+            Some(Box::new(g))
         }
         Err(e) => {
             tracing::warn!("audio capture: MMCSS registration failed: {e}");
