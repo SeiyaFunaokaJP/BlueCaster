@@ -700,7 +700,6 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             le_rtn_p_to_c: s.dev_debug.le_rtn_p_to_c,
             le_interleaved: s.dev_debug.le_interleaved,
             le_buffer_margin: s.dev_debug.le_buffer_margin,
-            le_short_prefill: s.dev_debug.le_short_prefill,
             le_buffer_trim: s.dev_debug.le_buffer_trim,
             le_send_lead: s.dev_debug.le_send_lead,
             le_realign_off: s.dev_debug.le_realign_off,
@@ -802,7 +801,6 @@ fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
     d.le_rtn_p_to_c = b.le_rtn_p_to_c;
     d.le_interleaved = b.le_interleaved;
     d.le_buffer_margin = b.le_buffer_margin;
-    d.le_short_prefill = b.le_short_prefill;
     d.le_buffer_trim = b.le_buffer_trim;
     d.le_send_lead = b.le_send_lead;
     d.le_realign_off = b.le_realign_off;
@@ -990,7 +988,6 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         le_rtn_p_to_c: s.dev_debug.le_rtn_p_to_c.map(|r| r.min(15)),
         le_interleaved: s.dev_debug.le_interleaved,
         le_buffer_margin: s.dev_debug.le_buffer_margin.map(|m| m.min(7)),
-        le_short_prefill: s.dev_debug.le_short_prefill,
         le_buffer_trim: s.dev_debug.le_buffer_trim,
         le_send_lead: s.dev_debug.le_send_lead.min(bt_host::SEND_LEAD_MAX),
         le_realign_off: s.dev_debug.le_realign_off,

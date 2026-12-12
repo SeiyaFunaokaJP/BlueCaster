@@ -657,8 +657,6 @@
   "ui.dev.le_buffer_margin_hint": "Quadros armazenados antes de uma transmissão LE Audio começar a tocar, cada um acrescentando um quadro de latência. Vazio: 3. Para a próxima transmissão.",
   "ui.dev.le_buffer_trim": "Reduzir o buffer de jitter novamente após interrupções",
   "ui.dev.le_send_lead": "Quadros enviados com antecedência (1 a 4)",
-  "ui.dev.le_short_prefill": "Buffer de jitter do LE Audio mais curto",
-  "ui.dev.le_short_prefill_hint": "Armazena cerca de 100 ms a menos de áudio. Para a próxima transmissão.",
   "ui.dev.le_realign": "Realinhar um CIS que reproduz com um quadro de atraso",
   "ui.dev.le_media_preset": "Predefinição de mídia",
   "ui.dev.le_mic_preset": "Predefinição do microfone",

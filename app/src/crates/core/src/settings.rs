@@ -458,13 +458,9 @@ pub struct DevDebug {
     pub le_rtn_p_to_c: Option<u8>,
     /// Interleaved CIS packing instead of sequential
     pub le_interleaved: bool,
-    /// LE Audio jitter buffer: frames buffered over the controller queue
+    /// LE Audio jitter buffer: frames buffered over the prefill base
     /// at the start (0..=7); None: the default (3)
     pub le_buffer_margin: Option<u8>,
-    /// LE Audio (unicast): the jitter buffer covers the sender's lead, not
-    /// the SDUs the controller queues per CIS (a MediaTek controller's 12:
-    /// 100 ms less audio held back)
-    pub le_short_prefill: bool,
     /// LE Audio jitter buffer: a set is dropped once the buffer held more
     /// than its first prefill for a while (what underruns and clock drift
     /// added)
