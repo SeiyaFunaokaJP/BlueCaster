@@ -38,6 +38,11 @@ use crate::{BufferPreset, CaptureInput, Control, InputFormat, SampleType};
 
 /// Where the LE encode thread puts its SDU sets
 pub trait SduSink: Send + 'static {
+    /// Positive when the controller consumes audio faster than nominal.
+    fn pacing_ppm(&self) -> i32 {
+        0
+    }
+
     /// One SDU per CIS for the next frame interval, in plan order
     fn push(&self, set: SduSet);
 
@@ -49,6 +54,10 @@ pub trait SduSink: Send + 'static {
 }
 
 impl SduSink for LeSduSink {
+    fn pacing_ppm(&self) -> i32 {
+        LeSduSink::pacing_ppm(self)
+    }
+
     fn push(&self, set: SduSet) {
         LeSduSink::push(self, set);
     }
@@ -60,6 +69,10 @@ impl SduSink for LeSduSink {
 
 /// The jitter buffer itself (bt-host's SharedSduQueue; tests)
 impl SduSink for Arc<Mutex<SduQueue>> {
+    fn pacing_ppm(&self) -> i32 {
+        self.lock().unwrap_or_else(|e| e.into_inner()).pacing_ppm()
+    }
+
     fn push(&self, set: SduSet) {
         self.lock().unwrap_or_else(|e| e.into_inner()).push(set);
     }
@@ -356,6 +369,7 @@ impl Mix {
 /// previous input sample (position 0) and this one (position 1).
 #[derive(Debug, Clone, PartialEq)]
 pub struct LinearResampler {
+    nominal_step: f64,
     /// Input samples per output sample
     step: f64,
     passthrough: bool,
@@ -366,16 +380,25 @@ pub struct LinearResampler {
 
 impl LinearResampler {
     pub fn new(in_rate: u32, out_rate: u32) -> LinearResampler {
-        LinearResampler {
-            step: f64::from(in_rate) / f64::from(out_rate.max(1)),
-            passthrough: in_rate == out_rate,
-            pos: 0.0,
-            last: [0.0; LANES],
-        }
+        let step = f64::from(in_rate) / f64::from(out_rate.max(1));
+        LinearResampler { nominal_step: step, step, passthrough: in_rate == out_rate, pos: 0.0, last: [0.0; LANES] }
     }
 
     pub fn passthrough(&self) -> bool {
         self.passthrough
+    }
+
+    fn set_pacing(&mut self, ppm: i32) {
+        if self.passthrough && ppm == 0 {
+            return;
+        }
+        self.step = self.nominal_step / (1.0 + f64::from(ppm.clamp(-200, 200)) / 1_000_000.0);
+        if self.passthrough {
+            // The last input was already emitted. Keep the fractional
+            // phase even when the correction later returns to zero.
+            self.pos = self.step;
+            self.passthrough = false;
+        }
     }
 
     /// One input sample pair; `out` gets the output sample pairs it yields
@@ -388,6 +411,7 @@ impl LinearResampler {
     #[inline]
     pub fn process_lanes(&mut self, s: &[f32; LANES], out: &mut impl FnMut(&[f32; LANES])) {
         if self.passthrough {
+            self.last = *s;
             out(s);
             return;
         }
@@ -402,6 +426,8 @@ impl LinearResampler {
     }
 
     pub fn reset(&mut self) {
+        self.step = self.nominal_step;
+        self.passthrough = self.step == 1.0;
         self.pos = 0.0;
         self.last = [0.0; LANES];
     }
@@ -930,6 +956,7 @@ impl LeEncoder {
     /// Captured audio (whole frames of the input format): every LC3 frame
     /// it completes goes to `sink` as one SDU set
     pub fn push(&mut self, raw: &[u8], sink: &dyn SduSink) {
+        self.resampler.set_pacing(sink.pacing_ppm());
         let in_ch = usize::from(self.input.channels);
         let t = self.input.sample;
         // Developer > Measurements: the source's channel options, the
@@ -1374,6 +1401,43 @@ mod tests {
             rs.process(x, x, &mut |l, _| out.push((l, 0.0)));
         }
         assert_eq!(out.iter().map(|o| o.0).collect::<Vec<_>>(), vec![0.0, 2.0, 4.0]);
+    }
+
+    #[test]
+    fn resample_pacing_tracks_small_clock_drift() {
+        for (ppm, expected) in [(150, 480_072usize), (-150, 479_928usize)] {
+            let mut rs = LinearResampler::new(48_000, 48_000);
+            rs.set_pacing(ppm);
+            let mut count = 0usize;
+            for _ in 0..480_000 {
+                rs.process(0.0, 0.0, &mut |_, _| count += 1);
+            }
+            assert!(count.abs_diff(expected) <= 2, "{ppm} ppm produced {count} samples");
+        }
+    }
+
+    #[test]
+    fn resample_pacing_switches_continuously_with_shared_stereo_phase() {
+        let mut rs = LinearResampler::new(48_000, 48_000);
+        let mut out = Vec::with_capacity(480_200);
+        let mut frame = 0usize;
+        for ppm in [0, 150, -150, 0] {
+            rs.set_pacing(ppm);
+            for _ in 0..120_000 {
+                let left = frame as f32 * 0.25;
+                rs.process(left, left + 10_000.0, &mut |l, r| out.push((l, r)));
+                frame += 1;
+            }
+        }
+
+        for &(left, right) in &out {
+            assert!((right - left - 10_000.0).abs() < 0.05, "stereo phase diverged: {left}, {right}");
+        }
+        for pair in out.windows(2) {
+            for delta in [pair[1].0 - pair[0].0, pair[1].1 - pair[0].1] {
+                assert!((0.1..=0.55).contains(&delta), "ramp discontinuity: {delta}");
+            }
+        }
     }
 
     #[test]

@@ -309,6 +309,10 @@ pub struct LeSduSink {
 }
 
 impl LeSduSink {
+    pub fn pacing_ppm(&self) -> i32 {
+        self.queue.lock().unwrap_or_else(|e| e.into_inner()).pacing_ppm()
+    }
+
     pub(crate) fn new(queue: Arc<Mutex<SduQueue>>) -> LeSduSink {
         LeSduSink { queue }
     }

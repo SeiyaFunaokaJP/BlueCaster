@@ -572,6 +572,21 @@ Status and profile:
   new lead; the queue depth and the prefill are sized when a stream starts.
 - No allocation per frame: sets are recycled through the queue's pool.
 
+### Clock drift during stereo playback
+
+Every ten seconds the unicast sender compares the median completion delays
+of the active CIS. When at least two CIS have enough samples, no late SDUs
+and less than one frame of difference, the shorter median guides the common
+send rate. The target is one burst of SDUs, with a minimum of two frames
+and a half-frame tolerance. A short queue speeds up sending and a long
+queue slows it down, by at most 200 ppm either way.
+
+The encoder follows the same rate through the SDU queue. Its resampler
+keeps the fractional sample position across rate changes and uses one
+position for all channels. The sender logs rate changes as `CIS pacing`.
+Insufficient samples, stalls and asymmetric delays restore the nominal
+rate. Completion delay measures time in the controller, not acoustic delay.
+
 ### Channels of a stream to a device
 
 Each LE Audio profile has its own channel settings (`le_swap_channels` /
