@@ -252,6 +252,7 @@ Die **Max. Mediapaketgröße** legt die Obergrenze für die Audiodaten in jedem 
 - Stellen Sie den Wert unter **Entwickler > Codecs > Codec-Einstellungen** ein, ein Feld pro gespeichertem Gerät, oder im CLI-Modus mit `--max-packet <bytes>`.
 - Zusätzlich gilt immer die eigene Grenze des Audiogeräts (MTU), und BlueCaster verwendet den kleineren der beiden Werte.
 - Änderungen gelten ab der nächsten Verbindung.
+- Der Wert bleibt gespeichert, wird aber nicht verwendet, solange der Entwicklermodus aus ist. Dann gilt der Standardwert.
 
 **1005 (Standard) wird empfohlen.**
 

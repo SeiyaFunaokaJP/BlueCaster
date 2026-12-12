@@ -15,10 +15,16 @@ pub fn feature(s: &Settings, on: impl FnOnce(&DevFeatures) -> bool) -> bool {
     s.developer_mode && on(&s.dev_features)
 }
 
-/// The codecs of developer mode (Opus 05, Samsung SSC) offered, as the core
+/// The codec of developer mode (Opus 05) offered, as the core
 /// has it
 pub fn developer_codecs(s: &Settings) -> bool {
     feature(s, |f| f.developer_codecs)
+}
+
+/// What the A2DP sink tool receives is offered as a source: developer mode
+/// with Features > A2DP sink on, as the core has it
+pub fn a2dp_sink(s: &Settings) -> bool {
+    feature(s, |f| f.a2dp_sink)
 }
 
 /// A switch of Developer > Features bound to a setting

@@ -252,6 +252,7 @@ BlueCaster beklenmedik şekilde kapanırsa cihaz sessiz kalır. Sesi Windows'tan
 - Değeri **Geliştirici > Codec'ler > Codec ayarları** bölümünde, kayıtlı her cihaz için bir alanda veya CLI modunda `--max-packet <bytes>` ile ayarlayın.
 - Ses cihazının kendi sınırı (MTU) da her zaman geçerlidir ve BlueCaster ikisinden küçük olanı kullanır.
 - Değişiklikler bir sonraki bağlantıdan itibaren geçerli olur.
+- Değer kayıtlı kalır, ancak geliştirici modu kapalıyken kullanılmaz. Bu durumda varsayılan değer geçerli olur.
 
 **1005 (varsayılan) önerilir.**
 

@@ -263,6 +263,7 @@ If BlueCaster exits unexpectedly, the device stays muted. Unmute it in Windows.
 - Set it on **Developer > Codecs > Codec settings**, one field per saved device, or with `--max-packet <bytes>` in CLI mode.
 - The audio device's own limit (MTU) always applies too, and BlueCaster uses the smaller of the two.
 - Changes take effect from the next connection.
+- The value stays saved, but is not used while developer mode is off. The default applies instead.
 
 **1005 (default) is recommended.**
 

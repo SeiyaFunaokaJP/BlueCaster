@@ -252,8 +252,8 @@ pub fn device_cards(
     let order: Vec<&'static str> = drag_order.map(<[_]>::to_vec).unwrap_or_else(|| card_order(&shown.codec_order));
     let picked = picked_codec(snap, entry, auto_all, &order);
     let off = crate::profile::device_modes(&snap.settings, &entry.address).codecs_off;
-    // Opus 05's and SSC's cards only in developer mode (issue #86); hidden,
-    // they keep their place in the order. The codecs the user hid stay,
+    // Opus 05's card only in developer mode with its feature on (issue
+    // #86); hidden, it keeps its place in the order. The codecs the user hid stay,
     // tagged: Home leaves them out, this page is the way back.
     let ids: Vec<&'static str> = offered_codecs(&order, crate::view::developer::developer_codecs(&snap.settings))
         .into_iter()
