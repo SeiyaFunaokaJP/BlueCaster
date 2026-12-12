@@ -170,7 +170,12 @@ impl LeStreamDetails {
             low_latency: plan.preset.name.ends_with("_gr"),
             summary: status.summary.clone(),
             presentation_delay_us: plan.presentation_delay_us,
-            codec_delay_us: lc3_delay_us(plan.preset.frame_us.into()),
+            // A vendor codec (Game Mode): its frame (no LC3 look-ahead)
+            codec_delay_us: if plan.preset.vendor.is_some() {
+                plan.preset.frame_us.into()
+            } else {
+                lc3_delay_us(plan.preset.frame_us.into())
+            },
         }
     }
 }
@@ -371,6 +376,9 @@ pub struct LeMicPath {
     target: MicTarget,
     rate: u32,
     frame_us: u32,
+    /// The codec key the UI shows: "lc3", or "le" for a vendor codec (Game
+    /// Mode's microphone)
+    codec: &'static str,
 }
 
 impl LeMicPath {
@@ -385,13 +393,14 @@ impl LeMicPath {
     ) -> Result<LeMicPath, String> {
         let rate = rx.sample_rate;
         let frame_us = rx.frame_us;
+        let codec = if rx.vendor.is_some() { "le" } else { "lc3" };
         let mut output = MicOutput::open(target, rate)?;
         let mut producer = output.producer().ok_or("the microphone output has no producer")?;
         producer.set_processing(dsp, rate);
         let out = ProducerOut { out: producer, remote: remote.map(|r| (r, rate)) };
         let pipeline = LeRxPipeline::start(rx, Box::new(out))?;
         tracing::info!("LE Audio: microphone to {target} at {rate} Hz");
-        Ok(LeMicPath { pipeline: Some(pipeline), output: Some(output), target: target.clone(), rate, frame_us })
+        Ok(LeMicPath { pipeline: Some(pipeline), output: Some(output), target: target.clone(), rate, frame_us, codec })
     }
 
     /// The microphone's sampling rate
@@ -406,7 +415,7 @@ impl LeMicPath {
     /// What the UI shows while it runs
     pub fn status(&self) -> ipc::VoiceStatus {
         ipc::VoiceStatus {
-            codec: "lc3".into(),
+            codec: self.codec.into(),
             link: "le".into(),
             rate: self.rate,
             mic_device_id: self.target.device_id().to_string(),
@@ -812,6 +821,15 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
             &mut call_request,
             &device_first(&le_debug, le.preferred_call_preset.as_ref(), le.preferred_mic_preset.as_ref()),
         );
+        // Game Mode with its microphone (developer test, game_codec.json):
+        // Game Mode stays the sinks' preset next to the microphone. The
+        // planner tries it before the microphone's presets only where the
+        // table has its microphone; a group without Game Mode gets the usual
+        // LC3 stream with the microphone (the sinks following it)
+        if bt_host::game_mic().is_some() && request.preset_order.first().is_some_and(|p| p == le_audio::presets::GAME) {
+            call_request.preset_order.retain(|p| p != le_audio::presets::GAME);
+            call_request.preset_order.insert(0, le_audio::presets::GAME.into());
+        }
         // A media preset from Developer > Debug is taken as it is
         let low_latency = low_latency && le_debug.media_preset.is_empty();
         (request, call_request, automatic_call_request(le, &le_debug), low_latency)
@@ -3022,6 +3040,7 @@ mod tests {
             sample_rate: 16000,
             frame_us: 10000,
             preset: "16_2_1".into(),
+            vendor: None,
             stats: Arc::default(),
         };
         let mic = LeMicPath::start(rx, &MicTarget::Wav(path.clone()), voice_link::MicDsp::new(), None).unwrap();
