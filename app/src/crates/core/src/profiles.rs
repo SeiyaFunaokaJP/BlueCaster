@@ -856,7 +856,6 @@ impl Profile {
             unlisted_options: self.unlisted_options,
             // Settings' developer_mode, filled in by whoever starts the stream
             developer_codecs: false,
-            developer_mode: false,
             auto_order: self.order(),
             quality: Quality::from_key(&self.quality),
             abr: self.abr,

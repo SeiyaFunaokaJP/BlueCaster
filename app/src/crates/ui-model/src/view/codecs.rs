@@ -1073,7 +1073,7 @@ pub fn settings_view(v: &CodecChoice, props: &SettingsProps) -> SettingsView {
         abr: spec.abr.then_some(v.abr),
         vbr: spec.vbr.then_some(v.abr),
         low_latency: low_latency_offered(&v.codec, listed_caps).then_some(v.lhdcv5_low_latency),
-        source_timed: (props.developer && codec_key(&v.codec) == "aptxad").then_some(v.aptxad_source_timed),
+        source_timed: (codec_key(&v.codec) == "aptxad").then_some(v.aptxad_source_timed),
         bitpool,
         frame,
         channel_mode,

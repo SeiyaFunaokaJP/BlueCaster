@@ -147,12 +147,11 @@ Experiments, all off by default. Under **Pairing keys and Windows**:
 
 ### aptX Adaptive: Source-timed {#aptx-adaptive-source-timed}
 
-The **Source-timed** switch, in the settings of aptX Adaptive and aptX Adaptive LL, needs developer mode.
+The **Source-timed** switch is in the settings of aptX Adaptive and aptX Adaptive LL. It does not need developer mode.
 
 - It is for headphones that stay silent with aptX Adaptive, such as the Bose QC Ultra Headphones.
 - BlueCaster marks each packet with the time to play it, taken from the Bluetooth adapter's clock.
 - The adapter must be able to report that clock. If it cannot, the stream does not start and the log says why.
-- Your choice stays saved, but is not used while developer mode is off.
 
 ### Opus (PipeWire) {#opus-pipewire}
 

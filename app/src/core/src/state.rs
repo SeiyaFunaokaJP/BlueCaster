@@ -4396,7 +4396,6 @@ impl CoreState {
             .to_request(settings.legacy_max_media_payload())
             .map_err(|_| err("profile.invalid_address", "error.invalid_address"))?;
         req.developer_codecs = settings.developer_codecs();
-        req.developer_mode = settings.debug_mode;
         req.source = settings.source_in_force(req.source);
         req.volume_sync = effective_volume_sync(settings.volume_sync, req.volume_sync);
         req.mute_output = settings.mutes_output();
@@ -4434,7 +4433,6 @@ impl CoreState {
         let settings = self.service.settings();
         let mut req = custom_request(c, settings.legacy_max_media_payload())?;
         req.developer_codecs = settings.developer_codecs();
-        req.developer_mode = settings.debug_mode;
         req.mute_output = settings.mutes_output();
         tracing::info!("custom stream to {}: codec {}, source {}", c.device, c.codec, req.source);
         self.begin_stream(req, None);
@@ -6268,7 +6266,6 @@ impl CoreState {
                     if let Some(mut req) = again {
                         let settings = me.service.settings();
                         req.developer_codecs = settings.developer_codecs();
-                        req.developer_mode = settings.debug_mode;
                         let profile = me.starting_profile.lock().unwrap_or_else(|e| e.into_inner()).clone();
                         me.begin_stream(req, profile);
                     }

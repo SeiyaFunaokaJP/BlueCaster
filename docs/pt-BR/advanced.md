@@ -136,12 +136,11 @@ Experimentos, todos desativados por padrão. Em **Chaves de pareamento e Windows
 
 ### aptX Adaptive: Sincronizado pela fonte {#aptx-adaptive-source-timed}
 
-A opção **Sincronizado pela fonte**, nas configurações do aptX Adaptive e do aptX Adaptive LL, exige o modo de desenvolvedor.
+A opção **Sincronizado pela fonte** fica nas configurações do aptX Adaptive e do aptX Adaptive LL. Ela não exige o modo de desenvolvedor.
 
 - A opção é para fones que ficam sem som com aptX Adaptive, como o Bose QC Ultra Headphones.
 - O BlueCaster marca cada pacote com o momento em que ele deve ser reproduzido, de acordo com o relógio do adaptador Bluetooth.
 - O adaptador precisa conseguir informar esse relógio. Se não conseguir, a transmissão não começa e o registro informa o motivo.
-- Sua escolha fica salva, mas não é usada enquanto o modo de desenvolvedor estiver desativado.
 
 ### Opus (PipeWire) {#opus-pipewire}
 

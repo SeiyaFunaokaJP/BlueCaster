@@ -136,12 +136,11 @@ Experimentos, todos desactivados de forma predeterminada. En **Claves de emparej
 
 ### aptX Adaptive: Temporizado por la fuente {#aptx-adaptive-source-timed}
 
-El interruptor **Temporizado por la fuente**, en los ajustes de aptX Adaptive y aptX Adaptive LL, requiere el modo de desarrollador.
+El interruptor **Temporizado por la fuente** está en los ajustes de aptX Adaptive y aptX Adaptive LL. No requiere el modo de desarrollador.
 
 - Sirve para auriculares que no suenan con aptX Adaptive, como los Bose QC Ultra Headphones.
 - BlueCaster indica en cada paquete cuándo reproducirlo, según el reloj del adaptador Bluetooth.
 - El adaptador debe poder informar de ese reloj. Si no puede, la transmisión no se inicia y el registro indica el motivo.
-- La opción elegida se conserva, pero no se usa mientras el modo de desarrollador esté desactivado.
 
 ### Opus (PipeWire) {#opus-pipewire}
 

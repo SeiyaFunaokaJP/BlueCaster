@@ -136,12 +136,11 @@ SBC と SBC XQ の設定にある **フレーム設定** には、開発者モ�
 
 ### aptX Adaptive: ソース側タイミング {#aptx-adaptive-source-timed}
 
-aptX Adaptive と aptX Adaptive LL の設定にある **ソース側タイミング** は、開発者モードでのみ使えます。
+**ソース側タイミング** は、aptX Adaptive と aptX Adaptive LL の設定にあります。開発者モードは必要ありません。
 
 - aptX Adaptive で音が出ないヘッドホン向けの設定です（Bose QC Ultra Headphones など）。
 - オンにすると、BlueCaster は Bluetooth アダプターのクロックをもとに、各パケットに再生時刻を付けます。
 - アダプターがクロックを報告できない場合、ストリームは始まらず、理由がログに記録されます。
-- 開発者モードがオフの間、この設定は保存されたままですが使われません。
 
 ### Opus (PipeWire) {#opus-pipewire}
 

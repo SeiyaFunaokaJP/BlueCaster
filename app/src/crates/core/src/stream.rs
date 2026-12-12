@@ -36,10 +36,6 @@ pub struct StreamRequest {
     /// used (developer mode, settings `debug_mode`): off, the device's are left out as
     /// if it did not offer them and a chosen one falls back
     pub developer_codecs: bool,
-    /// Developer mode is on (settings `debug_mode`), whatever its Features
-    /// switches say: off, the codec cards' developer settings the profile
-    /// keeps are not used (aptX Adaptive's source-timed)
-    pub developer_mode: bool,
     /// The device's codec order (the profile's `codec_order`; the default
     /// under Auto-select): what Auto picks first, and what a chosen codec
     /// the device does not offer falls back to (the first one it offers)
@@ -1914,11 +1910,10 @@ fn asks(req: &StreamRequest, kind: CodecKind, remote: &RemoteCaps) -> caps::Asks
         vbr: req.abr && req.codec == Some(CodecKind::Aac) && kind == CodecKind::Aac && remote.aac_vbr(),
         // Issue #543: LHDC V5's card setting (P9[6] where the sink lists it)
         lhdcv5_low_latency: req.lhdcv5_low_latency && kind == CodecKind::LhdcV5,
-        // aptX Adaptive's card setting: source-timed (the Bose QC Ultra).
-        // Developer mode's: off, what the profile keeps is not used. Its
-        // card shows the switch with developer mode alone, so Features >
-        // "Opus (PipeWire) codec" has no say here (issue #671)
-        aptxad_source_timed: req.aptxad_source_timed && req.developer_mode && kind == CodecKind::AptxAdaptive,
+        // aptX Adaptive's card setting: source-timed (the Bose QC Ultra,
+        // Sennheiser's MOMENTUM True Wireless 5). Everyone's since issue
+        // #671: developer mode has no say
+        aptxad_source_timed: req.aptxad_source_timed && kind == CodecKind::AptxAdaptive,
     }
 }
 
@@ -4001,7 +3996,7 @@ mod tests {
     }
 
     #[test]
-    fn source_timing_is_asked_for_only_in_developer_mode() {
+    fn source_timing_is_asked_for_without_developer_mode() {
         let remote = RemoteCaps::default();
         let request = |developer: bool| {
             let mut r = crate::profiles::Profile {
@@ -4012,16 +4007,13 @@ mod tests {
             }
             .to_request(1000)
             .unwrap();
-            r.developer_mode = developer;
+            r.developer_codecs = developer;
             r
         };
         let ad = CodecKind::AptxAdaptive;
         assert!(asks(&request(true), ad, &remote).aptxad_source_timed);
-        // Developer mode alone: Features > "Opus (PipeWire) codec" stays
-        // off (issue #671)
-        assert!(!request(true).developer_codecs);
-        // Off: what the profile keeps is not used
-        assert!(!asks(&request(false), ad, &remote).aptxad_source_timed);
+        // Developer mode off too: the card's switch is everyone's (issue #671)
+        assert!(asks(&request(false), ad, &remote).aptxad_source_timed);
         // Its own: not another codec's
         assert!(!asks(&request(true), CodecKind::Aac, &remote).aptxad_source_timed);
     }

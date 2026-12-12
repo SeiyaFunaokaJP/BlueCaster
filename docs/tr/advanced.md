@@ -136,12 +136,11 @@ SBC ve SBC XQ ayarlarındaki **Çerçeve ayarları**, geliştirici modu gerektir
 
 ### aptX Adaptive: Kaynak zamanlamalı {#aptx-adaptive-source-timed}
 
-aptX Adaptive ve aptX Adaptive LL ayarlarındaki **Kaynak zamanlamalı** anahtarı, geliştirici modu gerektirir.
+**Kaynak zamanlamalı** anahtarı, aptX Adaptive ve aptX Adaptive LL ayarlarındadır. Geliştirici modu gerekmez.
 
 - Bu anahtar, Bose QC Ultra Headphones gibi aptX Adaptive ile sessiz kalan kulaklıklar içindir.
 - BlueCaster her pakete, Bluetooth bağdaştırıcısının saatinden alınan çalma zamanını ekler.
 - Bağdaştırıcının bu saati bildirebilmesi gerekir. Bildiremezse akış başlamaz ve nedeni günlüğe yazılır.
-- Seçiminiz kayıtlı kalır, ancak geliştirici modu kapalıyken kullanılmaz.
 
 ### Opus (PipeWire) {#opus-pipewire}
 

@@ -662,6 +662,7 @@ L'aptX Adaptive est confirmé avec un vrai casque en 48 kHz et en 96 kHz ([#86](
 - **Format** : 48 kHz stéréo, 24 bits. Auto diffuse en 48 kHz.
 - **96 kHz** : en Haute uniquement, quand vous le choisissez dans les réglages du codec (CLI `--rate 96000`). Les réglages ne proposent 96 kHz qu'aux casques qui l'annoncent (aptX Adaptive R2).
 - **Casques** : récepteurs R1 (p. ex. B&W Px7 S2e) et récepteurs R2.
+- **Aucun son** : si le casque se connecte mais reste muet, activez **Horodatée par la source** dans les réglages du codec (voir [Horodatée par la source](advanced#aptx-adaptive-source-timed)).
 
 | Qualité (**...** / `-q`) | Récepteurs R1 | Récepteurs R2 | Paquets |
 |:-------------------------|:--------------|:--------------|:--------|
