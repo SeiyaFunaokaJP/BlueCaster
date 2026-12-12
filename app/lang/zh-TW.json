@@ -1690,6 +1690,7 @@
   "ui.home.bud_right": "右",
   "ui.home.bud_case": "充電盒",
   "ui.home.noise_control": "噪音控制",
+  "ui.home.low_latency": "低延遲",
   "ui.home.noise_off": "關閉",
   "ui.home.noise_cancellation": "降噪",
   "ui.home.noise_transparency": "通透模式",

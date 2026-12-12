@@ -45,6 +45,9 @@ pub struct StreamRequest {
     /// LHDC V5: low latency asked for (P9[6] where the device lists it, and
     /// the encoder every 10 ms; issue #543)
     pub lhdcv5_low_latency: bool,
+    /// Huawei earbuds: their low latency mode turned on at the connection
+    /// (issue #842)
+    pub earbuds_low_latency: bool,
     /// aptX Adaptive: source-timed asked for (a time to play on the
     /// piconet clock; the Bose QC Ultra drops a host-timed stream)
     pub aptxad_source_timed: bool,
@@ -2081,6 +2084,14 @@ struct StreamedMark<'a>(&'a Inner, [u8; 6]);
 /// Ends the AirPods control channel with the session
 struct AppleMark<'a>(&'a Inner);
 
+struct HuaweiMark<'a>(&'a Inner);
+
+impl Drop for HuaweiMark<'_> {
+    fn drop(&mut self) {
+        self.0.stop_huawei();
+    }
+}
+
 impl Drop for AppleMark<'_> {
     fn drop(&mut self) {
         self.0.stop_apple();
@@ -2285,6 +2296,17 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                 Err(_) if stopped() => return inner.notify(StreamState::Idle, Msg::new("status.ready")),
                 Err(f) => return inner.notify(StreamState::Error, rom_or(&host, connect_error(Some(f)))),
             };
+        }
+    }
+    // Huawei earbuds' low latency (issue #842): turned on when the profile
+    // asks for it, and shown on Home to change while connected. Developer
+    // mode only until it was tried with real earbuds.
+    let mut _huawei = None;
+    if !stopped() && inner.developer() && vendor_made(&host, &req, &mut records, vendor::HUAWEI) {
+        other_vendor = true;
+        if let Some(on) = vendor::huawei::low_latency(&host, req.device, req.earbuds_low_latency.then_some(true)) {
+            inner.huawei_low_latency(host.clone(), req.device, on);
+            _huawei = Some(HuaweiMark(inner));
         }
     }
     // OPPO earbuds that cap LHDC V5: asked for Hi-Res when LHDC V5 streams,

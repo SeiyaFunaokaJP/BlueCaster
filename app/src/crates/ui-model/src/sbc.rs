@@ -240,6 +240,7 @@ pub(crate) mod mock {
             quality: "hq".into(),
             abr: false,
             lhdcv5_low_latency: false,
+            earbuds_low_latency: false,
             aptxad_source_timed: false,
             codec_fallback: true,
             codec_forced: false,

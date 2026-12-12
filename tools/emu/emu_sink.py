@@ -646,12 +646,14 @@ class HuaweiEarbuds:
     reported the mode on already (set from a phone, as issue #30's FreeBuds).
     drop: the earbuds end the link at the write. silent: nothing answered.
     no_ldac: the write is taken, and LDAC is never listed. channel: the
-    protocol is served there, and SDP does not list it."""
+    protocol is served there, and SDP does not list it. Low latency starts
+    off and is reported as written (issue #842)."""
 
     def __init__(self, device, mode_on, drop, silent, no_ldac, channel):
         self.device, self.mode, self.drop, self.silent = device, int(mode_on), drop, silent
         self.no_ldac = no_ldac
         self.ldac = False
+        self.low_latency = 0
         self.connection = None
         device.on('connection', self.on_connection)
         served = Server(device).listen(self.on_dlc, channel or 0)
@@ -675,8 +677,11 @@ class HuaweiEarbuds:
             dlc.write(huawei_packet(command, [(2, bytes([self.mode]))]))
         elif command == 0x2B2F:
             dlc.write(huawei_packet(command, [(1, b'\x01')]))
+        elif command == 0x2B6C and params[:1] == b'\x01':
+            self.low_latency = params[2]
+            dlc.write(huawei_packet(command, [(2, bytes([self.low_latency]))]))
         elif command == 0x2B6C:
-            dlc.write(huawei_packet(command, [(2, b'\x00')]))
+            dlc.write(huawei_packet(command, [(2, bytes([self.low_latency]))]))
         elif command == 0x2B31:
             # The phone has a name and an address, which BlueCaster does not log
             dlc.write(huawei_packet(command, [(2, b'\x02'), (3, b'\x00'), (4, b'\xAA' * 6), (5, b'\x09'),

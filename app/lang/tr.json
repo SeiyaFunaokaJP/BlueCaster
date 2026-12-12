@@ -1690,6 +1690,7 @@
   "ui.home.bud_right": "Sağ",
   "ui.home.bud_case": "Kutu",
   "ui.home.noise_control": "Gürültü denetimi",
+  "ui.home.low_latency": "Düşük gecikme",
   "ui.home.noise_off": "Kapalı",
   "ui.home.noise_cancellation": "Gürültü engelleme",
   "ui.home.noise_transparency": "Şeffaflık",

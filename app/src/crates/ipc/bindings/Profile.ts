@@ -21,6 +21,11 @@ quality: string, abr: boolean,
  */
 lhdcv5_low_latency: boolean, 
 /**
+ * Huawei earbuds: their low latency mode turned on at each connection;
+ * stream.set_earbuds_low_latency sets it with the earbuds'
+ */
+earbuds_low_latency: boolean, 
+/**
  * aptX Adaptive: source-timed asked for (the Bose QC Ultra drops a
  * host-timed stream)
  */

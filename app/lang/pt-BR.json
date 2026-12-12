@@ -1690,6 +1690,7 @@
   "ui.home.bud_right": "Direito",
   "ui.home.bud_case": "Estojo",
   "ui.home.noise_control": "Controle de ruído",
+  "ui.home.low_latency": "Baixa latência",
   "ui.home.noise_off": "Desativado",
   "ui.home.noise_cancellation": "Cancelamento de ruído",
   "ui.home.noise_transparency": "Transparência",

@@ -1690,6 +1690,7 @@
   "ui.home.bud_right": "右",
   "ui.home.bud_case": "ケース",
   "ui.home.noise_control": "ノイズコントロール",
+  "ui.home.low_latency": "低遅延",
   "ui.home.noise_off": "オフ",
   "ui.home.noise_cancellation": "ノイズキャンセリング",
   "ui.home.noise_transparency": "外部音取り込み",
