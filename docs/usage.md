@@ -89,6 +89,7 @@ With Auto-select off, click a card to choose that device's codec.
 - Changes take effect immediately. For the codec in use, the device reconnects, except for a **Bitpool** change.
 - Each codec keeps its own settings. aptX Adaptive and aptX Adaptive LL keep separate settings, too.
 - The settings offer only what the codec supports and the device listed. Turn off **Show only options *device* supports** to see everything, marked *(unsupported)*. The device may refuse these extra options. When you turn the switch back on, anything the device did not list returns to Auto.
+  - With the switch off, the SBC and SBC XQ bitpool goes up to 250 instead of 53, for testing how the device handles high bit rates. If one SBC frame would not fit in a media packet, BlueCaster lowers the bitpool until it fits. Raising the bitpool above 53 may reconnect the device.
 
 | Setting | Codecs | Choices |
 |:--------|:-------|:--------|

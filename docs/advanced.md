@@ -55,9 +55,6 @@ The **Developer** screen is for testing devices and troubleshooting. Some of its
 - **Ignore the device's peak bit rate**: every codec runs at the bit rate of the chosen quality, even when the device lists a lower maximum (the bit rate of LHDC V5, AAC or Opus 05, or the SBC bitpool).
   - The **Codecs** screen then offers every quality and bitpool.
   - A device may drop out or go silent above its maximum.
-- **Allow SBC bitpool above 53**: the SBC and SBC XQ bitpool can go up to the device's listed maximum (at most 250) instead of 53. Use it to test how a device handles high bit rates.
-  - Auto keeps the usual bitpool. Set a higher bitpool with the **…** button on the SBC or SBC XQ card.
-  - If one SBC frame would not fit in a media packet, BlueCaster lowers the bitpool until it fits.
 - **Faster ABR with higher bit rates**: with ABR on, LHDC V5 climbs above 400 kbps, up to 1000 kbps or the device's maximum.
   - Above 400 kbps, LHDC V5 steps down one level at a time when the connection struggles.
   - LDAC raises quality one step per second, instead of every 2 to 6 seconds.
@@ -644,7 +641,7 @@ All options of `bluecaster-core.exe --cli` (basic use: [CLI Mode](usage#cli-mode
 | `--rate <hz>` | Capture sample rate (default: 48 kHz, or another rate the device lists if it has no 48 kHz) |
 | `--bits <16\|24>` | Bit depth (default: 24 where the codec carries it) |
 | `--max-packet <bytes>` | Max media packet size, 679-1679, default 1005 (see [Max Media Packet Size](#max-packet)) |
-| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ frame setup: blocks 4/8/12/16 (default 16), subbands 4/8 (default 8), allocation `loudness` (default) or `snr`, bitpool (default: by quality) |
+| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ frame setup: blocks 4/8/12/16 (default 16), subbands 4/8 (default 8), allocation `loudness` (default) or `snr`, bitpool (default: by quality; above 53 needs `--unlisted-options`) |
 | `--sbc-mode <mode>` | SBC channel mode: `joint_stereo` (default), `stereo`, `mono` (dual channel is `-c sbcxq`) |
 | `--afh <auto\|off\|6,11>` | AFH host channel classification (see [Link Quality and AFH](usage#link-quality)) |
 | `--remote-sink <host[:port]\|auto>` | Show what the peer receiver gets; without `-d`, stream to that receiver (see [Peer Receiver Test](#receiver)) |

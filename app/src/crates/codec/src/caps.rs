@@ -1581,9 +1581,9 @@ impl RemoteCaps {
                 // bitpool of the rate, within the sink's range; the encoder's
                 // bitpool (by quality) is never above it.
                 // Its settings not held to the sink's list: up to 53 as SBC
-                // (issue #86). Both up to 250 with the developer override
-                // (issue #839)
-                let cap = sbc::max_bitpool(kind, sample_rate, self.sbc_unlisted);
+                // (issue #86), above 53 up to 250 when the profile asks for
+                // it (issue #839)
+                let cap = sbc::config_max_bitpool(kind, sample_rate, self.sbc_unlisted, sbc.max_bitpool);
                 // The profile's minimum bitpool, when set, raises the
                 // minimum within that range (the encoder never goes below it)
                 let (min_bitpool, max_bitpool) = self.sbc_bitpool_range(cap);
@@ -2551,6 +2551,7 @@ mod tests {
             allocation: Some(Allocation::Snr),
             channel_mode: Some(ChannelMode::Stereo),
             min_bitpool: 0,
+            max_bitpool: 0,
         };
         let c = caps.configuration_with(CodecKind::Sbc, 44100, 2, 16, Asks::default(), wanted).unwrap();
         assert_eq!(
@@ -2613,6 +2614,7 @@ mod tests {
             allocation: Some(Allocation::Snr),
             channel_mode: Some(ChannelMode::Stereo),
             min_bitpool: 0,
+            max_bitpool: 0,
         };
         let (p, notes) = caps.sbc_params(CodecKind::Sbc, wanted);
         assert!(p.is_default(), "{p:?}");

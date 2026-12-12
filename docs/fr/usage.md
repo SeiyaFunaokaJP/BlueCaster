@@ -90,6 +90,7 @@ Sélection automatique désactivée, cliquez sur une carte pour choisir le codec
 - Les modifications s'appliquent aussitôt. Pour le codec utilisé, l'appareil se reconnecte, sauf pour une modification du **Bitpool**.
 - Chaque codec garde ses propres réglages. aptX Adaptive et aptX Adaptive LL gardent eux aussi des réglages distincts.
 - Seules sont proposées les options que le codec prend en charge et que l'appareil a annoncées. Désactivez **Afficher seulement les options prises en charge par *appareil*** pour tout voir, marqué *(non pris en charge)*. L'appareil peut refuser ces options supplémentaires. Quand vous réactivez l'interrupteur, tout ce que l'appareil n'a pas annoncé revient à Auto.
+  - Quand l'interrupteur est désactivé, le bitpool SBC et SBC XQ peut monter jusqu'à 250 au lieu de 53. Cela permet de tester le comportement de l'appareil à des débits élevés. Si une trame SBC ne tient pas dans un paquet multimédia, BlueCaster baisse le bitpool jusqu'à ce qu'elle tienne. Un bitpool supérieur à 53 peut entraîner la reconnexion de l'appareil.
 
 | Réglage | Codecs | Choix |
 |:--------|:-------|:------|

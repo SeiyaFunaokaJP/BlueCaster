@@ -155,12 +155,12 @@ impl StreamRequest {
     /// that codec's minimum bitpool, as the SET_CONFIGURATION and the
     /// encoder take it
     pub fn sbc_params(&self, kind: CodecKind) -> codec::sbc::SbcParams {
-        let min_bitpool = match kind {
-            CodecKind::Sbc => self.sbc_min_bitpool,
-            CodecKind::SbcXq => self.sbcxq_min_bitpool,
-            _ => 0,
+        let (min_bitpool, max_bitpool) = match kind {
+            CodecKind::Sbc => (self.sbc_min_bitpool, self.sbc_bitpool),
+            CodecKind::SbcXq => (self.sbcxq_min_bitpool, self.sbcxq_bitpool),
+            _ => (0, 0),
         };
-        codec::sbc::SbcParams { min_bitpool, ..self.sbc }
+        codec::sbc::SbcParams { min_bitpool, max_bitpool, ..self.sbc }
     }
 
     /// Whether a session capturing `source` mutes the default output device

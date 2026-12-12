@@ -524,8 +524,6 @@
   "ui.dev.match_source": "サンプルレートとビット深度を PC の出力に合わせる",
   "ui.dev.match_source_hint": "コーデックのサンプルレートやビット深度が「自動」のとき、ヘッドホンが対応する範囲で PC の出力形式にできるだけ合わせます。",
   "ui.dev.ignore_sink_max": "デバイスの最大ビットレートを無視",
-  "ui.dev.sbc_high_bitpool": "SBC のビットプールで 53 を超える値を許可",
-  "ui.dev.sbc_high_bitpool_hint": "ビットプールをデバイスの上限（最大 250）まで上げ、高いビットレートを試せます。次のストリームから。",
   "ui.dev.abr_extended": "ABR を高速化し、上限を引き上げる",
   "ui.dev.abr_extended_hint": "LHDC V5 は 400 kbps を超えるビットレートも使い、LDAC は 1 秒ごとに音質を上げます。\n接続が不安定だと音切れが増えます。",
   "ui.dev.volume_mixer": "音量ミキサーを使う",

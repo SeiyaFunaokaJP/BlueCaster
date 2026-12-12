@@ -56,9 +56,6 @@ Cihazları test etmek, bağlantıda ince ayar yapmak ve BlueCaster'ın ne gönde
 - **Cihazın en yüksek bit hızını yok say**: Cihaz daha düşük bir üst sınır bildirse bile her codec seçilen kalitenin bit hızıyla çalışır (LHDC V5, AAC veya Opus 05 bit hızı ya da SBC bitpool değeri).
   - **Codec'ler** ekranı bu durumda tüm kalite düzeylerini ve bitpool değerlerini sunar.
   - Cihaz, üst sınırının üzerinde ses kesintileri yaşayabilir veya sessiz kalabilir.
-- **53'ün üzerindeki SBC bitpool değerlerine izin ver**: SBC ve SBC XQ bitpool değeri 53 yerine cihazın bildirdiği üst sınıra (en fazla 250) kadar çıkabilir. Bir cihazın yüksek bit hızlarıyla nasıl başa çıktığını test etmek için bu seçeneği kullanın.
-  - Otomatik, olağan bitpool değerini korur. Daha yüksek bir bitpool değerini SBC veya SBC XQ kartındaki **…** düğmesiyle ayarlayın.
-  - Bir SBC çerçevesi medya paketine sığmazsa BlueCaster, çerçeve sığana kadar bitpool değerini düşürür.
 - **Daha yüksek bit hızlarıyla daha hızlı ABR**: ABR açıkken LHDC V5, 400 kbps'nin üzerine, 1000 kbps'ye veya cihazın üst sınırına kadar çıkar.
   - 400 kbps'nin üzerinde bağlantı zorlandığında LHDC V5 bit hızını her seferinde bir düzey düşürür.
   - LDAC kaliteyi 2 ila 6 saniyede bir yerine her saniye bir düzey yükseltir.
@@ -521,7 +518,7 @@ Bu anahtarlara sahip olan herkes cihazın kimliğine bürünebilir. Anahtarları
 | `--rate <hz>` | Yakalama örnekleme hızı (varsayılan: 48 kHz veya cihazda 48 kHz yoksa cihazın bildirdiği başka bir hız) |
 | `--bits <16\|24>` | Bit derinliği (varsayılan: codec destekliyorsa 24) |
 | `--max-packet <bytes>` | En büyük medya paketi boyutu, 679-1679, varsayılan 1005 (bkz. [En büyük medya paketi boyutu](#max-packet)) |
-| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ çerçeve ayarları: bloklar 4/8/12/16 (varsayılan 16), alt bantlar 4/8 (varsayılan 8), bit ayırma `loudness` (varsayılan) veya `snr`, bitpool (varsayılan: kaliteye göre) |
+| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ çerçeve ayarları: bloklar 4/8/12/16 (varsayılan 16), alt bantlar 4/8 (varsayılan 8), bit ayırma `loudness` (varsayılan) veya `snr`, bitpool (varsayılan: kaliteye göre; 53'ün üzeri için `--unlisted-options` gerekir) |
 | `--sbc-mode <mode>` | SBC kanal modu: `joint_stereo` (varsayılan), `stereo`, `mono` (dual channel için `-c sbcxq`) |
 | `--afh <auto\|off\|6,11>` | AFH ana bilgisayar kanal sınıflandırması (bkz. [Bağlantı kalitesi ve AFH](usage#link-quality)) |
 | `--remote-sink <host[:port]\|auto>` | Eş alıcının ne aldığını gösterir; `-d` olmadan o alıcıya akış yapar (bkz. [Eş alıcı testi](#receiver)) |

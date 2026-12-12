@@ -90,6 +90,7 @@ Con la selección automática desactivada, haga clic en una tarjeta para elegir 
 - Los cambios se aplican al instante. Para el códec en uso, el dispositivo se reconecta, salvo con un cambio de **Bitpool**.
 - Cada códec conserva sus propios ajustes. aptX Adaptive y aptX Adaptive LL también los conservan por separado.
 - Solo se ofrece lo que admite el códec y lo que anunció el dispositivo. Desactive **Mostrar solo opciones que admite *dispositivo*** para verlo todo, marcado *(no compatible)*. El dispositivo puede rechazar esas opciones adicionales. Al volver a activar el interruptor, todo lo que el dispositivo no anunció vuelve a Automático.
+  - Con el interruptor desactivado, el bitpool de SBC y SBC XQ llega hasta 250 en lugar de 53. Así puede probar cómo responde el dispositivo a tasas de bits altas. Si una trama SBC no cabe en un paquete multimedia, BlueCaster reduce el bitpool hasta que quepa. Subir el bitpool por encima de 53 puede hacer que el dispositivo se reconecte.
 
 | Ajuste | Códecs | Opciones |
 |:-------|:-------|:---------|

@@ -56,9 +56,6 @@ nav_order: 2.3
 - **忽略裝置的最大位元率**：即使裝置列出的上限較低（LHDC V5、AAC 或 Opus 05 的位元率，或 SBC 的 bitpool），所有編解碼器仍以所選品質的位元率運作。
   - 此時 **編解碼器** 畫面會提供所有品質與 bitpool。
   - 超過上限時，裝置可能斷音或沒有聲音。
-- **允許 SBC bitpool 超過 53**：SBC 與 SBC XQ 的 bitpool 可以超過 53，最高到裝置列出的上限（最多 250）。可用來測試裝置如何處理高位元率。
-  - 「自動」仍使用一般的 bitpool。若要設定更高的 bitpool，請使用 SBC 或 SBC XQ 卡片上的 **…** 按鈕。
-  - 如果一個 SBC 訊框放不進媒體封包，BlueCaster 會降低 bitpool，直到該訊框放得下為止。
 - **加快 ABR 並提高位元率上限**：開啟 ABR 時，LHDC V5 會升到 400 kbps 以上，最高到 1000 kbps 或裝置的上限。
   - 高於 400 kbps 時，若連線不穩定，LHDC V5 會一次調降一級。
   - LDAC 每秒提升一級音質，而不是每 2 到 6 秒。
@@ -521,7 +518,7 @@ LE 金鑰的來源：
 | `--rate <hz>` | 擷取取樣率（預設：48 kHz；裝置不支援 48 kHz 時，改用其列出的其他取樣率） |
 | `--bits <16\|24>` | 位元深度（預設：編解碼器支援時為 24） |
 | `--max-packet <bytes>` | 媒體封包大小上限，679-1679，預設 1005（請參閱 [媒體封包大小上限](#max-packet)） |
-| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ 訊框結構：區塊數 4/8/12/16（預設 16）、子頻帶數 4/8（預設 8）、位元配置 `loudness`（預設）或 `snr`、bitpool（預設：依品質而定） |
+| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ 訊框結構：區塊數 4/8/12/16（預設 16）、子頻帶數 4/8（預設 8）、位元配置 `loudness`（預設）或 `snr`、bitpool（預設：依品質而定；超過 53 需要 `--unlisted-options`） |
 | `--sbc-mode <mode>` | SBC 聲道模式：`joint_stereo`（預設）、`stereo`、`mono`（雙聲道請使用 `-c sbcxq`） |
 | `--afh <auto\|off\|6,11>` | AFH 主機通道分類（請參閱 [連線品質與 AFH](usage#link-quality)） |
 | `--remote-sink <host[:port]\|auto>` | 顯示對端接收器收到的內容；未指定 `-d` 時，會串流到該接收器（請參閱 [對端接收器測試](#receiver)） |

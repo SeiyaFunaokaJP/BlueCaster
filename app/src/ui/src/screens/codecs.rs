@@ -1160,7 +1160,6 @@ impl DeviceCodecs {
             sbc_caps: sbc_caps_for_settings(known_sbc_caps(&snap.devices, &e.address), dev),
             developer: s.developer_mode,
             match_source: s.developer_mode && s.dev_overrides.match_source,
-            sbc_high_bitpool: s.developer_mode && s.dev_overrides.sbc_high_bitpool,
             source_format,
             device_name: e.name.clone(),
             address: e.address.clone(),

@@ -62,10 +62,6 @@ pub struct DevOverrides {
     /// Silence fill runs half a device period behind, so that the first
     /// packet of audio after it does not repeat time the silence covered
     pub silence_behind: bool,
-    /// SBC and SBC XQ bitpools go up to the sink's largest (at most A2DP's
-    /// 250) instead of 53, for testing how a sink takes high bit rates
-    /// (issue #839). Takes effect when the next stream starts
-    pub sbc_high_bitpool: bool,
 }
 
 /// The most [`DevOverrides::controller_media_max`] may be
@@ -99,7 +95,6 @@ static CURRENT: RwLock<DevOverrides> = RwLock::new(DevOverrides {
     abr_extended: false,
     controller_media_max: 0,
     silence_behind: false,
-    sbc_high_bitpool: false,
 });
 
 /// The overrides in force

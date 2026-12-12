@@ -661,7 +661,6 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             abr_extended: s.dev_overrides.abr_extended,
             controller_media_max: s.dev_overrides.controller_media_max,
             silence_behind: s.dev_overrides.silence_behind,
-            sbc_high_bitpool: s.dev_overrides.sbc_high_bitpool,
         },
         dev_vendors: s
             .dev_vendors
@@ -946,7 +945,6 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         abr_extended: s.dev_overrides.abr_extended,
         controller_media_max: s.dev_overrides.controller_media_max.min(codec::dev::CONTROLLER_MEDIA_MAX),
         silence_behind: s.dev_overrides.silence_behind,
-        sbc_high_bitpool: s.dev_overrides.sbc_high_bitpool,
     };
     // Known vendors and options only, defaults left out
     c.dev_vendors = s
@@ -2988,7 +2986,7 @@ fn bitpools_change_in_place(stream: &StreamStatus, before: Option<&CoreProfile>,
     }
     let Some(info) = stream.info.as_ref() else { return false };
     let Some(sbc) = info.details.as_ref().and_then(|d| d.sbc.as_ref()) else { return false };
-    let Some((lowest, _)) = sbc.config_bitpool else { return false };
+    let Some((lowest, highest)) = sbc.config_bitpool else { return false };
     let (max, min) = if info.codec == codec::CodecKind::SbcXq.name() {
         (saved.sbcxq_bitpool, saved.sbcxq_min_bitpool)
     } else {
@@ -2996,7 +2994,10 @@ fn bitpools_change_in_place(stream: &StreamStatus, before: Option<&CoreProfile>,
     };
     // Auto's minimum is the device's
     let floor = if min != 0 { u32::from(min) } else { sbc.device.as_ref().map_or(2, |d| d.min_bitpool) };
-    floor >= lowest && (max == 0 || u32::from(max) >= lowest)
+    // A bitpool above 53 and the configuration's maximum (issue #839:
+    // settings not held to the device's list) needs a new configuration;
+    // below that the device's range caps it as before
+    floor >= lowest && (max == 0 || (u32::from(max) >= lowest && u32::from(max) <= highest.max(53)))
 }
 
 /// Whether turning Auto-select (for every device) on or off may change the
@@ -8586,6 +8587,14 @@ mod tests {
         assert!(!bitpools_change_in_place(&streaming, Some(&before), &with(30, 10)));
         assert!(!bitpools_change_in_place(&streaming, Some(&before), &with(15, 20)));
         assert!(!bitpools_change_in_place(&streaming, Some(&before), &with(30, 0)));
+        // Above 53 and what the link was set up with (issue #839: settings
+        // not held to the device's list): a new configuration
+        assert!(!bitpools_change_in_place(&streaming, Some(&before), &with(120, 20)));
+        let mut wide = info.clone();
+        wide.details.as_mut().unwrap().sbc.as_mut().unwrap().config_bitpool = Some((20, 120));
+        let streaming = StreamStatus { info: Some(wide), ..stream(StreamState::Streaming) };
+        assert!(bitpools_change_in_place(&streaming, Some(&before), &with(100, 20)));
+        assert!(!bitpools_change_in_place(&streaming, Some(&before), &with(150, 20)));
         // Anything else changes the link
         let rate = CoreProfile { sample_rate: 44100, ..with(30, 20) };
         assert!(!bitpools_change_in_place(&streaming, Some(&before), &rate));
