@@ -108,6 +108,13 @@ pub fn feature_groups() -> Vec<FeatureGroup> {
                     |s, v| s.dev_features.afh_blend = v,
                 ),
                 switch(
+                    "dev-feature-realtek-package-patch",
+                    "ui.dev.feature_realtek_package_patch",
+                    None,
+                    |s| s.dev_features.realtek_package_patch,
+                    |s, v| s.dev_features.realtek_package_patch = v,
+                ),
+                switch(
                     "dev-adapter-filter",
                     "ui.adapter.show_others",
                     Some("ui.adapter.show_others_hint"),
@@ -195,6 +202,20 @@ pub fn feature_groups() -> Vec<FeatureGroup> {
                     |s| s.dev_features.multi_output,
                     |s, v| s.dev_features.multi_output = v,
                 ),
+                switch(
+                    "dev-feature-pc-link",
+                    "ui.dev.pc_link",
+                    None,
+                    |s| s.dev_features.pc_link,
+                    |s, v| s.dev_features.pc_link = v,
+                ),
+                switch(
+                    "dev-feature-tray-battery",
+                    "ui.dev.feature_tray_battery",
+                    None,
+                    |s| s.dev_features.tray_battery,
+                    |s, v| s.dev_features.tray_battery = v,
+                ),
             ],
         },
         FeatureGroup {
@@ -224,6 +245,8 @@ pub enum Tool {
     Sink,
     /// More headphones: further headphones play the stream's audio too
     MoreHeadphones,
+    /// PC audio link: another PC's audio over the local network
+    PcLink,
 }
 
 /// The tools Developer > Tools offers, in their order: those turned on in
@@ -241,6 +264,7 @@ pub fn tools(s: &Settings) -> Vec<Tool> {
         (Tool::Measure, f.measure),
         (Tool::Sink, f.a2dp_sink),
         (Tool::MoreHeadphones, f.multi_output),
+        (Tool::PcLink, f.pc_link),
     ]
     .into_iter()
     .filter_map(|(t, on)| on.then_some(t))
@@ -484,6 +508,24 @@ pub fn packet_commit(text: Option<&str>, saved: u16) -> Option<u16> {
     (n != saved).then_some(n)
 }
 
+/// The words of the search on Developer, in lower case; none: no search
+pub fn search_words(query: &str) -> Vec<String> {
+    query.split_whitespace().map(str::to_lowercase).collect()
+}
+
+/// A line of Developer found by the search: every word is in one of its
+/// texts (its label, hint, section title, ...), in any case
+pub fn search_hit(words: &[String], texts: &[String]) -> bool {
+    let texts: Vec<String> = texts.iter().map(|s| s.to_lowercase()).collect();
+    words.iter().all(|w| texts.iter().any(|s| s.contains(w.as_str())))
+}
+
+/// A language key's text as shown and in English, for the search: an
+/// English name ("LDAC", "HCI") is found in every language
+pub fn search_texts(key: &str) -> [String; 2] {
+    [crate::i18n::t(key), crate::i18n::english(key)]
+}
+
 /// The arguments of ui.dev.keys_link / keys_le
 pub fn key_count_args(c: &KeyCounts) -> [u32; 4] {
     [c.same, c.differ, c.only_bluecaster, c.only_windows]
@@ -552,7 +594,8 @@ mod tests {
                 Tool::Chip,
                 Tool::Measure,
                 Tool::Sink,
-                Tool::MoreHeadphones
+                Tool::MoreHeadphones,
+                Tool::PcLink
             ]
         );
         s.dev_features.developer_codecs = false;
@@ -560,8 +603,13 @@ mod tests {
         s.dev_features.measure = false;
         s.dev_features.a2dp_sink = false;
         s.dev_features.multi_output = false;
+        s.dev_features.pc_link = false;
         assert!(!developer_codecs(&s));
         assert_eq!(tools(&s), [Tool::Hid, Tool::Tws, Tool::Receiver, Tool::Chip]);
+        // The PC audio link's tab comes with its switch alone
+        s.dev_features.pc_link = true;
+        assert_eq!(tools(&s), [Tool::Hid, Tool::Tws, Tool::Receiver, Tool::Chip, Tool::PcLink]);
+        s.dev_features.pc_link = false;
         s.dev_features = DevFeatures::ALL_ON;
         s.developer_mode = false;
         assert!(!developer_codecs(&s) && !feature(&s, |f| f.crossfeed));
@@ -596,6 +644,19 @@ mod tests {
         }
         let off = serde_json::to_value(s.dev_features).unwrap();
         assert!(off.as_object().unwrap().values().all(|v| v == false), "{off}");
+    }
+
+    #[test]
+    fn the_pc_audio_link_has_its_switch_among_the_tools() {
+        let groups = feature_groups();
+        let group = groups.iter().find(|g| g.title == "ui.dev.tools").unwrap();
+        let FeatureItem::Setting(f) =
+            group.items.iter().find(|i| matches!(i, FeatureItem::Setting(f) if f.id == "dev-feature-pc-link")).unwrap();
+        assert_eq!(f.label, "ui.dev.pc_link");
+        let mut s = settings();
+        (f.set)(&mut s, true);
+        assert!(s.dev_features.pc_link && feature(&s, |f| f.pc_link));
+        assert_eq!(tools(&s), [Tool::PcLink]);
     }
 
     #[test]
@@ -699,6 +760,33 @@ mod tests {
         assert_eq!(packet_commit(Some("1023"), 1023), None);
         assert_eq!(packet_commit(Some("1"), 1023), None);
         assert_eq!(packet_commit(None, 1023), None);
+    }
+
+    #[test]
+    fn search_finds_every_word_in_any_text_and_case() {
+        let texts = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let row = texts(&["Keep the LDAC bit rate on a slow link", "Media path"]);
+        assert_eq!(search_words("  LDAC   slow "), ["ldac", "slow"]);
+        assert!(search_words(" \t ").is_empty());
+        assert!(search_hit(&search_words("ldac"), &row));
+        assert!(search_hit(&search_words("Bit Rate"), &row), "words in any order and case");
+        // A word in the label, another in the section title
+        assert!(search_hit(&search_words("media ldac"), &row));
+        assert!(!search_hit(&search_words("ldac mic"), &row), "every word must be found");
+        assert!(!search_hit(&search_words("aac"), &texts(&["Codecs"])));
+        // Not ASCII
+        assert!(search_hit(&search_words("ÉCHANTILLON"), &texts(&["Taux d'échantillonnage"])));
+        assert!(search_hit(&search_words("ログ"), &texts(&["ログの保存日数"])));
+        // No words: everything (the caller shows the tabs then)
+        assert!(search_hit(&[], &row));
+    }
+
+    #[test]
+    fn search_reads_the_english_text_too() {
+        let [shown, english] = search_texts("ui.dev.features");
+        assert_eq!(shown, english, "English is shown in tests");
+        assert_eq!(english, crate::i18n::english("ui.dev.features"));
+        assert!(!english.is_empty() && english != "ui.dev.features");
     }
 
     #[test]

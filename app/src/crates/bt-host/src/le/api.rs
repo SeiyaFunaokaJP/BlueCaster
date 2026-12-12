@@ -338,12 +338,18 @@ impl BtHost {
                 };
                 tracing::warn!("LE Audio: connecting to {addr} failed: {error}");
                 // Abandon the attempt: cancel the connect or drop the link
-                // (the id is read there: a merge may have moved it)
+                // (the id is read there: a merge may have moved it). The
+                // step it stopped at goes to the log first (issue #811).
                 let r = result.clone();
-                self.le_run(RUN_TIMEOUT, move |ctx| {
+                let stage = self.le_run(RUN_TIMEOUT, move |ctx| {
                     let id = r.lock().unwrap_or_else(|e| e.into_inner()).id;
+                    let stage = id.is_some().then(|| ctx.connect_stage(id));
                     ctx.abandon_connect(id);
+                    stage
                 });
+                if let Some(stage) = stage.flatten() {
+                    tracing::info!("LE Audio: {addr}: the connection setup stopped at {stage}");
+                }
                 Err((error, reason))
             }
         }
@@ -397,6 +403,7 @@ impl BtHost {
         }
         self.le.stream_lost.store(false, Ordering::Release);
         self.le.duplex_failed.store(false, Ordering::Release);
+        self.le.split_failed.store(false, Ordering::Release);
         self.le.set_members_missing.store(0, Ordering::Release);
         self.le.stream_dropped.lock().unwrap_or_else(|e| e.into_inner()).clear();
         let hooks = self.le.hooks();
@@ -432,19 +439,32 @@ impl BtHost {
         };
 
         let duplex = request.planned_duplex(&plan);
+        // Two CIS to one device: would one do? (asked now, as a failed
+        // start may take the link with it)
+        let split = plan.splits_a_device() && !request.one_cis_per_device && {
+            let (ids, req) = (devices.clone(), LeStreamRequest { one_cis_per_device: true, ..request.clone() });
+            self.le_run(RUN_TIMEOUT, move |ctx| ctx.plan_for(&ids, &req))
+                .and_then(Result::ok)
+                .is_some_and(|one| !one.splits_a_device())
+        };
 
         // The jitter buffer, with the silence for underruns (one SDU per CIS
         // with a sink direction)
         let queue = Arc::new(Mutex::new(SduQueue::new()));
         let sending = plan.sink_cis().count();
-        tracing::debug!(
-            "LE Audio: jitter buffer for {sending} CIS, controller queue depth {}",
-            queue_depth(iso_count, sending).max(1)
-        );
+        // The prefill covers the SDUs the controller queues per CIS. The CIS
+        // sender takes one set per interval, its lead ahead of real time,
+        // however many the controller may hold: with Developer > Debug's
+        // switch the prefill covers that lead instead (a MediaTek
+        // controller's 12 SDUs per CIS make it 150 ms of audio, not 50)
+        let depth = queue_depth(iso_count, sending).max(1);
+        let ahead = if super::bap::short_prefill() { depth.min(super::iso_send::lead_sets() as u8) } else { depth };
+        tracing::debug!("LE Audio: jitter buffer for {sending} CIS, {ahead} set(s) taken at once");
         {
             let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
             q.set_prefill_extra(super::bap::buffer_margin());
-            q.configure(queue_depth(iso_count, sending).max(1), silence(&plan));
+            q.set_trim(super::bap::buffer_trim());
+            q.configure(ahead, silence(&plan));
             // A vendor codec's developer replay: its frames in place of the
             // audio, one per SDU interval
             if let Some(feed) = le_audio::replay::feed_for(&plan) {
@@ -480,6 +500,7 @@ impl BtHost {
                 sample_rate: src.preset.sampling_hz,
                 frame_us: u32::from(src.preset.frame_us),
                 preset: src.preset.name.clone(),
+                vendor: src.preset.vendor,
                 stats: stats.clone(),
             });
             rx_producer = Some((producer, stats));
@@ -502,6 +523,7 @@ impl BtHost {
             };
             tracing::error!("LE Audio: stream setup failed: {reason}");
             self.le.duplex_failed.store(duplex, Ordering::Release);
+            self.le.split_failed.store(split, Ordering::Release);
             self.le_stop_stream();
             return Err(reason);
         }
@@ -564,6 +586,7 @@ impl BtHost {
         {
             let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
             q.set_prefill_extra(super::bap::buffer_margin());
+            q.set_trim(super::bap::buffer_trim());
             q.configure(depth, silence(&plan));
         }
         let status =
@@ -628,6 +651,7 @@ impl BtHost {
         {
             let mut q = queue.lock().unwrap_or_else(|e| e.into_inner());
             q.set_prefill_extra(super::bap::buffer_margin());
+            q.set_trim(super::bap::buffer_trim());
             q.configure(depth, silence(&plan));
         }
         let status =
@@ -684,6 +708,13 @@ impl BtHost {
     /// is worth another try
     pub fn le_duplex_failed(&self) -> bool {
         self.le.duplex_failed.load(Ordering::Acquire)
+    }
+
+    /// The last le_start_stream failed with a device's two channels over
+    /// two CIS, and a preset fits them into one: the same request with
+    /// `one_cis_per_device` is worth another try
+    pub fn le_split_failed(&self) -> bool {
+        self.le.split_failed.load(Ordering::Acquire)
     }
 
     /// Devices of the running stream that went away while the others play

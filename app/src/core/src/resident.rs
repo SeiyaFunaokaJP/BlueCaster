@@ -564,6 +564,25 @@ pub(crate) fn run_at_full_speed() {
     }
 }
 
+/// How long a core started again after a restore or reset waits for the
+/// one before it to exit (it releases the adapter first)
+const RESTART_WAIT: Duration = Duration::from_secs(30);
+
+/// This user's core mutex. `restarted` (crate::settings_backup::start_again):
+/// the core before this one is still exiting, so the mutex is tried again
+/// until it has.
+fn acquire_instance(restarted: bool) -> Result<Option<win_sys::single_instance::SingleInstance>, String> {
+    let started = Instant::now();
+    loop {
+        let got =
+            win_sys::single_instance::SingleInstance::acquire(&ipc::core_mutex_name()).map_err(|e| e.to_string())?;
+        if got.is_some() || !restarted || started.elapsed() >= RESTART_WAIT {
+            return Ok(got);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 pub fn run(args: &[String]) -> i32 {
     let background = args.iter().any(|a| a == "--background" || a == "--minimized");
     // The service and a per-user core never share the adapter. The Run
@@ -575,7 +594,8 @@ pub fn run(args: &[String]) -> i32 {
         return EXIT_SERVICE_HOSTS;
     }
     run_at_full_speed();
-    let _instance = match win_sys::single_instance::SingleInstance::acquire(&ipc::core_mutex_name()) {
+    let restarted = args.iter().any(|a| a == crate::settings_backup::RESTARTED_ARG);
+    let _instance = match acquire_instance(restarted) {
         Ok(Some(g)) => g,
         Ok(None) => {
             // Already running: a start from the shortcut opens the UI
@@ -663,6 +683,9 @@ pub fn run(args: &[String]) -> i32 {
             })
             .expect("spawning the service event thread");
     }
+    state.watch_idle_listen();
+    // The session that ran when the PC shut down (issue #829)
+    state.resume_last_session();
     {
         let state = state.clone();
         let quit = proxy.clone();
@@ -720,6 +743,7 @@ pub fn run(args: &[String]) -> i32 {
     // Balloons from the tray icon; on this thread (not Send)
     let mut notifier: Option<TrayNotifier> = None;
     let mut view: Option<TrayView> = None;
+    let mut image = crate::tray_image::TrayImage::new();
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
@@ -733,11 +757,10 @@ pub fn run(args: &[String]) -> i32 {
                     language: "en".into(),
                     noise_modes: Vec::new(),
                     noise: None,
+                    battery: None,
                 });
-                // At the tray's own size: its image from the .ico, not the
-                // large one shrunk (issue #86)
-                let size = win_sys::app_icon::tray_icon_size();
-                let icon = tray_icon::Icon::from_resource(101, Some((size, size))).ok();
+                let size = image.size();
+                let icon = crate::tray_image::app_icon(size);
                 tracing::info!("tray icon: {size} px");
                 let mut b = TrayIconBuilder::new()
                     .with_menu(Box::new(build_menu(&v)))
@@ -749,6 +772,7 @@ pub fn run(args: &[String]) -> i32 {
                 match b.build() {
                     Ok(t) => {
                         notifier = Some(TrayNotifier::new(t.window_handle() as isize));
+                        image.show(&t, v.battery);
                         tray = Some(t);
                     }
                     Err(e) => tracing::error!("tray icon: {e}"),
@@ -762,6 +786,7 @@ pub fn run(args: &[String]) -> i32 {
                 if let Some(t) = &tray {
                     t.set_menu(Some(Box::new(build_menu(&v))));
                     let _ = t.set_tooltip(Some(&v.tooltip));
+                    image.show(t, v.battery);
                 }
                 view = Some(v);
             }
@@ -803,6 +828,12 @@ pub fn run(args: &[String]) -> i32 {
                 tray = None;
                 // Streaming stops and the adapter is released before exit
                 service.shutdown();
+                // Settings > Restore or Reset all: the files change now that
+                // nothing holds them, then the core starts again
+                if let Some(change) = crate::settings_backup::take() {
+                    crate::settings_backup::apply(&bluecaster_core::paths::config_dir(), &change);
+                    crate::settings_backup::start_again();
+                }
                 *control_flow = ControlFlow::Exit;
             }
             _ => {}

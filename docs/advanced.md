@@ -69,13 +69,18 @@ All of these are off by default and take effect when the next stream starts. Whi
 
 ### Vendors {#developer-vendors}
 
-Vendors sets whether BlueCaster uses earbuds' own protocols: Huawei for LDAC, OPPO for Hi-Res, AirPods for battery and noise control (see [Codecs](usage#codecs)).
+Vendors sets whether BlueCaster uses earbuds' own protocols: Huawei for LDAC and low latency, OPPO for Hi-Res, vivo for LE Audio, AirPods for battery and noise control (see [Codecs](usage#codecs)).
 
 - Each vendor has **Vendor protocol**:
   - **Auto** (the default): earbuds that report that vendor as their maker, whatever their name
   - **Always**: any device
   - **Never**
 - OPPO also has **Ask for Hi-Res on every connection (reconnects each time)**.
+- vivo also has **Check for LE Audio on every connection**.
+- Sony: when you choose LDAC, BlueCaster turns on the headphones' sound quality mode. This hasn't been tried with real headphones yet, so it works only in developer mode.
+- Nothing and CMF: when you choose LDAC or LHDC V5, BlueCaster switches the earbuds' hi-res codec setting to that codec. This hasn't been tried with real earbuds yet, so it works only in developer mode.
+- Soundcore: when you choose LDAC, BlueCaster turns on the earbuds' LDAC setting. This hasn't been tried with real earbuds yet, so it works only in developer mode.
+- EarFun: when you choose LDAC or an aptX codec, BlueCaster changes the earbuds' codec setting to match. For earbuds that don't report EarFun as their maker, choose **Always**. This hasn't been tried with real earbuds yet, so it works only in developer mode.
 - Changes take effect when the next stream starts. While any setting is changed, a banner says so, and **Turn all off** resets them.
 - These settings are not used while developer mode is off.
 
@@ -100,6 +105,10 @@ Plays a phone or another PC through this PC, as a Bluetooth speaker does (see [A
 ### More headphones {#developer-more-headphones}
 
 Plays the stream on more headphones at the same time (see [More Headphones](#more-headphones)).
+
+### PC audio link {#developer-pc-link}
+
+Plays other PCs' audio on this PC's headphones over your home network. The PCs pair once with a code (see [PC Audio Link](#pc-audio-link)).
 
 ### Chip {#developer-chip}
 
@@ -246,9 +255,9 @@ If BlueCaster exits unexpectedly, the device stays muted. Unmute it in Windows.
 - The audio device's own limit (MTU) always applies too, and BlueCaster uses the smaller of the two.
 - Changes take effect from the next connection.
 
-**1023 (default) is recommended.**
+**1005 (default) is recommended.**
 
-- 1023 fits one Bluetooth baseband packet (3-DH5).
+- 1005 fits one Bluetooth baseband packet (3-DH5).
 - Larger values save only 1-2% overhead, and each lost packet then loses more audio.
 - 679 fits one 2-DH5 packet, and is the minimum LDAC accepts.
 
@@ -474,6 +483,49 @@ Windows audio plays on up to 3 more headphones at once, alongside the stream's o
 
 From the command line: `bluecaster-core.exe --cli -d <address> --also <address>[,<address>]`, with `--also-at`, `--also-for`, `--also-offset`, `--also-codec` and `--also-codec-at` (see `--help`).
 
+## PC Audio Link {#pc-audio-link}
+
+Hear other PCs on the headphones connected to this PC. Each PC sends what it plays over your home network. Apps on those PCs can also use the headphones' microphone. Up to 4 PCs can send to one PC.
+
+Pair the PCs once with a code, as you would a Bluetooth device:
+
+1. On every PC, turn on **Settings > Developer mode**, then **Developer > Features > PC audio link**.
+2. On the PC with the headphones, choose **Play other PCs' audio** in **Tools > PC audio link**. When Windows asks, allow BlueCaster through Windows Firewall.
+3. On that PC, select **Allow a new PC** under **Paired PCs**. A 6-digit code appears and stays valid for 2 minutes.
+4. On the sending PC, choose **Send this PC's audio**, then select **Search** under **Receiving PCs on the network**.
+5. Select **Pair** next to the receiving PC, enter the code, and select **Pair** again. The tool shows **Connected to the receiving PC** once the audio is flowing.
+
+More about pairing:
+
+- Pairing closes after 3 wrong codes or 2 minutes. Select **Allow a new PC** again to get a new code.
+- The code appears only in the window where you selected **Allow a new PC**. If you closed that window, select **Get a new code**. The old code then stops working.
+- Both PCs remember the pairing. **Remove** under **Paired PCs** forgets a PC only on the PC where you select it. To unpair two PCs completely, select **Remove** on both.
+- A PC paired with several receiving PCs sends to the one chosen under **Send to**.
+- The audio between paired PCs is encrypted. A PC that isn't paired can't send audio or hear the microphone.
+- While a PC is set to **Play other PCs' audio**, other PCs on the local network can see its PC name when they search.
+
+Some networks block searches between PCs. If the receiving PC doesn't appear in the list, enter its IP address or PC name under **Receiving PC's address**, then select **Search** again. The sending PC then always connects to that address.
+
+All PCs use port 51210 unless you change **Port**. Use the same port on every PC.
+
+**Playback.**
+
+- On the receiving PC, the other PCs' audio plays on the Windows default output and mixes with that PC's own sound. With the usual Output Source, the headphones play both.
+- To send one PC's audio straight to the headphones, choose **Received from another PC** as the device's Output Source on **Audio Devices**. Then only the first PC to send audio plays.
+- The sending PC keeps playing through its own speakers, unless its default output is muted or is a virtual device.
+- The audio arrives about 50 to 100 ms later than the sending PC's own sound.
+- Surround sound is mixed down to stereo on the sending PC.
+- The sending PC shows where it found the receiving PC, and the packets sent and lost. The receiving PC lists each sending PC with its packet counts and whether that PC is playing.
+
+**Microphone.** Apps on the sending PC can use the headphones' microphone, for example for a call:
+
+- On the sending PC, turn on **Use the headphones' microphone on this PC**.
+- Under **Microphone for apps**, choose a virtual cable. The list uses the same cable names as your apps. In the app, choose the same cable as the microphone.
+- If you choose a virtual cable, the sending PC uses the microphone only while an app on that PC records from the cable. With **Default output**, the sending PC uses the microphone as long as **Use the headphones' microphone on this PC** is on.
+- The sending PC shows whether the microphone audio is arriving. The receiving PC marks each PC that uses the microphone.
+- With the headphones' microphone set to **Auto** on the receiving PC's **Audio Devices**, the headphones switch to call quality while a sending PC uses the microphone. Music sounds worse until the sending PC stops using the microphone.
+- The receiving PC's microphone adjustments (gain, noise suppression) don't apply to the audio sent to other PCs.
+
 ## Services and Pairing Keys {#shared-pairing}
 
 A saved device has a **Services** tag on **Audio Devices**.
@@ -588,8 +640,8 @@ All options of `bluecaster-core.exe --cli` (basic use: [CLI Mode](usage#cli-mode
 | `--mic-noise-suppression` | With `--headset-mic`: suppresses noise on the microphone |
 | `--rate <hz>` | Capture sample rate (default: 48 kHz, or another rate the device lists if it has no 48 kHz) |
 | `--bits <16\|24>` | Bit depth (default: 24 where the codec carries it) |
-| `--max-packet <bytes>` | Max media packet size, 679-1679, default 1023 (see [Max Media Packet Size](#max-packet)) |
-| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ frame setup: blocks 4/8/12/16 (default 16), subbands 4/8 (default 8), allocation `loudness` (default) or `snr`, bitpool (default: by quality) |
+| `--max-packet <bytes>` | Max media packet size, 679-1679, default 1005 (see [Max Media Packet Size](#max-packet)) |
+| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ frame setup: blocks 4/8/12/16 (default 16), subbands 4/8 (default 8), allocation `loudness` (default) or `snr`, bitpool (default: by quality; above 53 needs `--unlisted-options`) |
 | `--sbc-mode <mode>` | SBC channel mode: `joint_stereo` (default), `stereo`, `mono` (dual channel is `-c sbcxq`) |
 | `--afh <auto\|off\|6,11>` | AFH host channel classification (see [Link Quality and AFH](usage#link-quality)) |
 | `--remote-sink <host[:port]\|auto>` | Show what the peer receiver gets; without `-d`, stream to that receiver (see [Peer Receiver Test](#receiver)) |
@@ -621,6 +673,7 @@ See [Building](building#emu).
 | `--duration <s>` | Stop after this many seconds |
 | `--sessions <n>` | Stream n times in a row, like Disconnect / Connect in the app |
 | `--restart` | With `--sessions`: restart Bluetooth between them |
+| `--listen-idle` | Before the first session, start Bluetooth and wait for the headphones to connect to the PC on their own |
 | `--restart-on-link` | Restart the session as soon as its link is up, as changing a setting while connecting does |
 | `--wait-off` | Turning the headphones off does not end the run |
 | `--eq <Hz>:<dB>[:<Q>[:<type>]],...` | The Equalizer on with these points; type `peak`, `lowshelf`, `highshelf`, `highpass` or `lowpass` |

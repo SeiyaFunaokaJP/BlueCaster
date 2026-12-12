@@ -390,6 +390,13 @@ database is fixed once att_server runs.
 
 - Left / right audio go to FL / FR only when the group has both. Otherwise
   every channel carries the downmix.
+- Two CIS to one device that fail (`BtHost::le_split_failed`): when the
+  device has a 2-channel ASE and only the SDU did not fit the adapter's
+  ISO packets, the stream is set up again on a new link with
+  `one_cis_per_device`, which takes the first preset whose two channels
+  fit one packet (`48_4_2` with 251 bytes). Two CIS to a WH-CH530 failed
+  with 0x3E on a Realtek adapter. Each start tries two CIS first: the
+  result is not saved.
 - One CIG: id 1, or another id while BTstack still holds id 1.
 - CIS in plan order, at most `MAX_CIS` (4).
 - The presentation delay is clamped to every ASE's range. With LC3 LL, a
@@ -548,6 +555,21 @@ Status and profile:
 - Developer > Debug's jitter buffer margin (0-7 frames) replaces the 3 for the
   next stream, through `bt_host::set_buffer_margin`. Each frame adds one frame
   of latency.
+- Two more Developer > Debug switches, both off by default and read by the
+  next stream:
+  - "Shorter LE Audio jitter buffer" (`bt_host::set_short_prefill`): "queue"
+    in the prefill is the CIS sender's lead (2 sets) instead of the SDUs the
+    controller queues per CIS. Only a controller that queues more is affected:
+    a MediaTek controller queues 12, so the prefill drops from 15 sets to 5.
+  - "Shrink the jitter buffer back after dropouts"
+    (`bt_host::set_buffer_trim`): once 6000 sets in a row each left at least
+    the first prefill waiting, the queue drops its oldest set and buffers one
+    set less. This gives back what underruns added and what builds up when
+    the audio clock runs ahead of the controller's.
+- Developer > Debug's "Frames sent ahead" (1 to 4, `bt_host::set_send_lead`)
+  replaces the CIS sender's lead of 2 sets. Each set less is one frame less
+  delay and one frame less room for a late timer. A running stream follows the
+  new lead; the queue depth and the prefill are sized when a stream starts.
 - No allocation per frame: sets are recycled through the queue's pool.
 
 ### Channels of a stream to a device
@@ -724,6 +746,7 @@ BlueCaster's controller (H4 over TCP) and one or two sinks on a Bumble
 - `--cis-up-after S`: with `--refuse-cis`, the others come up only S seconds
   later.
 - `--iso-buffers N`: ISO buffers of BlueCaster's controller.
+- `--iso-packet-length BYTES`: the ISO packet length that controller reports.
 - `--completion-delay-ms MS`: Number Of Completed Packets MS after delivery,
   with the matching FT in LE CIS Established.
 - `--withhold-completions N`: the Nth CIS never completes while up.
@@ -793,7 +816,7 @@ BlueCaster's controller (H4 over TCP) and one or two sinks on a Bumble
 
 | File | Cases |
 |------|-------|
-| `core.py` | `stereo`, `two-ase`, `earbuds`, `mono-16k`, `link-loss`, `release-cis`, `contexts-later`, `afh`, `no-iso-buffers`, `cis-refused`, `cis-refused-late`, `enable-rejected`, `slow-completions`, `cis-stalled` |
+| `core.py` | `stereo`, `two-ase`, `earbuds`, `mono-16k`, `link-loss`, `release-cis`, `contexts-later`, `afh`, `no-iso-buffers`, `cis-refused`, `cis-refused-late`, `two-cis-refused`, `enable-rejected`, `slow-completions`, `cis-stalled` |
 | `privacy.py` | `privacy-rpa` |
 | `csip.py` | `csip-set`, `csip-encrypted-sirk`, `csip-missing-member`, `csip-both-named`, `csip-link-loss`, `csip-lock-denied`, `csip-no-lock` |
 | `vcp.py` | `vcp-set`, `vcp-remote`, `vcp-change-counter`, `vcp-earbuds`, `vcp-press-during-write`, `vcp-press-before-write` |
@@ -924,7 +947,49 @@ A case runs `bluecaster-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio
   preset with Conversational (`le_stream::manual_game_duplex`, the same as
   the CLI's `--le-preset` with `--le-game-mic`). If a sink lacks Game or
   refuses the combination, the usual configuration follows. Emulator case:
-  `mic-manual-game` (CLI).
+  `mic-manual-game` (CLI). The profile switch `le_call_game` applies
+  whenever the profile's two presets are used
+  (`le_stream::profile_game_duplex`). LC3 LL keeps the duplex sinks that
+  this switch requests (`game_duplex_open`).
+- **A profile's presets that fail with the microphone**
+  (`le_stream::automatic_call_request`): when the Game attempt and the
+  usual configuration both fail with the profile's presets, BlueCaster
+  retries once with the automatic presets and the microphone ("trying the
+  automatic ones"). Only if that also fails does the stream continue
+  without the microphone. An EchoBeatz on an Intel adapter refuses
+  48_5_1 + 32_1_1 over 2 CIS (Create CIS 0x0D) and streams
+  32_2_2 + 32_2_2.
+- **A silent microphone with the Game context**
+  (`le_stream::game_mic_silent`): with duplex sinks planned, BlueCaster
+  sets the stream up again the usual way, once, if 150 microphone SDUs
+  arrive without one decoded frame. A WH-1000XM6 sends every microphone
+  SDU with a bad status while its sink ASE has Game. The microphone works
+  with Conversational.
+- **Game context next to the microphone without low latency** (issue #799):
+  single-device Qualcomm headsets play only the left channel when the
+  2-channel sink ASE has the Conversational context. With low latency off
+  and the microphone on, `adjust_stream_request` asks for `48_5_1, 48_3_1`
+  with the Game context next to the 16 kHz microphone (as LC3 LL does)
+  when the group is one device with both front locations, Game available,
+  and a Qualcomm controller (company 0x001D). The company comes from Read
+  Remote Version on the LE link (`LeDevice::remote_company`, "LE Audio:
+  device N: remote controller company ..."). A stream that fails this way
+  is retried the usual way (`duplex_refused`). In developer mode, the
+  Developer tab's **Game audio with the microphone on all chips** drops
+  the Qualcomm condition (`bt_host::set_mic_game_any_chip`). The plan
+  keeps it only with both channels over one CIS (`DuplexSinks::one_cis`):
+  a headset with one channel per ASE needs two CIS next to the microphone
+  (Create CIS 0x0D on an Intel adapter) and plays both channels the usual
+  way. Airoha headsets differ, so they stay behind the switch: a WH-CH530
+  plays stereo this way, a WH-1000XM6's microphone stays silent next to
+  the Game context and works with Conversational (PR #809).
+- **Config Codec waits for every ASE's new value** (`codec_pending`): a
+  server that kept the last stream's configuration has its ASEs Codec
+  Configured from the start, with that configuration's preferred latency
+  and RTN. The first ASE's notification alone used to move on to Set CIG
+  Parameters with the other ASEs' old preferences (15 / 8 ms of a 7.5 ms
+  attempt for 10 ms frames: 0x11). A server that sends no new value goes
+  on at the step timeout.
 
 ### BAS (Battery Service client, `bas.rs`)
 

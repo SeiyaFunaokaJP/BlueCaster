@@ -72,6 +72,10 @@ pub enum Source {
     /// ([`received`]), f32 stereo at the requested rate, 10 ms blocks,
     /// silence while nothing comes. Always opened in this process.
     Received,
+    /// PC audio link (developer mode): what the first PC sending to this
+    /// one sends ([`received::Origin::PcLink`]), delivered as
+    /// [`Source::Received`]. Always opened in this process.
+    PcLink,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -89,6 +93,11 @@ pub struct CaptureOptions {
     /// measurements.
     #[serde(default)]
     pub raw: bool,
+    /// The silence fill runs half a device period behind (developer mode):
+    /// the first packet after a silent stretch holds the period before it,
+    /// which a fill up to the moment has covered already
+    #[serde(default)]
+    pub silence_behind: bool,
 }
 
 /// Receives the audio. Called on the capture thread, which runs at MMCSS
@@ -263,8 +272,8 @@ enum Backend {
     Tone(Option<signal::Signal>),
     /// Opened in the session agent (another process)
     Remote(Box<dyn AgentChannel>),
-    /// Bluetooth receive
-    Received,
+    /// Bluetooth receive, or the PC audio link
+    Received(received::Origin),
 }
 
 /// An opened source, not started yet: the format is known, nothing is
@@ -280,7 +289,8 @@ impl Capture {
     /// ([`use_capture_agent`]), else in this process
     pub fn open(source: &Source, options: &CaptureOptions) -> Result<Capture, CaptureError> {
         // The received audio is decoded in this process
-        if let Some(agent) = remote::agent().filter(|_| *source != Source::Received) {
+        let here = matches!(source, Source::Received | Source::PcLink);
+        if let Some(agent) = remote::agent().filter(|_| !here) {
             let (format, channel_mask, channel) = agent.open(source, options)?;
             return Ok(Capture { format, channel_mask, backend: Some(Backend::Remote(channel)) });
         }
@@ -328,9 +338,13 @@ impl Capture {
                 let fmt = Format { sample_rate: rate, channels: 2, sample_format: SampleFormat::F32 };
                 (fmt, loopback::STEREO_MASK, Backend::Tone(Some(s)))
             }
-            Source::Received => {
+            Source::Received | Source::PcLink => {
                 let rate = options.preferred_rate.filter(|&r| r >= 8000).unwrap_or(DEFAULT_RATE);
-                (received::format(rate), loopback::STEREO_MASK, Backend::Received)
+                let origin = match source {
+                    Source::PcLink => received::Origin::PcLink,
+                    _ => received::Origin::Bluetooth,
+                };
+                (received::format(rate), loopback::STEREO_MASK, Backend::Received(origin))
             }
         };
         Ok(Capture { format, channel_mask, backend: Some(backend) })
@@ -376,15 +390,19 @@ impl Capture {
                     .map_err(|e| CaptureError::Thread(e.to_string()))?;
                 (thread, shared)
             }
-            Backend::Received => {
+            Backend::Received(origin) => {
                 let shared = Arc::new(Shared::default());
                 let thread_shared = shared.clone();
                 let rate = format.sample_rate;
+                let name = match origin {
+                    received::Origin::Bluetooth => "bt-receive",
+                    received::Origin::PcLink => "pc-link-receive",
+                };
                 let thread = thread::Builder::new()
-                    .name("bt-receive".into())
+                    .name(name.into())
                     .spawn(move || {
                         let _guard = PanicGuard(thread_shared.clone());
-                        received::run(rate, sink, thread_shared)
+                        received::run(origin, rate, sink, thread_shared)
                     })
                     .map_err(|e| CaptureError::Thread(e.to_string()))?;
                 (thread, shared)
@@ -526,7 +544,8 @@ mod tests {
 
     #[test]
     fn test_tone_runs_in_real_time() {
-        let opts = CaptureOptions { preferred_rate: Some(44_100), fill_silence: false, raw: false };
+        let opts =
+            CaptureOptions { preferred_rate: Some(44_100), fill_silence: false, raw: false, silence_behind: false };
         let cap = Capture::open(&Source::TestTone, &opts).unwrap();
         assert_eq!(cap.format(), Format { sample_rate: 44_100, channels: 2, sample_format: SampleFormat::F32 });
         let counts = Arc::new(Mutex::new(Counts::default()));
@@ -611,7 +630,8 @@ mod tests {
         )
         .spawn()
         .unwrap();
-        let opts = CaptureOptions { preferred_rate: Some(44_100), fill_silence: true, raw: false };
+        let opts =
+            CaptureOptions { preferred_rate: Some(44_100), fill_silence: true, raw: false, silence_behind: false };
         let cap = Capture::open(&Source::Application { process_id: child.id() }, &opts).unwrap();
         assert_eq!(cap.format(), Format { sample_rate: 44_100, channels: 2, sample_format: SampleFormat::F32 });
         let counts = Arc::new(Mutex::new(Counts::default()));

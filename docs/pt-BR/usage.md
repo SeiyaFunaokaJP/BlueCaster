@@ -90,6 +90,7 @@ O botão **...** em um cartão abre as configurações desse codec. A seleção 
 - As alterações entram em vigor na hora. Para o codec em uso, o dispositivo se reconecta, exceto em uma alteração de **Bitpool**.
 - Cada codec mantém suas próprias configurações. O aptX Adaptive e o aptX Adaptive LL também mantêm configurações separadas.
 - As configurações mostram apenas o que o codec suporta e o que o dispositivo anunciou. Desative **Mostrar apenas opções compatíveis com *dispositivo*** para ver tudo, marcado como *(incompatível)*. O dispositivo pode recusar essas opções extras. Quando você ativa a opção de novo, tudo o que o dispositivo não anunciou volta para Automático.
+  - Com a opção desativada, o bitpool do SBC e do SBC XQ vai até 250 em vez de 53. Assim você pode testar como o dispositivo lida com taxas de bits altas. Se um quadro SBC não couber em um pacote de mídia, o BlueCaster reduz o bitpool até que ele caiba. Aumentar o bitpool acima de 53 pode fazer o dispositivo se reconectar.
 
 | Configuração | Codecs | Opções |
 |:-------------|:-------|:-------|
@@ -204,6 +205,7 @@ O botão de microfone ao lado da linha:
 | **Ganho** | De -12 a +24 dB. Um limitador evita que o microfone amplificado sature |
 | **Supressão de ruído** | Remove ruídos de fundo constantes, como um ventilador ou um zumbido. Adiciona cerca de 20 ms de atraso |
 | **Noise gate** | Silencia o microfone enquanto o som fica abaixo do nível escolhido |
+| **Compressor** | Equilibra o volume da sua voz: os trechos baixos ficam mais altos e os altos, mais baixos. Quanto maior o valor, mais forte o efeito |
 
 O teste de **Microfone** em **Diagnóstico** grava o microfone do jeito que os aplicativos o ouvem.
 
@@ -337,7 +339,7 @@ Um adaptador que o BlueCaster não pode usar (alguns modelos MediaTek e Qualcomm
 | Atalhos de teclado | **Redefinir atraso de áudio**: **Nenhum** (o padrão), **Ctrl+Alt+R**, **Ctrl+Alt+S**, **Ctrl+Shift+F9** ou **Ctrl+Alt+F12**. O atalho funciona em todos os aplicativos, inclusive em jogos (consulte [Atraso que aumenta](#growing-delay)) |
 | Notificações | **Notificar quando um dispositivo se conectar** (ativado por padrão); **Notificar quando a bateria estiver fraca**: **Abaixo de 20%** (o padrão), **Abaixo de 10%**, **Abaixo de 5%** ou **Nunca**, uma vez por conexão |
 | Atualizações | **Verificar atualizações**, **Verificar atualizações na inicialização**, **Incluir versões preliminares na busca por atualizações**, **Atualizar agora** (consulte [Atualizações](#updates)) |
-| Avançado | **Modo de desenvolvedor** (consulte [Recursos avançados e modo de desenvolvedor](advanced#developer-mode)), **Abrir pasta de configurações**, **Executar configuração** |
+| Avançado | **Modo de desenvolvedor** (consulte [Recursos avançados e modo de desenvolvedor](advanced#developer-mode)), **Abrir pasta de configurações**, **Executar configuração**, **Fazer backup**, **Restaurar**, **Redefinir todas as configurações** |
 
 **Sair do BlueCaster** fica na parte inferior. A tela **Sobre** mostra a versão, as licenças e a caixa de diálogo dos cabos de áudio virtuais.
 
@@ -355,6 +357,7 @@ O BlueCaster continua em execução na área de notificação, com ou sem a jane
 
 - **Clique com o botão esquerdo** no ícone da área de notificação para abrir a janela da área de notificação: o dispositivo e o estado dele, **Conectar** / **Desconectar**, o volume, o seletor de dispositivos, o codec, a qualidade da conexão e **Abrir BlueCaster**. Pressione Esc ou clique fora dela para ocultá-la.
 - **Clique com o botão direito** para abrir o menu: **Abrir BlueCaster**, os 10 primeiros dispositivos (clique em um para conectá-lo), os modos de **Controle de ruído** dos AirPods enquanto transmite para AirPods, **Desconectar** e **Sair**.
+- No modo de desenvolvedor, ative **Desenvolvedor > Recursos > Mostrar o nível de bateria no ícone da área de notificação** para mostrar em número o nível de bateria do dispositivo que recebe a transmissão. Se o dispositivo não informar o nível de bateria, o ícone do BlueCaster continua.
 
 ### Onde a janela da área de notificação abre {#flyout-position}
 
@@ -393,6 +396,16 @@ O BlueCaster guarda as configurações, os dispositivos salvos, os pareamentos e
 
 {: .warning }
 Não execute o BlueCaster em duas instalações com a mesma pasta ao mesmo tempo.
+
+## Backup, restauração e redefinição {#backup}
+
+**Configurações > Backup** salva suas configurações, perfis, dispositivos salvos e arquivos de firmware em um único arquivo .zip.
+
+- **Fazer backup** pergunta onde salvar o arquivo. Ative **Incluir pareamentos** para guardar também os pareamentos dos seus fones. As chaves de pareamento continuam criptografadas, então só a mesma conta do Windows pode restaurá-las.
+- **Restaurar** abre um backup e mostra quando ele foi criado. A restauração substitui suas configurações e dispositivos salvos atuais e, se o backup tiver pareamentos, também os pareamentos. Os pareamentos que não estão no backup são mantidos. Não é possível restaurar um backup de uma versão mais recente do BlueCaster.
+- **Redefinir todas as configurações** remove suas configurações, perfis, dispositivos salvos e pareamentos. Será necessário parear seus fones novamente. Os arquivos de firmware, os logs e o driver do adaptador são mantidos. **Fazer backup antes** salva um backup antes da redefinição.
+
+A transmissão é interrompida durante uma restauração ou redefinição, e o BlueCaster é reiniciado automaticamente. Os logs não fazem parte do backup.
 
 ## Modo CLI {#cli-mode}
 
@@ -699,6 +712,7 @@ Um codec pode estar ausente porque os fones também estão conectados a um celul
 
 - Um PC cujo Bluetooth integrado ainda está pareado com os fones também conta como outro dispositivo.
 - Fones Sony como o WH-1000XM4 não oferecem LDAC enquanto **Conectar a 2 dispositivos simultaneamente** está ativado. Desative essa opção no aplicativo Sony Sound Connect. Alguns modelos, como o WH-1000XM6, suportam LDAC junto com multiponto.
+- Fones de alguns fabricantes só oferecem um codec depois que você o ativa no app do fabricante, ou só enquanto estão conectados a um único dispositivo. Em fones Sony, Soundcore, Nothing, EarFun e Xiaomi, **Início** mostra qual app verificar, acima dos cartões dos dispositivos.
 - O aplicativo dos próprios fones precisa de uma conexão própria a partir do celular ou do Bluetooth integrado deste PC. Enquanto essa conexão está ativa, as trocas de codec podem demorar mais ou falhar. O [EncoDeck](works-with) usa a conexão do próprio BlueCaster no lugar.
 
 ### Taxa de amostragem
@@ -803,6 +817,7 @@ O que é necessário:
 
 - Um adaptador Bluetooth USB com **Bluetooth 5.2 ou posterior que suporte canais isócronos (ISO)**, com o WinUSB. Um adaptador sem suporte a ISO mostra "adapter does not support LE Audio (no ISO buffers)".
 - Fones de ouvido que suportem LE Audio. Em alguns, é preciso ativar o LE Audio no aplicativo dos fones antes.
+- Fones vivo: o BlueCaster ativa uma vez o modo de jogo para procurar LE Audio. Se o LE Audio não aparecer, o BlueCaster restaura a configuração anterior do modo de jogo.
 
 Como usar:
 
@@ -901,4 +916,5 @@ No registro, `signaling connection failed (0x66)` significa que os fones mantive
 #### Reconexão {#reconnecting}
 
 - O BlueCaster reconecta automaticamente uma conexão perdida, com até 10 tentativas, e também depois que o PC sai do modo de suspensão.
+- Ao entrar no Windows, o BlueCaster reconecta os fones que ainda estavam conectados quando o PC foi desligado ou reiniciado. Isso não acontece depois de **Desconectar** ou **Sair**.
 - Desative **Dispositivos de áudio > Reconectar automaticamente** se você alterna os fones entre o PC e o celular desligando e ligando os fones. Com isso, o BlueCaster libera o adaptador depois de uma conexão perdida. Para reconectar, use **Conectar** na tela Início.

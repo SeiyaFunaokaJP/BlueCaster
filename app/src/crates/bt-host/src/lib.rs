@@ -17,10 +17,15 @@ pub mod broadcom;
 pub mod capture;
 pub mod chips;
 pub mod debug_command;
+pub mod driver_facts;
 mod driver_files;
+pub mod driver_package;
 pub mod esco_watch;
 pub mod events;
+pub mod firmware_pick;
 pub mod hid;
+/// Windows driver package INFs (in win-sys: the elevated helper reads them too)
+pub use win_sys::inf;
 pub mod intel;
 pub mod l2cap;
 mod l2cap_closes;
@@ -154,14 +159,18 @@ impl PairingBackup {
     }
 }
 pub use capture::{HciCapture, Keep as CaptureKeep, MASKED_NOTE};
-pub use driver_files::{LoadedFirmware, loaded_firmware, package_version as driver_package_version};
+pub use driver_files::{
+    LoadedFirmware, Rejected as RejectedFirmware, loaded_firmware, package_inf as driver_package_inf,
+    package_version as driver_package_version,
+};
 pub use events::{addr_str, parse_addr};
 pub use hid::{HidConfig, HidCounters, HidEvent, Passkey};
 pub use l2cap::{L2capAccept, L2capCloseReason, L2capError, L2capEvent, L2capOpened, L2capReply, L2capSink};
 pub use le::api::{LE_NO_ANSWER, LE_NO_LINK, LE_SECURING_CUT};
 pub use le::bap::{
-    CigOverrides, GAME_FLUSH_TIMEOUT_DEFAULT, set_buffer_margin, set_cig_overrides, set_game_flush_timeout,
-    set_game_mode, set_realign_off,
+    CigOverrides, GAME_FLUSH_TIMEOUT_DEFAULT, SEND_LEAD_MAX, game_mic, set_buffer_margin, set_buffer_trim,
+    set_cig_overrides, set_game_flush_timeout, set_game_mic, set_game_mode, set_realign_off, set_send_lead,
+    set_short_prefill,
 };
 pub use le::core::LeLinkParams;
 pub use le::gatt_cache as le_gatt_cache;
@@ -178,6 +187,7 @@ pub use le::modules::asha::{
     UUID_VOLUME as ASHA_VOLUME, level_of_volume as asha_level_of_volume, volume_of_level as asha_volume_of_level,
 };
 pub use le::modules::csip::{forget_stored_file as le_forget_stored_sirk, stored_sets as le_stored_sets};
+pub use le::modules::tmap_gmap::set_mic_game_any_chip;
 pub use le::{
     BroadcastLatency, BroadcastLayout, HearingAidAdvert, LeAddr, LeBroadcast, LeConfig, LeDeviceId, LeDeviceInfo,
     LeReconfigureError, LeRequest, LeScanResult, LeSduSink, LeStreamRequest, LeStreamStarted, LeStreamStats,
@@ -366,6 +376,10 @@ pub struct HostConfig {
     pub on_shared_radio: Option<hci_transport::shared::SharedRadioHook>,
     /// The adapter's Bluetooth name, as headphones show it ([`local_name`])
     pub local_name: String,
+    /// USB VID:PID of the adapter a firmware loader runs for: its driver
+    /// packages' files come first (crate::firmware_pick); None: the name
+    /// search only
+    pub firmware_adapter: Option<(u16, u16)>,
 }
 
 /// See [`HostConfig::le_keys`]
@@ -427,6 +441,7 @@ impl HostConfig {
             on_loader: None,
             on_shared_radio: None,
             local_name: APP_LOCAL_NAME.into(),
+            firmware_adapter: None,
         }
     }
 }
@@ -446,21 +461,40 @@ pub enum InitFailure {
     /// A firmware loader left the controller in a state only a power cycle
     /// ends: the adapter must be unplugged and plugged back in
     NeedsReplug,
-    /// A firmware loader did not find its files ([`missing_firmware`] names
-    /// them), e.g. an Intel controller in its bootloader after a cold boot
+    /// A firmware loader did not find its files, or found only unusable
+    /// ones ([`firmware_failure`]), e.g. an Intel
+    /// controller in its bootloader after a cold boot
     FirmwareMissing,
+    /// A firmware download started and stopped part way
+    /// ([`firmware_failure`] tells the step)
+    FirmwareFailed,
 }
 
-static MISSING_FIRMWARE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-
-/// The firmware files the last loader did not find ("ibt-0040-2120.sfi,
-/// ibt-0040-2120.ddc"), after a [`InitFailure::FirmwareMissing`]
-pub fn missing_firmware() -> Option<String> {
-    MISSING_FIRMWARE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+/// Why a firmware loader stopped the adapter's start
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FirmwareFailure {
+    /// These files were not found. `folder`: they go in the firmware folder
+    /// (Intel's, from linux-firmware); else the vendor's Windows driver has
+    /// them, and `driver_installed` tells whether a vendor's Bluetooth
+    /// package for the adapter's USB ID is installed
+    /// (driver_facts::vendor_driver_installed; None: not known)
+    Missing { vendor: String, files: Vec<String>, folder: bool, driver_installed: Option<bool> },
+    /// The only file found in the firmware folder is not usable firmware
+    Invalid { vendor: String, file: String },
+    /// The download began and stopped at this step ("download")
+    Download { vendor: String, step: String },
 }
 
-pub(crate) fn set_missing_firmware(files: Option<String>) {
-    *MISSING_FIRMWARE.lock().unwrap_or_else(|e| e.into_inner()) = files;
+static FIRMWARE_FAILURE: std::sync::Mutex<Option<FirmwareFailure>> = std::sync::Mutex::new(None);
+
+/// Why the last loader failed, after [`InitFailure::FirmwareMissing`] or
+/// [`InitFailure::FirmwareFailed`]
+pub fn firmware_failure() -> Option<FirmwareFailure> {
+    FIRMWARE_FAILURE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+pub(crate) fn set_firmware_failure(f: Option<FirmwareFailure>) {
+    *FIRMWARE_FAILURE.lock().unwrap_or_else(|e| e.into_inner()) = f;
 }
 
 /// How a connection attempt failed
@@ -554,6 +588,8 @@ pub enum HostEvent {
     Hid(HidEvent),
     /// The A2DP sink tool's state changed ([`BtHost::sink_state`])
     Sink,
+    /// A remote device initiated an ACL connection while no stream ran
+    DeviceConnected([u8; 6]),
 }
 
 /// Settings and readings shared with the BTstack thread without locks
@@ -640,12 +676,19 @@ struct LastStream {
     caps: RemoteCaps,
 }
 
-/// An A2DP connection the device opened itself
-enum DeviceA2dp {
+/// An A2DP connection that came up, the device's own or ours
+enum A2dpUp {
     /// With the capabilities BTstack discovered
     Caps(RemoteCaps),
-    /// The device also configured and opened the stream
+    /// The device configured and opened the stream itself: BTstack then
+    /// discovers no capabilities, or stops discovering them
     Stream((u8, Option<Vec<u8>>)),
+}
+
+/// The device configured and opened the stream on the current A2DP
+/// connection itself
+fn device_opened_stream(s: &shared::State) -> bool {
+    s.stream_done == Some(true) && s.stream_config.is_some()
 }
 
 pub struct BtHost {
@@ -878,6 +921,7 @@ impl BtHost {
                         on_loader,
                         on_shared_radio,
                         local_name,
+                        firmware_adapter,
                     } = config;
                     let failed_shared = shared.clone();
                     let result = btstack_sys::run(move |stack, remote| {
@@ -961,6 +1005,7 @@ impl BtHost {
                             le_keys,
                             hid,
                             hid_engine,
+                            firmware_adapter,
                         };
                         let mut app = HostApp::new(
                             shared,
@@ -977,6 +1022,7 @@ impl BtHost {
                         app.outputs = outputs::Outputs::new(outputs_app);
                         // What this start's loader reads (the Adapters page)
                         driver_files::reset_loaded();
+                        set_firmware_failure(None);
                         let backend = backend(&transport, voice, on_shared_radio);
                         if let Some(make) = tool {
                             // A tool, no HCI init (also over TCP: the
@@ -1017,7 +1063,7 @@ impl BtHost {
                             stack.install_transport(backend);
                             app.start_atheros_loader(stack);
                         } else if let Some((vid, pid)) = realtek_driver_chip.filter(|_| !virtual_controller)
-                            && let Some((chip, file)) = realtek_btnic::chip(vid, pid)
+                            && let Some((chip, file)) = realtek_btnic::adapter_chip(vid, pid)
                         {
                             // Its ROM needs the firmware of Realtek's Windows
                             // driver, sent in the driver's own sequence
@@ -1590,7 +1636,24 @@ impl BtHost {
             return Ok(remote);
         }
         self.release_leftover_avdtp(addr);
-        self.establish_and_wait(addr)
+        match self.establish_and_wait(addr)? {
+            A2dpUp::Caps(remote) => Ok(remote),
+            // Set up while BTstack discovered the capabilities for ours: our
+            // connection replaces it, as above
+            A2dpUp::Stream(_) => {
+                tracing::info!("{} set up the stream itself during the connect: connecting again", addr_str(&addr));
+                self.release_leftover_avdtp(addr);
+                match self.establish_and_wait(addr)? {
+                    A2dpUp::Caps(remote) => Ok(remote),
+                    A2dpUp::Stream(_) => {
+                        tracing::warn!("{} set up the stream itself again", addr_str(&addr));
+                        self.abort_pending_connection();
+                        self.set_failure(ConnectFailure::Other);
+                        Err(ConnectFailure::Other)
+                    }
+                }
+            }
+        }
     }
 
     /// The capabilities of an A2DP connection the device opened itself, as
@@ -1600,11 +1663,11 @@ impl BtHost {
     /// device configured the stream itself: our connection replaces that.
     fn caps_from_device(&self, addr: [u8; 6]) -> Option<RemoteCaps> {
         match self.a2dp_from_device(addr)? {
-            DeviceA2dp::Caps(remote) => {
+            A2dpUp::Caps(remote) => {
                 tracing::info!("{} connected A2DP itself, connecting over it", addr_str(&addr));
                 Some(remote)
             }
-            DeviceA2dp::Stream(_) => None,
+            A2dpUp::Stream(_) => None,
         }
     }
 
@@ -1616,7 +1679,9 @@ impl BtHost {
         self.shared.lock().last_connect_failure
     }
 
-    fn establish_and_wait(&self, addr: [u8; 6]) -> Result<RemoteCaps, ConnectFailure> {
+    /// Opens our A2DP connection to `addr` and waits for its capabilities,
+    /// or for the stream the device sets up itself meanwhile
+    fn establish_and_wait(&self, addr: [u8; 6]) -> Result<A2dpUp, ConnectFailure> {
         let started = Instant::now();
         if let Err(f) = self.wait_for_closing_link(addr) {
             self.set_failure(f);
@@ -1676,6 +1741,20 @@ impl BtHost {
                 return Err(f);
             }
         }
+        let opened = {
+            let s = self.shared.lock();
+            (s.connect_done != Some(true) && device_opened_stream(&s)).then(|| s.stream_config.clone()).flatten()
+        };
+        if let Some(configured) = opened {
+            // Issue #775: headphones turned back on (EDIFIER W830NB) did so
+            // during our capability discovery, which BTstack then left
+            // unfinished, and nothing came until the wait timed out
+            tracing::info!(
+                "{} configured and opened the stream itself during the capability discovery",
+                addr_str(&addr)
+            );
+            return Ok(A2dpUp::Stream(configured));
+        }
         if self.shared.lock().connect_done != Some(true) {
             self.classify_link_lost();
             let f = self.last_connect_failure().unwrap_or(ConnectFailure::Other);
@@ -1690,17 +1769,18 @@ impl BtHost {
             addr_str(&addr),
             started.elapsed().as_millis()
         );
-        Ok(caps)
+        Ok(A2dpUp::Caps(caps))
     }
 
-    /// Waits for the connect to finish, up to CONNECT_TIMEOUT. Err: a channel
-    /// on the target link stalled ([`CONFIG_STALL`]), with its ID and wait.
+    /// Waits for the connect to finish, or for the stream the device opens
+    /// itself, up to CONNECT_TIMEOUT. Err: a channel on the target link
+    /// stalled ([`CONFIG_STALL`]), with its ID and wait.
     fn wait_for_connect(&self) -> Result<Wait, (u16, Duration)> {
         const SLICE: Duration = Duration::from_millis(250);
         let deadline = Instant::now() + CONNECT_TIMEOUT;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
-            let w = self.shared.wait(left.min(SLICE), true, |s| s.connect_done.is_some());
+            let w = self.shared.wait(left.min(SLICE), true, |s| s.connect_done.is_some() || device_opened_stream(s));
             if w != Wait::TimedOut || left <= SLICE {
                 return Ok(w);
             }
@@ -2708,7 +2788,7 @@ impl BtHost {
             return Err(ReconnectError::Failed);
         }
         match self.a2dp_from_device(addr) {
-            Some(DeviceA2dp::Caps(remote)) => {
+            Some(A2dpUp::Caps(remote)) => {
                 tracing::info!("{} connected A2DP itself, starting the stream on it", addr_str(&addr));
                 self.shared.update(|s| {
                     s.disconnect_occurred = false;
@@ -2718,8 +2798,8 @@ impl BtHost {
                 });
                 return self.configure_and_start(remote, &config, rebuild);
             }
-            Some(DeviceA2dp::Stream(configured)) => {
-                if let Some(r) = self.start_device_stream(addr, caps, &configured, rebuild) {
+            Some(A2dpUp::Stream(configured)) => {
+                if let Some(r) = self.start_device_stream(addr, caps.clone(), &configured, rebuild) {
                     return r;
                 }
             }
@@ -2737,8 +2817,8 @@ impl BtHost {
         });
         tracing::info!("reconnecting to {}", addr_str(&addr));
         tracing::debug!("reconnect: previous configuration {config:?}");
-        let remote = match self.establish_again(addr) {
-            Ok(remote) => remote,
+        let up = match self.establish_again(addr) {
+            Ok(up) => up,
             // Issue #775: on the link headphones turned back on opened, every
             // authentication of ours collided with theirs (EDIFIER W830NB,
             // 0x2A three times). A link of our own, as Connect opens, works.
@@ -2754,7 +2834,7 @@ impl BtHost {
                     std::thread::sleep(Duration::from_millis(100));
                 }
                 match self.establish_again(addr) {
-                    Ok(remote) => remote,
+                    Ok(up) => up,
                     Err(_) => {
                         tracing::warn!("reconnection failed");
                         return Err(ReconnectError::Failed);
@@ -2766,12 +2846,27 @@ impl BtHost {
                 return Err(ReconnectError::Failed);
             }
         };
+        let remote = match up {
+            A2dpUp::Caps(remote) => remote,
+            A2dpUp::Stream(configured) => {
+                if let Some(r) = self.start_device_stream(addr, caps, &configured, rebuild) {
+                    return r;
+                }
+                match self.establish_again(addr) {
+                    Ok(A2dpUp::Caps(remote)) => remote,
+                    _ => {
+                        tracing::warn!("reconnection failed");
+                        return Err(ReconnectError::Failed);
+                    }
+                }
+            }
+        };
         self.configure_and_start(remote, &config, rebuild)
     }
 
     /// The A2DP connection of a reconnect, over the link to `addr` that is up
     /// or a new one
-    fn establish_again(&self, addr: [u8; 6]) -> Result<RemoteCaps, ConnectFailure> {
+    fn establish_again(&self, addr: [u8; 6]) -> Result<A2dpUp, ConnectFailure> {
         self.shared.update(|s| {
             s.target_acl_handle = s.acl_link_to(&addr);
             s.target_acl_down_reason = 0;
@@ -2794,20 +2889,19 @@ impl BtHost {
     /// disconnect (issue #270). BTstack first gives the device a moment to
     /// configure the stream; when it does, BTstack discovers no
     /// capabilities. None without such a connection, or when neither comes.
-    fn a2dp_from_device(&self, addr: [u8; 6]) -> Option<DeviceA2dp> {
+    fn a2dp_from_device(&self, addr: [u8; 6]) -> Option<A2dpUp> {
         if self.call(Duration::from_secs(2), move |app, s| app.has_a2dp_from_device(s, addr)) != Some(true) {
             return None;
         }
-        let opened = |s: &shared::State| s.stream_done == Some(true) && s.stream_config.is_some();
-        if self.shared.wait(DEVICE_A2DP_TIMEOUT, true, |s| s.connected || opened(s)) != Wait::Done {
+        if self.shared.wait(DEVICE_A2DP_TIMEOUT, true, |s| s.connected || device_opened_stream(s)) != Wait::Done {
             tracing::debug!("the A2DP connection of {} reported no capabilities", addr_str(&addr));
             return None;
         }
         let s = self.shared.lock();
         if s.connected {
-            Some(DeviceA2dp::Caps(s.remote_caps.clone()))
+            Some(A2dpUp::Caps(s.remote_caps.clone()))
         } else {
-            s.stream_config.clone().map(DeviceA2dp::Stream)
+            s.stream_config.clone().map(A2dpUp::Stream)
         }
     }
 
@@ -2845,6 +2939,16 @@ impl BtHost {
         });
         let mtu = self.media_mtu();
         self.remember_stream(&config, remote.clone());
+        // Set up during our capability discovery: BTstack would take the
+        // START accept for the answer it still waits for, and never stream
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while self.call(Duration::from_secs(2), |app, s| app.a2dp_query_pending(s)) == Some(true) {
+            if Instant::now() >= deadline || self.shared.lock().cancel {
+                tracing::warn!("no answer to our AVDTP query: starting the stream anyway");
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
         if !self.start_stream() {
             tracing::warn!("reconnect: stream start failed");
             self.disconnect();

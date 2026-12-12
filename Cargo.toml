@@ -27,6 +27,8 @@ members = [
     "app/src/crates/hid-input",
     "app/src/crates/input-helper",
     "app/src/crates/pcm-link",
+    "app/src/crates/lan-audio",
+    "app/src/crates/speaker-layout",
     "app/src/crates/session-host",
     "app/src/core",
     "app/src/driver",
@@ -41,11 +43,9 @@ members = [
 exclude = ["app/src/crates/aptx-adaptive", "app/src/crates/nusb"]
 
 [workspace.package]
-version = "3.1.4"
+version = "3.1.5-beta.3"
 edition = "2024"
-rust-version = "1.90"
 license = "Apache-2.0 OR MIT"
-repository = "https://github.com/SeiyaFunaokaJP/BlueCaster"
 # Nothing here goes to crates.io (cargo-deny: path dependencies are fine)
 publish = false
 
@@ -72,6 +72,8 @@ test-signal = { path = "app/src/crates/test-signal" }
 hid-input = { path = "app/src/crates/hid-input" }
 input-helper = { path = "app/src/crates/input-helper" }
 pcm-link = { path = "app/src/crates/pcm-link" }
+lan-audio = { path = "app/src/crates/lan-audio" }
+speaker-layout = { path = "app/src/crates/speaker-layout" }
 session-host = { path = "app/src/crates/session-host" }
 ui-model = { path = "app/src/crates/ui-model" }
 ui-host = { path = "app/src/crates/ui-host" }
@@ -79,12 +81,9 @@ ui-host = { path = "app/src/crates/ui-host" }
 cc = "1.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
-crossbeam-channel = "0.5"
 rtrb = "0.3"
 socket2 = "0.6"
-arc-swap = "1.7"
 thiserror = "2"
-anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod adapter;
+pub mod adapter_health;
 pub mod asha;
 mod asha_stream;
 pub mod auracast_assist;
@@ -15,6 +16,8 @@ pub mod compat;
 pub mod crossfeed;
 pub mod default_input;
 pub mod devices;
+pub mod driver_packages;
+pub mod environment;
 mod health;
 pub mod hid;
 pub mod le_channels;
@@ -30,6 +33,8 @@ mod mic_test;
 pub mod migrate;
 pub mod multi_out;
 pub mod paths;
+pub mod pc_link;
+pub mod pc_link_keys;
 pub mod profiles;
 mod service;
 pub mod service_data;
@@ -43,10 +48,14 @@ mod voice;
 pub use hid::{HidCounts, HidDevice};
 pub use le_stream::{
     BROADCAST_PRESET_HQ, BROADCAST_PRESET_MQ, BROADCAST_PRESET_SQ, LeAudioPath, LeAudioTo, LeMicPath, LeStreamDetails,
-    broadcast_config, duplex_failed_line, le_mic_target, le_silence_set, le_stats_line, manual_game_duplex, start_mic,
+    broadcast_config, duplex_failed_line, le_mic_target, le_silence_set, le_stats_line, manual_game_duplex,
+    split_failed_line, start_mic,
 };
 pub use messages::{CodecStop, CodecStopKind, Msg};
-pub use service::{LeCliOptions, OUTPUT_IS_STREAM, ScannedDevice, Service, ServiceEvent, ServiceOptions, VoiceChange};
+pub use service::{
+    IdleListen, LeCliOptions, OUTPUT_IS_STREAM, ScannedDevice, Service, ServiceEvent, ServiceOptions, VoiceChange,
+    is_start_error, preflight_remedy,
+};
 pub use stream::{
     AacDetails, AacDeviceCaps, AptxAdaptiveDetails, CodecDetails, CodecDeviceCaps, KnownCodecs, SbcDetails,
     SbcDeviceCaps, SourceInfo, SourceRequest, StreamInfo, StreamRequest, StreamState, VolumeSync,

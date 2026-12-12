@@ -200,6 +200,9 @@ pub struct LeDevice {
     pub ready: bool,
     /// Why it went down / failed (HCI / ATT / SM)
     pub last_error: u8,
+    /// The remote controller's company (Read Remote Version on this link);
+    /// None until it answers, or if it never does
+    pub remote_company: Option<u16>,
 
     // ---- GATT cache (filled once per connection) ----
     pub services: Vec<GattService>,
@@ -241,6 +244,7 @@ impl LeDevice {
             services_kept: false,
             ready: false,
             last_error: 0,
+            remote_company: None,
             services: Vec::new(),
             sink_pacs: Vec::new(),
             sink_locations: 0,
@@ -332,6 +336,9 @@ pub(crate) struct LeShared {
     /// The last stream start failed with the sinks apart from the
     /// microphone (LeStreamRequest::duplex_sinks)
     pub duplex_failed: AtomicBool,
+    /// The last stream start failed with a device's channels over two CIS
+    /// while one CIS would do (LeStreamRequest::one_cis_per_device)
+    pub split_failed: AtomicBool,
     /// Members of the stream's coordinated sets that were not found or
     /// went down: the stream plays on the others (CSIP prepare_group)
     pub set_members_missing: AtomicU32,
@@ -1026,6 +1033,18 @@ impl<'a> LeCtx<'a> {
                     }
                 }
             }
+            HCI_EVENT_READ_REMOTE_VERSION_INFORMATION_COMPLETE => {
+                // Sent by the host's link details for each LE link
+                // (issue #799: Qualcomm headsets with the microphone)
+                let le16 = |i: usize| Some(u16::from_le_bytes([*p.get(i)?, *p.get(i + 1)?]));
+                if let (Some(&0), Some(handle), Some(company)) = (p.get(2), le16(3).map(|h| h & 0x0FFF), le16(6))
+                    && let Some(d) = self.core.devices.iter_mut().find(|d| d.acl == handle)
+                {
+                    d.remote_company = Some(company);
+                    let (id, name) = (d.id.0, crate::chips::company_name(company).unwrap_or("unknown"));
+                    tracing::info!("LE Audio: device {id}: remote controller company 0x{company:04X} ({name})");
+                }
+            }
             HCI_EVENT_DISCONNECTION_COMPLETE => {
                 if let Some((_, handle, reason)) = events::disconnection_complete(p) {
                     tracing::debug!(
@@ -1278,6 +1297,34 @@ impl<'a> LeCtx<'a> {
         }
     }
 
+    /// For the log when a connection attempt gives up: the setup step device
+    /// `id` had reached, and the GATT request it waited for (issue #811)
+    pub(crate) fn connect_stage(&self, id: Option<u32>) -> String {
+        let Some(d) = id.and_then(|i| self.device(LeDeviceId(i))) else {
+            return "no link".into();
+        };
+        if !d.connected() {
+            return "the link went down".into();
+        }
+        let step = if d.pairing {
+            "pairing"
+        } else if !d.encrypted {
+            "encryption"
+        } else if !d.secured {
+            "security"
+        } else if d.services.is_empty() {
+            "the GATT services (Database Hash or discovery)"
+        } else if !d.gatt_ready {
+            "the audio services (PACS, ASCS)"
+        } else {
+            "the profiles"
+        };
+        match self.core.gatt.waiting_for(d.acl) {
+            Some(g) => format!("{step}; GATT {g}"),
+            None => format!("{step}; no GATT request queued"),
+        }
+    }
+
     /// The worker gave up on a connection attempt (timeout / cancel): cancel
     /// the connect or drop the link. A link that comes up after this is
     /// dropped by on_le_connected.
@@ -1452,6 +1499,7 @@ impl<'a> LeCtx<'a> {
         let Some(d) = self.device_mut(dev) else { return };
         d.bare = bare;
         d.acl = handle;
+        d.remote_company = None;
         d.peer_addr = addr;
         d.hid |= hid;
         d.encrypted = false;
@@ -2345,6 +2393,12 @@ impl<'a> LeCtx<'a> {
             for p in le_audio::presets::game_presets() {
                 presets.add(p);
             }
+            // Its microphone (developer test, game_codec.json)
+            if let Some(octets) = crate::le::bap::game_mic() {
+                for p in le_audio::presets::game_mic_presets(octets) {
+                    presets.add(p);
+                }
+            }
         }
         *self.core.shared.supported_presets.lock().unwrap_or_else(|e| e.into_inner()) =
             le_audio::plan::supported_presets(&devs, &presets);
@@ -3042,6 +3096,7 @@ impl LeCore {
             crate::le_import::apply(stack, imported);
         }
         self.server.check_stored_client_configs(stack);
+        self.run(stack, |ctx| ctx.each_module(|m, ctx| m.on_bonds_loaded(ctx)));
     }
 
     /// The run loop has stopped (v1 Core::stack_deinit): the modules'

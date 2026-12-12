@@ -89,6 +89,12 @@ pub struct StreamRequest {
     /// A stream planned with [`StreamRequest::duplex_sinks`] failed on
     /// these devices: they are left out, whoever sets them
     pub duplex_refused: bool,
+    /// A stream with a device's two channels over two CIS failed: a device
+    /// with a 2-channel ASE gets the first preset whose two channels fit
+    /// one ISO packet, rather than one ASE per channel (two CIS to a
+    /// WH-CH530 failed with 0x3E on a Realtek adapter, PR #809). Without
+    /// such a preset the plan is the same as without this.
+    pub one_cis_per_device: bool,
 }
 
 impl StreamRequest {
@@ -122,6 +128,11 @@ pub struct DuplexSinks {
     pub source_rate: u32,
     /// Exact microphone preset for manual duplex, if selected.
     pub source_preset: Option<String>,
+    /// Only when every device gets its channels over one CIS (a 2-channel
+    /// sink ASE). A headset with one channel per ASE needs two CIS next to
+    /// the microphone: Create CIS failed with 0x0D on an Intel adapter
+    /// (PR #809), and it plays both channels the usual way anyway.
+    pub one_cis: bool,
 }
 
 impl Default for StreamRequest {
@@ -142,6 +153,7 @@ impl Default for StreamRequest {
             sinks_follow_microphone: true,
             duplex_sinks: None,
             duplex_refused: false,
+            one_cis_per_device: false,
         }
     }
 }
@@ -347,6 +359,11 @@ impl StreamPlan {
         self.cis.iter().filter(|c| c.has_sink())
     }
 
+    /// A device gets its channels over more than one CIS
+    pub fn splits_a_device(&self) -> bool {
+        self.sink_cis().any(|a| self.sink_cis().any(|b| b.device_id == a.device_id && b.cis_id != a.cis_id))
+    }
+
     /// The CIS with a source direction, in plan order
     pub fn source_cis(&self) -> impl Iterator<Item = &CisPlan> {
         self.cis.iter().filter(|c| c.source_ase.is_some())
@@ -452,6 +469,22 @@ pub fn plan_stream(
     presets: &PresetTable,
     iso: IsoLimits,
 ) -> Result<StreamPlan, String> {
+    if request.one_cis_per_device {
+        match plan_duplex(devices, request, presets, iso) {
+            Ok(p) => return Ok(p),
+            Err(why) => tracing::info!("LE Audio plan: not with one CIS per device ({why}): the usual plan"),
+        }
+    }
+    plan_duplex(devices, &StreamRequest { one_cis_per_device: false, ..request.clone() }, presets, iso)
+}
+
+/// [`plan_stream`] with [`StreamRequest::one_cis_per_device`] as given
+fn plan_duplex(
+    devices: &[PlanDevice],
+    request: &StreamRequest,
+    presets: &PresetTable,
+    iso: IsoLimits,
+) -> Result<StreamPlan, String> {
     let usual = StreamRequest { duplex_sinks: None, ..request.clone() };
     // Not with another rate chosen for the microphone, nor after a stream
     // with them failed
@@ -480,6 +513,12 @@ pub fn plan_stream(
     }
     let why = match plan_request(devices, &apart, presets, iso, true) {
         Ok(p) if p.requested_contexts != duplex.contexts => "a sink does not have their contexts available".into(),
+        Ok(p)
+            if duplex.one_cis
+                && p.sink_cis().any(|a| p.sink_cis().any(|b| b.device_id == a.device_id && b.cis_id != a.cis_id)) =>
+        {
+            "a device needs more than one CIS for its channels".into()
+        }
         Ok(p) => match &p.source {
             Some(s)
                 if s.preset.sampling_hz == duplex.source_rate
@@ -594,6 +633,10 @@ fn plan_request(
                 let two = two_ok && fits(2 * p.octets as u32);
                 let split = one && one_fits && ids.len() >= 2;
                 too_long |= two_ok && !two;
+                // Its 2-channel ASE or nothing: a preset that fits follows
+                if request.one_cis_per_device && two_ok && !two {
+                    return None;
+                }
                 if two && (request.prefer_two_channel_ase || !split) {
                     add(&mut cis, ids[0], &[LOCATION_FRONT_LEFT, LOCATION_FRONT_RIGHT]);
                 } else if split {
@@ -624,10 +667,22 @@ fn plan_request(
     } else {
         Vec::new()
     };
+    // Game Mode asked for first with its microphone in the table: tried
+    // before the microphone's presets (its own microphone goes with it).
+    // Without it the sinks follow the microphone as usual
+    let game_first: Vec<String> = if !follow.is_empty()
+        && request.preset_order.first().is_some_and(|n| n == crate::presets::GAME)
+        && [crate::presets::GAME, crate::presets::GAME_TWS].iter().any(|n| {
+            presets.find(n).is_some_and(|p| presets.find(&crate::presets::game_mic_name(p.frame_us)).is_some())
+        }) {
+        vec![crate::presets::GAME.into()]
+    } else {
+        Vec::new()
+    };
     let mut chosen = None;
     let mut too_many = false;
     let mut followed = false;
-    'orders: for (order, following) in [(&follow, true), (&request.preset_order, false)] {
+    'orders: for (order, following) in [(&game_first, false), (&follow, true), (&request.preset_order, false)] {
         // Game Mode: its joint-stereo form, else its one-channel form
         let names = order.iter().flat_map(|n| {
             let tws = (n == crate::presets::GAME).then_some(crate::presets::GAME_TWS);
@@ -682,9 +737,11 @@ fn plan_request(
     // The microphone (conversational configuration)
     let mut source = None;
     let mut source_note = String::new();
-    if request.conversational && preset.vendor.is_some() {
-        // Game Mode is playback only so far: its CIG (LE Set CIG Parameters
-        // Test, the sink's 5 or 6.25 ms ISO interval) has no room for the
+    let game_mic = preset.vendor.is_some() && presets.find(&crate::presets::game_mic_name(preset.frame_us)).is_some();
+    if request.conversational && preset.vendor.is_some() && !game_mic {
+        // Game Mode is playback only unless its microphone (developer
+        // test) is in the table: its CIG (LE Set CIG Parameters Test, the
+        // sink's 5 or 6.25 ms ISO interval) has no room for an LC3
         // microphone's 7.5 or 10 ms SDUs
         source_note = format!("{} has no microphone yet", preset.codec_name());
         tracing::warn!("LE Audio plan: no microphone: {source_note}");
@@ -711,7 +768,12 @@ fn plan_request(
     }
     // A vendor stream takes CIS IDs from 0x40, as the reference dongle
     // does (developer replay: matching it while the headsets restart)
-    let first_cis_id = if preset.vendor.is_some() { 0x40 } else { 0 };
+    // (0x60 with its microphone, captured 2026-12-11)
+    let first_cis_id = match (preset.vendor.is_some(), source.is_some()) {
+        (true, true) => 0x60,
+        (true, false) => 0x40,
+        _ => 0,
+    };
     for (i, c) in cis.iter_mut().enumerate() {
         c.cis_id = first_cis_id + i as u8;
     }
@@ -817,9 +879,13 @@ fn plan_source(
         return Err("no device of the group has a source ASE".into());
     }
     // The order asked for, those with the sink's frame duration first (one
-    // ISO interval for both directions)
-    let mut candidates: Vec<&StreamPreset> =
-        request.source_preset_order.iter().filter_map(|n| presets.find(n)).collect();
+    // ISO interval for both directions). Next to Game Mode: its own
+    // microphone preset only (the game codec, the sink's SDU interval)
+    let game_mic = sink.vendor.map(|_| crate::presets::game_mic_name(sink.frame_us));
+    let mut candidates: Vec<&StreamPreset> = match &game_mic {
+        Some(name) => presets.find(name).into_iter().collect(),
+        None => request.source_preset_order.iter().filter_map(|n| presets.find(n)).collect(),
+    };
     // One latency class per CIG: next to a high-reliability sink, a
     // low-latency microphone preset becomes its high-reliability twin (same
     // rate, frame and octets). Its 10 ms max transport latency would make
@@ -911,10 +977,12 @@ fn plan_source(
         preset.name,
         mics.iter().map(|(d, a)| (d.id, *a)).collect::<Vec<_>>()
     );
+    // Game Mode's microphone is enabled with Game, as its sinks
+    let requested = if game_mic.is_some() { crate::defs::CONTEXT_GAME } else { request.source_contexts };
     Ok(SourcePlan {
         preset: preset.clone(),
-        requested_contexts: request.source_contexts,
-        contexts: choose_streaming_contexts(&available, request.source_contexts),
+        requested_contexts: requested,
+        contexts: choose_streaming_contexts(&available, requested),
         presentation_delay_us: preset.presentation_delay_us,
         rates,
     })
@@ -1042,6 +1110,14 @@ pub fn source_codec_config_ltvs(plan: &StreamPlan, dir: &SourceDir) -> Vec<u8> {
     let Some(s) = &plan.source else { return Vec::new() };
     let p = &s.preset;
     let mut out = Vec::new();
+    if let Some(v) = p.vendor {
+        // As the sinks of the game codec: vendor sampling frequency and
+        // channel allocation, standard octets
+        ltv::put(&mut out, v.sampling_ltv, &[sf_hz_to_code(p.sampling_hz)]);
+        ltv::put(&mut out, v.allocation_ltv, &dir.allocation.to_le_bytes());
+        ltv::put(&mut out, CFG_OCTETS_PER_FRAME, &dir.octets.to_le_bytes());
+        return out;
+    }
     ltv::put(&mut out, CFG_SAMPLING_FREQUENCY, &[sf_hz_to_code(p.sampling_hz)]);
     ltv::put(&mut out, CFG_FRAME_DURATION, &[if p.frame_us == 7500 { 0x00 } else { 0x01 }]);
     if dir.allocation != 0 {
@@ -1251,6 +1327,59 @@ mod tests {
         // interval only
         assert!(p.source.is_none() && p.cis.len() == 1 && p.cis[0].source_ase.is_none());
         assert_eq!(p.source_note, "Game Mode has no microphone yet");
+    }
+
+    #[test]
+    fn game_mode_takes_its_own_microphone_when_the_table_has_it() {
+        let mut table = with_game_codec();
+        for p in crate::presets::game_mic_presets(0) {
+            table.add(p);
+        }
+        // The game codec source record of BNC500 / MR268 / Ace 3: 16 kHz,
+        // one channel, 20-500 octets, Game
+        let game_source = [
+            1, 0xFF, 0x0A, 0x00, 0x02, 0x00, 0x0D, 0x03, 0x01, 0x04, 0x00, 0x02, 0x03, 0x01, 0x05, 0x04, 0x14, 0x00,
+            0xF4, 0x01, 0x04, 0x03, 0x01, 0x08, 0x00,
+        ];
+        // As the stream asks: Game Mode first, LC3's after it, the sinks
+        // following the microphone should Game Mode not be taken
+        let mut request = conversational();
+        request.preset_order.insert(0, crate::presets::GAME.into());
+        // Headphones without Game Mode: the usual LC3 stream with the
+        // microphone, the sinks following it
+        let lc3_only = with_mic(sink(1, LOCATION_FRONT_LEFT | LOCATION_FRONT_RIGHT, 2, 0x03), LOCATION_FRONT_LEFT);
+        let p = plan_stream(std::slice::from_ref(&lc3_only), &request, &table, EMU_ISO).unwrap();
+        assert_eq!((p.preset.name.as_str(), p.source.as_ref().unwrap().preset.name.as_str()), ("32_2_2", "32_2_2"));
+        // Joint stereo (5 ms): the 5 ms microphone on the sink's CIS
+        let mut headset = with_mic(sink(1, LOCATION_FRONT_LEFT | LOCATION_FRONT_RIGHT, 2, 0x03), LOCATION_FRONT_LEFT);
+        headset.sink_pacs = vendor_pacs(0x03);
+        // Without the game codec source record: no microphone
+        let p = plan_stream(std::slice::from_ref(&headset), &request, &table, EMU_ISO).unwrap();
+        assert!(p.source.is_none());
+        headset.source_pacs.extend(parse_pac_records(&game_source).unwrap());
+        let p = plan_stream(&[headset], &request, &table, EMU_ISO).unwrap();
+        let s = p.source.as_ref().unwrap();
+        assert_eq!((s.preset.name.as_str(), s.preset.frame_us, s.preset.octets), ("game_mic_16_5000", 5000, 40));
+        assert_eq!(s.preset.codec_id(), [0xFF, 0x0A, 0x00, 0x02, 0x00]);
+        assert_eq!(s.requested_contexts, CONTEXT_GAME);
+        assert_eq!((p.cis.len(), p.cis[0].cis_id), (1, 0x60));
+        assert_eq!(s.preset.max_transport_latency_ms, 9);
+        let dir = p.cis[0].source_ase.unwrap();
+        // Vendor sampling frequency (16 kHz), channel allocation, octets
+        assert_eq!(source_codec_config_ltvs(&p, &dir), [2, 0x81, 3, 5, 0x83, 1, 0, 0, 0, 3, 4, 40, 0]);
+
+        // Earbuds (one channel per ASE, 6.25 ms): 50 octets on the left CIS
+        let mut left = with_mic(sink(1, LOCATION_FRONT_LEFT, 1, 0x01), LOCATION_FRONT_LEFT);
+        left.sink_pacs = vendor_pacs(0x01);
+        left.source_pacs.extend(parse_pac_records(&game_source).unwrap());
+        let mut right = sink(2, LOCATION_FRONT_RIGHT, 1, 0x01);
+        right.sink_pacs = vendor_pacs(0x01);
+        let p = plan_stream(&[left, right], &request, &table, EMU_ISO).unwrap();
+        assert_eq!(p.preset.name, crate::presets::GAME_TWS);
+        let s = p.source.as_ref().unwrap();
+        assert_eq!((s.preset.frame_us, s.preset.octets), (6250, 50));
+        assert_eq!(p.cis.len(), 2);
+        assert!(p.cis[0].source_ase.is_some() && p.cis[1].source_ase.is_none());
     }
 
     const FL: u32 = LOCATION_FRONT_LEFT;
@@ -1639,9 +1768,40 @@ mod tests {
                 contexts: CONTEXT_GAME,
                 source_rate: 16000,
                 source_preset: None,
+                one_cis: false,
             }),
             ..conversational()
         }
+    }
+
+    #[test]
+    fn one_cis_per_device_takes_the_first_preset_that_fits() {
+        // A 251-byte ISO buffer: 2 x 155 octets do not fit one packet
+        let iso = IsoLimits { packet_length: 251, packet_count: 8 };
+        let headset = sink(1, FL | FR, 2, 0x03);
+        let p = plan(std::slice::from_ref(&headset), &StreamRequest::default(), iso).unwrap();
+        assert_eq!((p.preset.name.as_str(), p.cis.len()), ("48_6_2", 2));
+        assert!(p.splits_a_device());
+        // After that failed: 48_4_2, 2 x 120 octets over one CIS
+        let one = StreamRequest { one_cis_per_device: true, ..StreamRequest::default() };
+        let p = plan(std::slice::from_ref(&headset), &one, iso).unwrap();
+        assert_eq!((p.preset.name.as_str(), p.cis.len()), ("48_4_2", 1));
+        assert!(!p.splits_a_device());
+        assert_eq!(layout(&p), vec![(1, 1, 0, vec![(FL, Left), (FR, Right)])]);
+        // No 2-channel ASE: one ASE per channel is all there is
+        let per_channel = sink(1, FL | FR, 2, 0x01);
+        let usual = plan(std::slice::from_ref(&per_channel), &StreamRequest::default(), iso).unwrap();
+        assert_eq!(plan(std::slice::from_ref(&per_channel), &one, iso).unwrap(), usual);
+        // No preset whose two channels fit: the usual plan
+        let small = IsoLimits { packet_length: 60, packet_count: 8 };
+        let usual = plan(std::slice::from_ref(&headset), &StreamRequest::default(), small).unwrap();
+        assert!(usual.splits_a_device());
+        assert_eq!(plan(std::slice::from_ref(&headset), &one, small).unwrap(), usual);
+        // Earbuds (a CIS each) are not split devices
+        let buds = [sink(1, FL, 1, 0x01), sink(2, FR, 1, 0x01)];
+        let usual = plan(&buds, &StreamRequest::default(), iso).unwrap();
+        assert!(!usual.splits_a_device());
+        assert_eq!(plan(&buds, &one, iso).unwrap(), usual);
     }
 
     #[test]
@@ -1693,6 +1853,18 @@ mod tests {
         let p = plan(std::slice::from_ref(&device), &other, EMU_ISO).unwrap();
         assert_eq!(p, usual(&device, &other));
         assert_eq!(p.source.as_ref().unwrap().preset.sampling_hz, 32000);
+
+        // ... or asked for one CIS only, and the headset has one channel
+        // per ASE (two CIS)
+        let mut one_cis = request.clone();
+        one_cis.duplex_sinks.as_mut().unwrap().one_cis = true;
+        assert_eq!(plan(std::slice::from_ref(&device), &one_cis, EMU_ISO).unwrap().preset.name, "48_5_1");
+        let mut two_ases = device.clone();
+        two_ases.sink_pacs = emu_pacs(0x01);
+        two_ases.sink_pacs[0].caps.frame_durations |= FD_BIT_7500US;
+        let p = plan(std::slice::from_ref(&two_ases), &request, EMU_ISO).unwrap();
+        assert_eq!((p.preset.name.as_str(), p.sink_cis().count()), ("48_5_1", 2));
+        assert_eq!(plan(std::slice::from_ref(&two_ases), &one_cis, EMU_ISO).unwrap(), usual(&two_ases, &one_cis));
 
         // ... or a stream with the duplex presets failed before
         let refused = StreamRequest { duplex_refused: true, ..request.clone() };

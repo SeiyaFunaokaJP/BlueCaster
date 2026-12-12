@@ -89,6 +89,7 @@ With Auto-select off, click a card to choose that device's codec.
 - Changes take effect immediately. For the codec in use, the device reconnects, except for a **Bitpool** change.
 - Each codec keeps its own settings. aptX Adaptive and aptX Adaptive LL keep separate settings, too.
 - The settings offer only what the codec supports and the device listed. Turn off **Show only options *device* supports** to see everything, marked *(unsupported)*. The device may refuse these extra options. When you turn the switch back on, anything the device did not list returns to Auto.
+  - With the switch off, the SBC and SBC XQ bitpool goes up to 250 instead of 53, for testing how the device handles high bit rates. If one SBC frame would not fit in a media packet, BlueCaster lowers the bitpool until it fits. Raising the bitpool above 53 may reconnect the device.
 
 | Setting | Codecs | Choices |
 |:--------|:-------|:--------|
@@ -203,6 +204,7 @@ The microphone button beside the line:
 | **Gain** | -12 to +24 dB. A limiter keeps a boosted microphone from clipping |
 | **Noise suppression** | Removes steady background noise such as a fan or hum. Adds about 20 ms of delay |
 | **Noise gate** | Mutes the microphone while it stays below the chosen level |
+| **Compressor** | Evens out your speaking volume: quiet words get louder, loud ones softer. Higher values have a stronger effect |
 
 The **Microphone** test on **Diagnostics** records the microphone as apps hear it.
 
@@ -336,7 +338,7 @@ An adapter BlueCaster cannot use (some MediaTek and Qualcomm models) keeps its d
 | Keyboard shortcuts | **Reset audio delay**: **None** (the default), **Ctrl+Alt+R**, **Ctrl+Alt+S**, **Ctrl+Shift+F9** or **Ctrl+Alt+F12**. The shortcut works in every app, including games (see [Delay that grows](#growing-delay)) |
 | Notifications | **Notify when a device connects** (on by default); **Notify when the battery is low**: **Below 20%** (the default), **Below 10%**, **Below 5%** or **Never**, once per connection |
 | Updates | **Check for Updates**, **Check for Updates on Startup**, **Include Pre-releases in Update Checks**, **Update now** (see [Updates](#updates)) |
-| Advanced | **Developer mode** (see [Advanced and Developer Mode](advanced#developer-mode)), **Open Settings Folder**, **Run setup** |
+| Advanced | **Developer mode** (see [Advanced and Developer Mode](advanced#developer-mode)), **Open Settings Folder**, **Run setup**, **Back up**, **Restore**, **Reset all settings** |
 
 **Quit BlueCaster** is at the bottom. **About** shows the version, the licenses and the virtual audio cables' dialog.
 
@@ -354,6 +356,7 @@ BlueCaster keeps running in the system tray, with or without the window.
 
 - **Left-click** the tray icon to open the flyout: the device and its state, **Connect** / **Disconnect**, the volume, the device switcher, the codec, the link quality and **Open BlueCaster**. Press Esc or click elsewhere to hide the flyout.
 - **Right-click** for the menu: **Open BlueCaster**, the first 10 devices (click one to connect it), the AirPods **Noise control** modes while streaming to AirPods, **Disconnect** and **Exit**.
+- To see the battery level of the device you're streaming to as a number on the tray icon, turn on **Developer > Features > Show battery level on the tray icon** in developer mode. If the device doesn't report a battery level, the tray icon keeps the BlueCaster logo.
 
 ### Where the flyout opens {#flyout-position}
 
@@ -392,6 +395,16 @@ BlueCaster keeps its settings, saved devices, pairings and logs in `%AppData%\Bl
 
 {: .warning }
 Don't run BlueCaster on two installations with the same folder at the same time.
+
+## Backup, Restore and Reset {#backup}
+
+**Settings > Backup** saves your settings, profiles, saved devices and firmware files to one .zip file.
+
+- **Back up** asks where to save the file. Turn on **Include pairings** to keep your headphones' pairings too. The pairing keys stay encrypted, so only the same Windows account can restore them.
+- **Restore** opens a backup and shows when it was created. Restoring replaces your current settings and saved devices, and the pairings if the backup has them. Pairings that are not in the backup are kept. A backup from a newer version of BlueCaster can't be restored.
+- **Reset all settings** removes your settings, profiles, saved devices and pairings. You'll need to pair your headphones again. Firmware files, logs and the adapter's driver are kept. **Back up first** saves a backup before the reset.
+
+Streaming stops during a restore or reset, and BlueCaster restarts automatically. Logs are not part of a backup.
 
 ## CLI Mode {#cli-mode}
 
@@ -698,6 +711,7 @@ A codec can be missing because the headphones are also connected to a phone or a
 
 - A PC whose built-in Bluetooth is still paired with the headphones also counts as another device.
 - Sony headphones such as the WH-1000XM4 do not offer LDAC while **Connect to 2 devices simultaneously** is on. Turn it off in the Sony Sound Connect app. Some models, such as the WH-1000XM6, support LDAC together with multipoint.
+- Some headphones offer a codec only after you turn it on in the maker's app, or only while they are connected to a single device. For Sony, Soundcore, Nothing, EarFun and Xiaomi headphones, **Home** shows which app to check above the device cards.
 - The headphones' own app needs its own link from the phone or from this PC's built-in Bluetooth. While that link is up, codec changes may take longer or fail. [EncoDeck](works-with) uses BlueCaster's own link instead.
 
 ### Sample Rate
@@ -802,6 +816,7 @@ What it needs:
 
 - A USB Bluetooth adapter with **Bluetooth 5.2 or later that supports isochronous channels (ISO)**, with WinUSB. An adapter without ISO support shows "adapter does not support LE Audio (no ISO buffers)".
 - Headphones or earbuds that support LE Audio. Some need LE Audio turned on in their own app first.
+- vivo earbuds: BlueCaster turns on game mode once to look for LE Audio. If LE Audio doesn't show up, BlueCaster restores the earlier game mode setting.
 
 How to use it:
 
@@ -900,4 +915,5 @@ In the log, `signaling connection failed (0x66)` means the headphones kept the k
 #### Reconnecting {#reconnecting}
 
 - BlueCaster reconnects a lost connection automatically, up to 10 attempts, and after the PC wakes from sleep.
+- BlueCaster reconnects the headphones when you sign in to Windows if they were still connected at shutdown or restart. This doesn't happen after **Disconnect** or **Exit**.
 - Turn off **Audio Devices > Reconnect automatically** if you switch the headphones between the PC and a phone by turning them off and on. BlueCaster then releases the adapter after a lost connection. Reconnect with **Connect** on Home.

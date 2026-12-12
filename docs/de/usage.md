@@ -90,6 +90,7 @@ Bei ausgeschalteter automatischer Auswahl wählen Sie mit einem Klick auf eine K
 - Änderungen gelten sofort. Beim verwendeten Codec verbindet sich das Gerät neu, außer bei einer Änderung des **Bitpools**.
 - Jeder Codec behält seine eigenen Einstellungen, ebenso aptX Adaptive und aptX Adaptive LL.
 - Angeboten wird nur, was der Codec unterstützt und das Gerät aufgeführt hat. Schalten Sie **Nur Optionen anzeigen, die *Gerät* unterstützt** aus, um alles zu sehen, gekennzeichnet mit *(nicht unterstützt)*. Das Gerät kann diese zusätzlichen Optionen ablehnen. Schalten Sie den Schalter wieder ein, kehrt alles, was das Gerät nicht aufgeführt hat, zu Automatisch zurück.
+  - Bei ausgeschaltetem Schalter reicht der Bitpool von SBC und SBC XQ bis 250 statt 53. So lässt sich testen, wie das Gerät mit hohen Bitraten umgeht. Passt ein SBC-Frame nicht in ein Medienpaket, senkt BlueCaster den Bitpool, bis er passt. Bei einem Bitpool über 53 kann sich das Gerät neu verbinden.
 
 | Einstellung | Codecs | Auswahl |
 |:------------|:-------|:--------|
@@ -204,6 +205,7 @@ Die Mikrofon-Schaltfläche neben der Zeile:
 | **Verstärkung** | -12 bis +24 dB. Ein Limiter verhindert, dass ein verstärktes Mikrofon übersteuert |
 | **Rauschunterdrückung** | Entfernt gleichmäßige Hintergrundgeräusche wie einen Lüfter oder Brummen. Verzögert das Mikrofon um etwa 20 ms |
 | **Noise Gate** | Schaltet das Mikrofon stumm, solange es unter dem gewählten Pegel bleibt |
+| **Kompressor** | Gleicht die Lautstärke Ihrer Stimme aus: Leises wird lauter, Lautes leiser. Je höher der Wert, desto stärker der Ausgleich |
 
 Der **Mikrofon**-Test unter **Diagnose** nimmt das Mikrofon so auf, wie Apps es hören.
 
@@ -337,7 +339,7 @@ Ein Adapter, den BlueCaster nicht verwenden kann (einige Modelle von MediaTek un
 | Tastenkombinationen | **Audioverzögerung zurücksetzen**: **Keine** (Standard), **Ctrl+Alt+R**, **Ctrl+Alt+S**, **Ctrl+Shift+F9** oder **Ctrl+Alt+F12**. Die Tastenkombination funktioniert in jeder App, auch in Spielen (siehe [Wachsende Verzögerung](#growing-delay)) |
 | Benachrichtigungen | **Benachrichtigen, wenn ein Gerät verbunden wird** (standardmäßig an); **Bei niedrigem Akkustand benachrichtigen**: **Unter 20%** (Standard), **Unter 10%**, **Unter 5%** oder **Nie**, einmal pro Verbindung |
 | Updates | **Nach Updates suchen**, **Beim Start nach Updates suchen**, **Vorabversionen bei der Updatesuche einbeziehen**, **Jetzt aktualisieren** (siehe [Updates](#updates)) |
-| Erweitert | **Entwicklermodus** (siehe [Erweiterte Funktionen und Entwicklermodus](advanced#developer-mode)), **Einstellungsordner öffnen**, **Einrichtung ausführen** |
+| Erweitert | **Entwicklermodus** (siehe [Erweiterte Funktionen und Entwicklermodus](advanced#developer-mode)), **Einstellungsordner öffnen**, **Einrichtung ausführen**, **Sichern**, **Wiederherstellen**, **Alle Einstellungen zurücksetzen** |
 
 **BlueCaster beenden** steht ganz unten. **Info** zeigt die Version, die Lizenzen und den Dialog der virtuellen Audiokabel.
 
@@ -355,6 +357,7 @@ BlueCaster läuft im Infobereich weiter, mit oder ohne Fenster.
 
 - **Linksklick** auf das Symbol im Infobereich öffnet das Flyout: das Gerät und seinen Zustand, **Verbinden** / **Trennen**, die Lautstärke, die Geräteauswahl, den Codec, die Verbindungsqualität und **BlueCaster öffnen**. Mit Esc oder einem Klick an eine andere Stelle blenden Sie das Flyout aus.
 - **Rechtsklick** öffnet das Menü: **BlueCaster öffnen**, die ersten 10 Geräte (ein Klick verbindet das Gerät), beim Streamen an AirPods die Modi der **Geräuschkontrolle**, **Trennen** und **Beenden**.
+- Im Entwicklermodus zeigt **Entwickler > Funktionen > Akkustand im Infobereichssymbol anzeigen** den Akkustand des Geräts, an das gestreamt wird, als Zahl im Symbol. Meldet ein Gerät keinen Akkustand, bleibt das BlueCaster-Symbol.
 
 ### Wo sich das Flyout öffnet {#flyout-position}
 
@@ -393,6 +396,16 @@ BlueCaster speichert seine Einstellungen, gespeicherten Geräte, Kopplungen und 
 
 {: .warning }
 Führen Sie BlueCaster nicht gleichzeitig in zwei Installationen mit demselben Ordner aus.
+
+## Sichern, Wiederherstellen und Zurücksetzen {#backup}
+
+**Einstellungen > Sicherung** speichert Ihre Einstellungen, Profile, gespeicherten Geräte und Firmwaredateien in einer ZIP-Datei.
+
+- **Sichern** fragt, wo die Datei gespeichert werden soll. Schalten Sie **Kopplungen einschließen** ein, um auch die Kopplungen Ihrer Kopfhörer zu sichern. Die Kopplungsschlüssel bleiben verschlüsselt, daher kann nur dasselbe Windows-Konto sie wiederherstellen.
+- **Wiederherstellen** öffnet eine Sicherung und zeigt, wann sie erstellt wurde. Die Wiederherstellung ersetzt Ihre aktuellen Einstellungen und gespeicherten Geräte und, falls die Sicherung sie enthält, die Kopplungen. Kopplungen, die nicht in der Sicherung sind, bleiben erhalten. Eine Sicherung einer neueren BlueCaster-Version lässt sich nicht wiederherstellen.
+- **Alle Einstellungen zurücksetzen** entfernt Ihre Einstellungen, Profile, gespeicherten Geräte und Kopplungen. Kopfhörer müssen danach erneut gekoppelt werden. Firmwaredateien, Protokolle und der Treiber des Adapters bleiben erhalten. **Zuerst sichern** speichert vor dem Zurücksetzen eine Sicherung.
+
+Während der Wiederherstellung oder des Zurücksetzens wird die Wiedergabe beendet, und BlueCaster startet automatisch neu. Protokolle sind nicht Teil einer Sicherung.
 
 ## CLI-Modus {#cli-mode}
 
@@ -699,6 +712,7 @@ Ein Codec kann fehlen, weil die Kopfhörer zusätzlich mit einem Smartphone oder
 
 - Ein PC, dessen eingebautes Bluetooth noch mit den Kopfhörern gekoppelt ist, zählt ebenfalls als anderes Gerät.
 - Sony-Kopfhörer wie der WH-1000XM4 bieten kein LDAC an, solange **Gleichzeitig mit 2 Geräten verbinden** eingeschaltet ist. Schalten Sie es in der App Sony Sound Connect aus. Einige Modelle, etwa der WH-1000XM6, unterstützen LDAC zusammen mit Multipoint.
+- Kopfhörer mancher Hersteller bieten einen Codec erst an, wenn Sie ihn in der App des Herstellers einschalten, oder nur, solange sie mit einem einzigen Gerät verbunden sind. Bei Kopfhörern von Sony, Soundcore, Nothing, EarFun und Xiaomi zeigt **Start** über den Gerätekarten, welche App Sie prüfen sollten.
 - Die App der Kopfhörer braucht eine eigene Verbindung, vom Smartphone oder vom eingebauten Bluetooth dieses PCs. Solange diese Verbindung besteht, dauern Codec-Wechsel womöglich länger oder schlagen fehl. [EncoDeck](works-with) verwendet stattdessen die Verbindung von BlueCaster.
 
 ### Abtastrate
@@ -803,6 +817,7 @@ Voraussetzungen:
 
 - Ein USB-Bluetooth-Adapter mit **Bluetooth 5.2 oder neuer, der isochrone Kanäle (ISO) unterstützt**, mit WinUSB. Ein Adapter ohne ISO zeigt „adapter does not support LE Audio (no ISO buffers)“.
 - Kopfhörer oder Ohrhörer mit LE Audio. Bei manchen muss LE Audio zuerst in der eigenen App eingeschaltet werden.
+- vivo-Ohrhörer: BlueCaster schaltet einmal den Spielmodus ein, um nach LE Audio zu suchen. Erscheint kein LE Audio, stellt BlueCaster die vorherige Einstellung des Spielmodus wieder her.
 
 So verwenden Sie es:
 
@@ -901,4 +916,5 @@ Im Protokoll bedeutet `signaling connection failed (0x66)`, dass die Kopfhörer 
 #### Erneut verbinden {#reconnecting}
 
 - BlueCaster stellt eine abgebrochene Verbindung automatisch wieder her (bis zu 10 Versuche), auch nach dem Aufwachen des PCs aus dem Energiesparmodus.
+- BlueCaster stellt die Verbindung zu den Kopfhörern bei der Anmeldung an Windows wieder her, wenn sie beim Herunterfahren oder Neustart noch verbunden waren. Nach **Trennen** oder **Beenden** geschieht das nicht.
 - Schalten Sie **Audiogeräte > Automatisch wieder verbinden** aus, wenn Sie die Kopfhörer zwischen PC und Smartphone wechseln, indem Sie sie aus- und wieder einschalten. BlueCaster gibt dann nach einer abgebrochenen Verbindung den Adapter frei. Mit **Verbinden** auf Start verbinden Sie sie wieder.

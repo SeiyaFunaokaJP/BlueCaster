@@ -90,6 +90,7 @@ Sélection automatique désactivée, cliquez sur une carte pour choisir le codec
 - Les modifications s'appliquent aussitôt. Pour le codec utilisé, l'appareil se reconnecte, sauf pour une modification du **Bitpool**.
 - Chaque codec garde ses propres réglages. aptX Adaptive et aptX Adaptive LL gardent eux aussi des réglages distincts.
 - Seules sont proposées les options que le codec prend en charge et que l'appareil a annoncées. Désactivez **Afficher seulement les options prises en charge par *appareil*** pour tout voir, marqué *(non pris en charge)*. L'appareil peut refuser ces options supplémentaires. Quand vous réactivez l'interrupteur, tout ce que l'appareil n'a pas annoncé revient à Auto.
+  - Quand l'interrupteur est désactivé, le bitpool SBC et SBC XQ peut monter jusqu'à 250 au lieu de 53. Cela permet de tester le comportement de l'appareil à des débits élevés. Si une trame SBC ne tient pas dans un paquet multimédia, BlueCaster baisse le bitpool jusqu'à ce qu'elle tienne. Un bitpool supérieur à 53 peut entraîner la reconnexion de l'appareil.
 
 | Réglage | Codecs | Choix |
 |:--------|:-------|:------|
@@ -204,6 +205,7 @@ Le bouton micro à côté de cette ligne :
 | **Gain** | De -12 à +24 dB. Un limiteur empêche un micro amplifié de saturer |
 | **Réduction du bruit** | Supprime les bruits de fond constants, comme un ventilateur ou un ronflement. Ajoute environ 20 ms de délai |
 | **Noise gate** | Coupe le micro tant qu'il reste sous le niveau choisi |
+| **Compresseur** | Uniformise le volume de votre voix : renforce les passages faibles et atténue les passages forts. Plus la valeur est élevée, plus l'effet est marqué |
 
 Le test **Micro** de **Diagnostic** enregistre le micro tel que les applis l'entendent.
 
@@ -337,7 +339,7 @@ Un adaptateur que BlueCaster ne peut pas utiliser (certains modèles MediaTek et
 | Raccourcis clavier | **Réinitialiser le retard audio** : **Aucun** (par défaut), **Ctrl+Alt+R**, **Ctrl+Alt+S**, **Ctrl+Shift+F9** ou **Ctrl+Alt+F12**. Le raccourci fonctionne dans toutes les applications, y compris les jeux (voir [Délai qui augmente](#growing-delay)) |
 | Notifications | **Notifier lorsqu'un appareil se connecte** (activé par défaut) ; **Prévenir quand la batterie est faible** : **Sous 20%** (par défaut), **Sous 10%**, **Sous 5%** ou **Jamais**, une fois par connexion |
 | Mises à jour | **Rechercher des mises à jour**, **Rechercher les mises à jour au démarrage**, **Inclure les préversions dans les mises à jour**, **Mettre à jour maintenant** (voir [Mises à jour](#updates)) |
-| Avancé | **Mode développeur** (voir [Options avancées et mode développeur](advanced#developer-mode)), **Ouvrir le dossier des paramètres**, **Lancer la configuration** |
+| Avancé | **Mode développeur** (voir [Options avancées et mode développeur](advanced#developer-mode)), **Ouvrir le dossier des paramètres**, **Lancer la configuration**, **Sauvegarder**, **Restaurer**, **Réinitialiser tous les paramètres** |
 
 **Quitter BlueCaster** se trouve en bas. **À propos** affiche la version, les licences et la fenêtre des câbles audio virtuels.
 
@@ -355,6 +357,7 @@ BlueCaster continue de s'exécuter dans la zone de notification, avec ou sans la
 
 - **Clic gauche** sur l'icône pour ouvrir le volet : l'appareil et son état, **Connecter** / **Déconnecter**, le volume, le sélecteur d'appareil, le codec, la qualité de liaison et **Ouvrir BlueCaster**. Appuyez sur Échap ou cliquez ailleurs pour masquer le volet.
 - **Clic droit** pour le menu : **Ouvrir BlueCaster**, les 10 premiers appareils (cliquez sur un appareil pour le connecter), les modes de **Contrôle du bruit** pendant la diffusion vers des AirPods, **Déconnecter** et **Quitter**.
+- En mode développeur, activez **Développeur > Fonctionnalités > Afficher le niveau de batterie sur l'icône de la zone de notification** pour afficher sous forme de nombre le niveau de batterie de l'appareil vers lequel vous diffusez. Si l'appareil n'indique pas son niveau de batterie, l'icône BlueCaster reste affichée.
 
 ### Où s'ouvre le volet {#flyout-position}
 
@@ -393,6 +396,16 @@ BlueCaster enregistre ses paramètres, les appareils enregistrés, les associati
 
 {: .warning }
 N'exécutez pas BlueCaster dans deux installations avec le même dossier en même temps.
+
+## Sauvegarde, restauration et réinitialisation {#backup}
+
+**Paramètres > Sauvegarde** enregistre vos paramètres, profils, appareils enregistrés et fichiers de firmware dans un seul fichier .zip.
+
+- **Sauvegarder** demande où enregistrer le fichier. Activez **Inclure les associations** pour conserver aussi les associations de votre casque. Les clés d'association restent chiffrées : seul le même compte Windows peut les restaurer.
+- **Restaurer** ouvre une sauvegarde et indique sa date de création. La restauration remplace vos paramètres et appareils enregistrés actuels, ainsi que les associations si la sauvegarde en contient. Les associations absentes de la sauvegarde sont conservées. Une sauvegarde d'une version plus récente de BlueCaster ne peut pas être restaurée.
+- **Réinitialiser tous les paramètres** supprime vos paramètres, profils, appareils enregistrés et associations. Vous devrez associer de nouveau votre casque. Les fichiers de firmware, les journaux et le pilote de l'adaptateur sont conservés. **Sauvegarder d'abord** enregistre une sauvegarde avant la réinitialisation.
+
+La diffusion s'arrête pendant une restauration ou une réinitialisation, et BlueCaster redémarre automatiquement. Les journaux ne font pas partie d'une sauvegarde.
 
 ## Mode CLI {#cli-mode}
 
@@ -699,6 +712,7 @@ Un codec peut manquer parce que le casque est aussi connecté à un téléphone 
 
 - Un PC dont le Bluetooth intégré est encore associé au casque compte aussi comme un autre appareil.
 - Les casques Sony comme le WH-1000XM4 ne proposent pas LDAC lorsque **Connexion simultanée à 2 appareils** est activée. Désactivez-la dans l'application Sony Sound Connect. Certains modèles, comme le WH-1000XM6, prennent en charge LDAC avec le multipoint.
+- Les casques de certains fabricants ne proposent un codec qu'une fois celui-ci activé dans l'application du fabricant, ou que lorsqu'ils sont connectés à un seul appareil. Pour les casques Sony, Soundcore, Nothing, EarFun et Xiaomi, **Accueil** indique au-dessus des cartes d'appareil l'application à vérifier.
 - L'application du casque a besoin de sa propre liaison, depuis le téléphone ou depuis le Bluetooth intégré de ce PC. Tant que cette liaison est active, les changements de codec peuvent prendre plus de temps ou échouer. [EncoDeck](works-with) utilise à la place la liaison de BlueCaster.
 
 ### Fréquence d'échantillonnage
@@ -803,6 +817,7 @@ Ce qu'il faut :
 
 - Un adaptateur Bluetooth USB **Bluetooth 5.2 ou plus récent prenant en charge les canaux isochrones (ISO)**, avec WinUSB. Un adaptateur sans ISO affiche « adapter does not support LE Audio (no ISO buffers) ».
 - Un casque ou des écouteurs compatibles LE Audio. Certains demandent d'activer d'abord LE Audio dans leur propre application.
+- Écouteurs vivo : BlueCaster active une fois le mode jeu pour rechercher LE Audio. Si LE Audio n'apparaît pas, BlueCaster rétablit le réglage précédent du mode jeu.
 
 Utilisation :
 
@@ -901,4 +916,5 @@ Dans le journal, `signaling connection failed (0x66)` signifie que le casque a g
 #### Reconnexion {#reconnecting}
 
 - BlueCaster rétablit automatiquement une connexion perdue, jusqu'à 10 tentatives, ainsi qu'à la sortie de veille du PC.
+- BlueCaster reconnecte le casque à l'ouverture de session Windows s'il était encore connecté lors de l'arrêt ou du redémarrage du PC. Ce n'est pas le cas après **Déconnecter** ou **Quitter**.
 - Désactivez **Périphériques audio > Reconnecter automatiquement** si vous faites passer le casque du PC à un téléphone en l'éteignant puis en le rallumant. BlueCaster libère alors l'adaptateur après une connexion perdue. Reconnectez le casque avec **Connecter** dans l'Accueil.

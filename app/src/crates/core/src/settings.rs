@@ -319,6 +319,10 @@ pub struct Settings {
     /// Developer > Features: the experimental features developer mode shows
     /// and runs (each only while debug_mode is on)
     pub dev_features: ipc::DevFeatures,
+    /// PC audio link (in force only while debug_mode and
+    /// dev_features.pc_link are on)
+    #[serde(default)]
+    pub pc_link: ipc::PcLinkSettings,
 
     /// Realtek chip for the firmware download: 0 = auto; a Realtek PID for
     /// OEM adapters whose VID is not Realtek's
@@ -353,6 +357,11 @@ pub struct Settings {
     pub remote_sink: String,
 
     pub last_profile: String,
+    /// A session of `last_profile` was running when BlueCaster last stopped
+    /// without the user's Disconnect or Exit (the PC shut down or
+    /// restarted): the next start connects it again while reconnecting is
+    /// on (issue #829)
+    pub resume_session: bool,
 
     /// LE Audio: BTstack starts with LE (SM, GATT, ISO) and LE Audio
     /// profiles can stream. Kept in step with `le_mode` (on unless
@@ -450,6 +459,17 @@ pub struct DevDebug {
     /// LE Audio jitter buffer: frames buffered over the controller queue
     /// at the start (0..=7); None: the default (3)
     pub le_buffer_margin: Option<u8>,
+    /// LE Audio (unicast): the jitter buffer covers the sender's lead, not
+    /// the SDUs the controller queues per CIS (a MediaTek controller's 12:
+    /// 100 ms less audio held back)
+    pub le_short_prefill: bool,
+    /// LE Audio jitter buffer: a set is dropped once the buffer held more
+    /// than its first prefill for a while (what underruns and clock drift
+    /// added)
+    pub le_buffer_trim: bool,
+    /// LE Audio: SDU sets the CIS sender runs ahead of real time (1..=4);
+    /// 0: the default (2)
+    pub le_send_lead: u8,
     /// LE Audio: a CIS that plays a frame behind the others is left as it
     /// is (bt-host's iso_send realigns it otherwise)
     pub le_realign_off: bool,
@@ -464,6 +484,9 @@ pub struct DevDebug {
     /// preset with the Game context next to the microphone preset
     /// (Conversational), as a whole or the usual way (issue #743)
     pub le_game_context: bool,
+    /// Without low latency, the Game context next to the microphone for one
+    /// stereo headset of any controller, not only Qualcomm's (issue #799)
+    pub le_mic_game_any_chip: bool,
     /// A stream with the microphone that failed is retried without it on
     /// the same link instead of a new one
     pub le_mic_retry_same_link: bool,
@@ -589,6 +612,7 @@ impl Default for Settings {
             dev_log: DevLog::default(),
             dev_debug: DevDebug::default(),
             dev_features: ipc::DevFeatures::default(),
+            pc_link: ipc::PcLinkSettings::default(),
             bt_chip_pid: 0,
             bt_chip_fw_stem: String::new(),
             realtek_custom_firmware: false,
@@ -597,6 +621,7 @@ impl Default for Settings {
             afh: default_afh(),
             remote_sink: String::new(),
             last_profile: String::new(),
+            resume_session: false,
             le_audio_experimental: true,
             le_mode: LE_MODE_BOTH.to_owned(),
             device_modes: BTreeMap::new(),
@@ -759,6 +784,27 @@ impl Settings {
         self.debug_mode && self.dev_features.multi_output
     }
 
+    /// The PC audio link's role in force (Developer > Tools): "send" or
+    /// "receive"; None while it is off, or developer mode or its feature is
+    pub fn pc_link(&self) -> Option<&str> {
+        let role = self.pc_link.role.as_str();
+        (self.debug_mode && self.dev_features.pc_link && matches!(role, "send" | "receive")).then_some(role)
+    }
+
+    /// The PC audio link receives here: its audio may be a stream's source
+    pub fn pc_link_receives(&self) -> bool {
+        self.pc_link() == Some("receive")
+    }
+
+    /// A Realtek chip of BTstack's table other than the RTL8761B may take
+    /// the patch of the adapter's own driver package without a config file
+    /// (Developer > Features); the RTL8761B always may
+    /// (bt_host::realtek_btnic::package_patch_proven)
+    pub fn realtek_package_patch(&self, fw_stem: &str) -> bool {
+        bt_host::realtek_btnic::package_patch_proven(fw_stem)
+            || (self.debug_mode && self.dev_features.realtek_package_patch)
+    }
+
     /// The experimental AFH blend modes run (else they run as Auto)
     pub fn afh_blend(&self) -> bool {
         self.debug_mode && self.dev_features.afh_blend
@@ -778,11 +824,13 @@ impl Settings {
 
     /// A profile's source with the default output switch in force
     /// ([`Settings::default_device_switch`]); the received audio only in
-    /// developer mode (System Loopback without it)
+    /// developer mode, the PC audio link only while it receives here (System
+    /// Loopback without it)
     pub fn source_in_force(&self, source: crate::stream::SourceRequest) -> crate::stream::SourceRequest {
-        use crate::stream::SourceRequest::{OutputDevice, Received, SystemLoopback, VirtualDevice};
+        use crate::stream::SourceRequest::{OutputDevice, PcLink, Received, SystemLoopback, VirtualDevice};
         match source {
             Received if !self.debug_mode => SystemLoopback,
+            PcLink if !self.pc_link_receives() => SystemLoopback,
             VirtualDevice { id, name, auto_switch } => {
                 VirtualDevice { id, name, auto_switch: self.default_device_switch(auto_switch) }
             }
@@ -911,6 +959,21 @@ mod tests {
     }
 
     #[test]
+    fn other_realtek_chips_take_their_package_patch_in_developer_mode_only() {
+        let mut s = Settings::default();
+        // The RTL8761B always may; the others not by default
+        assert!(s.realtek_package_patch("rtl8761bu_fw") && s.realtek_package_patch("rtl8761bu_fw.bin"));
+        assert!(!s.realtek_package_patch("rtl8852bu_fw") && !s.realtek_package_patch("rtl8821cu_fw.bin"));
+        // The switch alone, or developer mode alone, is not enough
+        s.dev_features.realtek_package_patch = true;
+        assert!(!s.realtek_package_patch("rtl8852bu_fw"));
+        s.debug_mode = true;
+        assert!(s.realtek_package_patch("rtl8852bu_fw"));
+        s.dev_features.realtek_package_patch = false;
+        assert!(!s.realtek_package_patch("rtl8852bu_fw") && s.realtek_package_patch("rtl8761bu_fw"));
+    }
+
+    #[test]
     fn dev_log_counts_only_in_developer_mode() {
         let mut s: Settings = serde_json::from_str(r#"{"dev_log":{"keep_days":0,"always_verbose":"loud"}}"#).unwrap();
         assert_eq!(s.dev_log.day_cap_mb, LOG_DAY_CAP_MB);
@@ -958,6 +1021,44 @@ mod tests {
         assert_eq!(s.source_in_force(SourceRequest::Received), SourceRequest::SystemLoopback);
         s.debug_mode = true;
         assert_eq!(s.source_in_force(SourceRequest::Received), SourceRequest::Received);
+    }
+
+    #[test]
+    fn the_pc_link_is_in_force_only_in_developer_mode_with_its_feature() {
+        let mut s = Settings::default();
+        assert_eq!(s.pc_link.role, "off");
+        s.pc_link.role = "send".into();
+        assert_eq!(s.pc_link(), None);
+        s.debug_mode = true;
+        s.dev_features.pc_link = false;
+        assert_eq!(s.pc_link(), None);
+        s.dev_features.pc_link = true;
+        assert_eq!(s.pc_link(), Some("send"));
+        assert!(!s.pc_link_receives());
+        s.pc_link.role = "receive".into();
+        assert_eq!(s.pc_link(), Some("receive"));
+        assert!(s.pc_link_receives());
+        for role in ["off", "", "other"] {
+            s.pc_link.role = role.into();
+            assert_eq!(s.pc_link(), None, "{role}");
+        }
+    }
+
+    #[test]
+    fn the_pc_link_is_a_source_only_while_it_receives() {
+        use crate::stream::SourceRequest;
+        let mut s = Settings::default();
+        s.pc_link.role = "receive".into();
+        assert_eq!(s.source_in_force(SourceRequest::PcLink), SourceRequest::SystemLoopback);
+        s.debug_mode = true;
+        assert_eq!(s.source_in_force(SourceRequest::PcLink), SourceRequest::SystemLoopback);
+        s.dev_features.pc_link = true;
+        assert_eq!(s.source_in_force(SourceRequest::PcLink), SourceRequest::PcLink);
+        s.pc_link.role = "send".into();
+        assert_eq!(s.source_in_force(SourceRequest::PcLink), SourceRequest::SystemLoopback);
+        s.pc_link.role = "receive".into();
+        s.dev_features.pc_link = false;
+        assert_eq!(s.source_in_force(SourceRequest::PcLink), SourceRequest::SystemLoopback);
     }
 
     #[test]

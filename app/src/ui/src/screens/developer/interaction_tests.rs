@@ -151,6 +151,111 @@ fn a_tool_turned_off_in_features_leaves_tools(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_pc_audio_link_has_its_switch_and_its_tool_only_while_on(cx: &mut TestAppContext) {
+    let (mut h, w, d) = open(cx);
+    // Its switch among the tools of Features
+    h.on(cx, w, |_, cx| {
+        d.update(cx, |d, cx| {
+            d.feature_group = "ui.dev.tools";
+            cx.notify();
+        })
+    });
+    assert!(shows(&mut h, cx, w, "dev-feature-pc-link"));
+    h.on(cx, w, |window, cx| window.click("dev-feature-pc-link", cx));
+    h.settle(cx);
+    assert_eq!(settings(&h)["dev_features"]["pc_link"], false);
+    // Off: no tool of its own
+    h.on(cx, w, |window, cx| d.update(cx, |d, cx| d.select_tool(Tool::PcLink, window, cx)));
+    tab(&mut h, cx, w, &d, Tab::Tools);
+    assert!(cx.read(|cx| d.read(cx).pc_link.is_none()));
+    assert_ne!(cx.read(|cx| d.read(cx).shown_tool(cx)), Some(Tool::PcLink));
+    // On: its tool shows while chosen
+    h.edit(cx, |s| s["settings"]["dev_features"]["pc_link"] = json!(true));
+    h.on(cx, w, |window, cx| d.update(cx, |d, cx| d.select_tool(Tool::PcLink, window, cx)));
+    assert_eq!(cx.read(|cx| d.read(cx).shown_tool(cx)), Some(Tool::PcLink));
+    assert!(cx.read(|cx| d.read(cx).pc_link.is_some()));
+    assert!(!shows(&mut h, cx, w, "pc-link-host"), "off: no address");
+    h.edit(cx, |s| s["settings"]["pc_link"] = json!({"role": "send", "host": "", "port": 51210}));
+    assert!(shows(&mut h, cx, w, "pc-link-host") && shows(&mut h, cx, w, "pc-link-port"));
+    // Developer mode off: no tools at all
+    h.edit(cx, |s| s["settings"]["developer_mode"] = json!(false));
+    assert!(!ui_model::view::developer::feature(&cx.read(|cx| d.read(cx).settings(cx)).unwrap(), |f| f.pc_link));
+}
+
+/// Types `text` into the search
+fn search(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, d: &Entity<Developer>, text: &str) {
+    let input = cx.read(|cx| d.read(cx).search.clone());
+    h.on(cx, w, |window, cx| {
+        input.update(cx, |s, cx| s.focus(window, cx));
+        window.press("ctrl-a", cx);
+        window.press("backspace", cx);
+        window.input(text, cx);
+    });
+}
+
+/// Whether the last frame has an element with `id`
+fn shows(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, id: &str) -> bool {
+    let id = SharedString::from(id.to_owned());
+    h.on(cx, w, |window, _| window.try_find(id).is_some())
+}
+
+#[gpui_kit::test]
+fn the_search_shows_a_line_of_another_tab_that_works_in_place(cx: &mut TestAppContext) {
+    let (mut h, w, d) = open(cx);
+    assert!(shows(&mut h, cx, w, "dev-feature-crossfeed") && shows(&mut h, cx, w, "dev-reset-all"));
+    assert!(!shows(&mut h, cx, w, "dev-keep-bitrate"), "a line of Codecs");
+    // Two words, in another case, found in Codecs' line; the tabs go
+    search(&mut h, cx, w, &d, "SLOW bit");
+    assert!(shows(&mut h, cx, w, "dev-keep-bitrate"));
+    assert!(!shows(&mut h, cx, w, "dev-reset-all") && !shows(&mut h, cx, w, "dev-feature-crossfeed"));
+    // The switch is the setting's own
+    h.on(cx, w, |window, cx| window.click("dev-keep-bitrate", cx));
+    assert_eq!(settings(&h)["dev_overrides"]["keep_bitrate_on_slow_link"], true);
+    assert_eq!(cx.read(|cx| d.read(cx).tab), Tab::Features, "the tab stays");
+    // Esc in the search empties it: the tab that was open shows again
+    let input = cx.read(|cx| d.read(cx).search.clone());
+    h.on(cx, w, |window, cx| {
+        input.update(cx, |s, cx| s.focus(window, cx));
+        window.press("escape", cx);
+    });
+    assert_eq!(cx.read(|cx| d.read(cx).search.read(cx).value().to_string()), "");
+    assert!(shows(&mut h, cx, w, "dev-feature-crossfeed") && shows(&mut h, cx, w, "dev-reset-all"));
+    assert!(!shows(&mut h, cx, w, "dev-keep-bitrate"));
+}
+
+#[gpui_kit::test]
+fn the_search_reads_section_titles_and_finds_fields_vendors_and_nothing(cx: &mut TestAppContext) {
+    let (mut h, w, d) = open(cx);
+    h.edit(cx, |s| {
+        s["vendors"] = json!([{"id": "oppo", "name": "OPPO", "options": ["every_connection"]}]);
+    });
+    tab(&mut h, cx, w, &d, Tab::Logging);
+    // A section's title finds its every line: Debug's MediaTek
+    search(&mut h, cx, w, &d, "mediatek");
+    for id in ["dev-mtk-iso-bulk", "dev-mtk-command-before-reset"] {
+        assert!(shows(&mut h, cx, w, id), "{id}");
+    }
+    assert!(!shows(&mut h, cx, w, "dev-le-realign"), "LE Audio is another part of Debug");
+    // A field found works in place
+    search(&mut h, cx, w, &d, "send queue");
+    type_into(&mut h, cx, w, &d, Num::QueueWait, "300");
+    h.on(cx, w, |window, cx| window.press("enter", cx));
+    assert_eq!(settings(&h)["dev_overrides"]["queue_max_wait_ms"], 300);
+    // A vendor by its name: its mode and options
+    search(&mut h, cx, w, &d, "oppo");
+    assert!(shows(&mut h, cx, w, "dev-vendor-oppo") && shows(&mut h, cx, w, "dev-vendor-oppo-every_connection"));
+    h.on(cx, w, |window, cx| window.click("dev-vendor-oppo-every_connection", cx));
+    assert_eq!(settings(&h)["dev_vendors"]["oppo"]["options"], json!(["every_connection"]));
+    // Nothing found: no lines, not the tab's either
+    search(&mut h, cx, w, &d, "zzzz");
+    assert!(!shows(&mut h, cx, w, "dev-log-health") && !shows(&mut h, cx, w, "dev-vendor-oppo"));
+    assert_eq!(cx.read(|cx| d.read(cx).search_words(cx)), ["zzzz"]);
+    // Emptied: Logging, as it was
+    search(&mut h, cx, w, &d, "");
+    assert!(shows(&mut h, cx, w, "dev-log-health") && !shows(&mut h, cx, w, "dev-vendor-oppo"));
+}
+
+#[gpui_kit::test]
 fn showing_unsupported_features_rewrites_the_state_and_off_reads_the_cores_again(cx: &mut TestAppContext) {
     let (mut h, _, _) = open(cx);
     let le_audio = |cx: &TestAppContext| cx.read(|cx| app::core(cx).read(cx).snap().unwrap().adapter.le_audio);

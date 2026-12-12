@@ -447,6 +447,27 @@ pub(crate) fn game_mode() -> bool {
     GAME_MODE.load(std::sync::atomic::Ordering::Acquire)
 }
 
+/// Game Mode's microphone: 0 off, else 1 + the octets per SDU asked for
+/// (1: the presets' own, the default)
+static GAME_MIC: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(1);
+
+/// Lets the next Game Mode streams take the headset's game codec
+/// microphone (on by default; game_codec.json can turn it off): `octets`
+/// per SDU, 0 for the presets' own (le_audio::presets::game_mic_presets)
+pub fn set_game_mic(on: bool, octets: u16) {
+    let v = if on { octets.saturating_add(1) } else { 0 };
+    GAME_MIC.store(v, std::sync::atomic::Ordering::Release);
+}
+
+/// [`set_game_mic`]'s value: the octets asked for (0: the presets' own),
+/// None when off
+pub fn game_mic() -> Option<u16> {
+    match GAME_MIC.load(std::sync::atomic::Ordering::Acquire) {
+        0 => None,
+        v => Some(v - 1),
+    }
+}
+
 /// Game Mode's flush timeout C->P (ISO intervals an SDU may be sent in);
 /// 0: [`GAME_FLUSH_TIMEOUT_DEFAULT`]
 static GAME_FLUSH_TIMEOUT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
@@ -482,6 +503,59 @@ pub fn set_realign_off(off: bool) {
 /// [`set_realign_off`]'s value
 pub(crate) fn realign_off() -> bool {
     REALIGN_OFF.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// Developer > Debug: the unicast jitter buffer covers the sender's lead,
+/// not the controller's queue
+static SHORT_PREFILL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The next unicast stream's jitter buffer covers the CIS sender's lead
+/// (true) or the SDUs the controller queues per CIS (the default). They
+/// differ where the controller queues more than the lead: a MediaTek
+/// controller's 12 SDUs per CIS, 100 ms more audio held back
+pub fn set_short_prefill(on: bool) {
+    SHORT_PREFILL.store(on, std::sync::atomic::Ordering::Release);
+}
+
+/// [`set_short_prefill`]'s value
+pub(crate) fn short_prefill() -> bool {
+    SHORT_PREFILL.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// Developer > Debug: the SDU sets the CIS sender runs ahead of real time;
+/// 0: the default (iso_send's LEAD_SETS)
+static SEND_LEAD: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The most [`set_send_lead`] takes
+pub const SEND_LEAD_MAX: u8 = 4;
+
+/// Sets how many SDU sets the CIS sender hands to the controller ahead of
+/// their interval (1..=[`SEND_LEAD_MAX`]; 0: the default, 2). Each set less
+/// is a frame less delay, and a frame less room for a late timer. Followed
+/// while a stream runs; its queue and prefill are sized when it starts
+pub fn set_send_lead(sets: u8) {
+    SEND_LEAD.store(sets.min(SEND_LEAD_MAX), std::sync::atomic::Ordering::Release);
+}
+
+/// [`set_send_lead`]'s value; None: the default
+pub(crate) fn send_lead() -> Option<u8> {
+    Some(SEND_LEAD.load(std::sync::atomic::Ordering::Acquire)).filter(|&n| n != 0)
+}
+
+/// Developer > Debug: the jitter buffer gives back what it holds beyond its
+/// first prefill
+static BUFFER_TRIM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The next LE Audio stream's jitter buffer drops a set once it held more
+/// than its first prefill for a while (true), or keeps what underruns and
+/// clock drift added (the default); unicast and broadcast
+pub fn set_buffer_trim(on: bool) {
+    BUFFER_TRIM.store(on, std::sync::atomic::Ordering::Release);
+}
+
+/// [`set_buffer_trim`]'s value
+pub(crate) fn buffer_trim() -> bool {
+    BUFFER_TRIM.load(std::sync::atomic::Ordering::Acquire)
 }
 
 /// Sets the overrides the next CIG is created with (default: none)
@@ -696,6 +770,14 @@ pub struct Unicast {
     /// step: the SOUNDPEATS Air6 Pro's ASE 1 3.3-6.7 s); written to then,
     /// such an ASE rejects it (response 0x04, invalid transition)
     waiting_release: bool,
+    /// ASEs (device, ASE) Config Codec went to whose new value has not come
+    /// yet. A server that kept the last stream's configuration has them
+    /// Codec Configured all along, with the preferences (max transport
+    /// latency, RTN) of that configuration: the first ASE's notification
+    /// alone moved on to the CIG with the other ASEs' old ones (PR #809:
+    /// 15 / 8 ms of a 7.5 ms attempt for 10 ms frames, Set CIG Parameters
+    /// 0x11)
+    codec_pending: Vec<(u32, u8)>,
 }
 
 /// Plainer Enable metadata levels after a rejection (enable_ases)
@@ -899,6 +981,7 @@ impl Unicast {
                     env.arm(UnicastTimer::Refresh, REFRESH_MS);
                     return;
                 }
+                self.codec_pending.clear();
                 for (dev, cis) in by_device(&plan) {
                     if !connected(env, dev) {
                         self.fail(env, "a device is not connected");
@@ -936,6 +1019,7 @@ impl Unicast {
                             a.config
                         );
                     }
+                    self.codec_pending.extend(ases.iter().map(|a| (dev, a.ase_id)));
                     env.cp_write(dev, cp_config_codec(&ases), "Config Codec");
                 }
             }
@@ -1687,6 +1771,24 @@ impl Unicast {
                 let why = format!("no audio context available for the stream ({})", self.contexts_text(env));
                 self.fail(env, &why);
             }
+            // A server that does not notify a configuration it had already:
+            // on with the values it has
+            Phase::ConfigCodec
+                if !self.waiting_release
+                    && !self.codec_pending.is_empty()
+                    && self
+                        .plan
+                        .as_ref()
+                        .is_some_and(|p| all_ases(env, p, false, |s| s == AseState::CodecConfigured)) =>
+            {
+                tracing::warn!(
+                    "LE Audio: Config Codec: no new value of {} ASE(s), all Codec Configured: going on",
+                    self.codec_pending.len()
+                );
+                self.codec_pending.clear();
+                env.arm(UnicastTimer::Step, START_STEP_TIMEOUT_MS);
+                self.advance(env);
+            }
             _ => {
                 let mut why = format!("no answer in {}", self.phase.name());
                 // Which ASEs did not get there
@@ -1719,7 +1821,9 @@ impl Unicast {
         }
         let next = match self.phase {
             Phase::ConfigCodec
-                if !self.waiting_release && all_ases(env, plan, false, |s| s == AseState::CodecConfigured) =>
+                if !self.waiting_release
+                    && self.codec_pending.is_empty()
+                    && all_ases(env, plan, false, |s| s == AseState::CodecConfigured) =>
             {
                 Some(Phase::CreateCig)
             }
@@ -1764,6 +1868,11 @@ impl Unicast {
         let planned = self.plan.as_ref().is_some_and(|p| p.has_ase(dev.0, ase_id));
         if !planned {
             return;
+        }
+        if self.phase == Phase::ConfigCodec
+            && env.device(dev.0).and_then(|d| d.ase(ase_id)).is_some_and(|a| a.state == AseState::CodecConfigured)
+        {
+            self.codec_pending.retain(|&p| p != (dev.0, ase_id));
         }
         if self.phase == Phase::Streaming {
             let Some(d) = env.device(dev.0) else { return };
@@ -2203,6 +2312,47 @@ mod tests {
         // and the stream goes on from there
         both(&mut u, &mut env, AseState::CodecConfigured);
         assert_eq!(u.phase, Phase::CreateCig);
+    }
+
+    #[test]
+    fn config_codec_waits_for_every_ase_of_a_server_that_kept_its_configuration() {
+        let mut env = Fake::new(vec![device(0, 0x40, &[1], CONTEXT_MEDIA), device(1, 0x41, &[1], CONTEXT_MEDIA)]);
+        // Both Codec Configured from the last stream, with its preferences
+        for dev in 0..2 {
+            env.set_state(dev, 1, AseState::CodecConfigured);
+            env.devices[dev as usize].ase_mut(1).unwrap().pref_max_latency_ms = 8;
+        }
+        let mut u = Unicast::default();
+        let _outcome = start(&mut u, &mut env);
+        assert_eq!(env.take(), ["Config Codec dev 0 [01, 01]", "Config Codec dev 1 [01, 01]"]);
+        // The first ASE's new value is not enough: the other one still has
+        // the old preferences
+        env.devices[0].ase_mut(1).unwrap().pref_max_latency_ms = 100;
+        u.on_ase_update(&mut env, LeDeviceId(0), 1);
+        assert_eq!(u.phase(), Phase::ConfigCodec);
+        env.devices[1].ase_mut(1).unwrap().pref_max_latency_ms = 100;
+        u.on_ase_update(&mut env, LeDeviceId(1), 1);
+        assert_eq!(u.phase(), Phase::CreateCig);
+        assert_eq!(env.cig.as_ref().unwrap().max_transport_latency_c_to_p, 100);
+    }
+
+    #[test]
+    fn config_codec_goes_on_at_the_timeout_without_a_new_value() {
+        let mut env = Fake::new(vec![device(0, 0x40, &[1], CONTEXT_MEDIA), device(1, 0x41, &[1], CONTEXT_MEDIA)]);
+        env.set_state(0, 1, AseState::CodecConfigured);
+        env.set_state(1, 1, AseState::CodecConfigured);
+        let mut u = Unicast::default();
+        let outcome = start(&mut u, &mut env);
+        u.on_timeout(&mut env);
+        assert_eq!(u.phase(), Phase::CreateCig);
+        assert!(outcome.borrow().is_none());
+        // Not with an ASE that never got there
+        let mut env = Fake::new(vec![device(0, 0x40, &[1], CONTEXT_MEDIA), device(1, 0x41, &[1], CONTEXT_MEDIA)]);
+        env.set_state(0, 1, AseState::CodecConfigured);
+        let mut u = Unicast::default();
+        let outcome = start(&mut u, &mut env);
+        u.on_timeout(&mut env);
+        assert!(outcome.borrow().as_ref().is_some_and(|r| r.is_err()));
     }
 
     /// Up to Streaming
