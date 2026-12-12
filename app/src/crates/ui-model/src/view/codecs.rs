@@ -814,7 +814,7 @@ pub struct SettingsView {
     pub vbr: Option<bool>,
     pub low_latency: Option<bool>,
     /// aptX Adaptive's source timing, on both its cards (LL's is aptX
-    /// Adaptive too). Developer mode: only then is it used
+    /// Adaptive too), with or without developer mode (issue #671)
     pub source_timed: Option<bool>,
     pub bitpool: Option<BitpoolView>,
     /// Developer mode: blocks, subbands, allocation (and SBC's channel mode)
