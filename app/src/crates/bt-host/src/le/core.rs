@@ -3090,6 +3090,7 @@ impl LeCore {
             crate::le_import::apply(stack, imported);
         }
         self.server.check_stored_client_configs(stack);
+        self.run(stack, |ctx| ctx.each_module(|m, ctx| m.on_bonds_loaded(ctx)));
     }
 
     /// The run loop has stopped (v1 Core::stack_deinit): the modules'
