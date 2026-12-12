@@ -243,6 +243,7 @@ Si BlueCaster se cierra de forma inesperada, el dispositivo queda silenciado. Qu
 - Se ajusta en **Desarrollador > Ajustes de códec**, con un campo por dispositivo guardado, o con `--max-packet <bytes>` en el modo CLI.
 - El límite propio del dispositivo de audio (MTU) también se aplica siempre, y BlueCaster usa el menor de los dos.
 - Los cambios se aplican a partir de la siguiente conexión.
+- El valor queda guardado, pero no se usa mientras el modo de desarrollador está desactivado. En ese caso se aplica el valor predeterminado.
 
 **Se recomienda 1005 (predeterminado).**
 

@@ -866,7 +866,8 @@ impl Profile {
             sbcxq_bitpool: self.sbcxq_bitpool,
             sbc_min_bitpool: self.sbc_min_bitpool,
             sbcxq_min_bitpool: self.sbcxq_min_bitpool,
-            // Whoever starts the stream passes it through Settings::sbc_frame
+            // Whoever starts the stream passes it through Settings::sbc_frame,
+            // and max_media_payload through Settings::media_payload_limit
             sbc: codec::sbc::SbcParams {
                 blocks: self.sbc_blocks,
                 subbands: self.sbc_subbands,

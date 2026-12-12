@@ -243,6 +243,7 @@ Si BlueCaster se ferme de manière inattendue, le périphérique reste coupé. R
 - Réglez-la dans **Développeur > Réglages des codecs**, un champ par appareil enregistré, ou avec `--max-packet <bytes>` en mode CLI.
 - La limite propre à l'appareil audio (MTU) s'applique toujours elle aussi, et BlueCaster utilise la plus petite des deux.
 - Les modifications s'appliquent à partir de la connexion suivante.
+- La valeur reste enregistrée, mais n'est pas utilisée tant que le mode développeur est désactivé. La valeur par défaut s'applique alors.
 
 **1005 (par défaut) est recommandé.**
 

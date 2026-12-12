@@ -1128,7 +1128,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let mut switch_default_again = false;
     // The TWS matrix mixer (developer mode), when turned on: from the
     // stream's start on, its cells followed while it runs
-    crate::matrix_mix::set_developer(inner.developer());
+    crate::matrix_mix::set_tws_in_force(inner.tws_mixer());
     let tws_mix = crate::matrix_mix::tws_for_stream(inner.config_dir());
     let mut audio = match LeAudioPath::start(
         &source,

@@ -776,7 +776,8 @@ impl Settings {
         self.debug_mode && self.dev_features.crossfeed
     }
 
-    /// The codecs of developer mode (Opus 05, Samsung SSC) offered and used
+    /// The codec of developer mode (Opus 05) offered and used: developer
+    /// mode with Features > Opus (PipeWire) codec on
     pub fn developer_codecs(&self) -> bool {
         self.debug_mode && self.dev_features.developer_codecs
     }
@@ -785,6 +786,25 @@ impl Settings {
     /// to a stream
     pub fn multi_output(&self) -> bool {
         self.debug_mode && self.dev_features.multi_output
+    }
+
+    /// The A2DP sink tool (Developer > Tools) may run, and what it receives
+    /// may be a stream's source: developer mode with Features > A2DP sink on
+    pub fn a2dp_sink(&self) -> bool {
+        self.debug_mode && self.dev_features.a2dp_sink
+    }
+
+    /// The TWS mixer (Developer > Tools) in force for the streams to a
+    /// device: developer mode with Features > TWS on
+    pub fn tws_mixer(&self) -> bool {
+        self.debug_mode && self.dev_features.tws
+    }
+
+    /// Measurements (Developer > Tools) in force, the microphone's pre-gain,
+    /// monitor and recording with it: developer mode with Features >
+    /// Measurements on
+    pub fn measurements(&self) -> bool {
+        self.debug_mode && self.dev_features.measure
     }
 
     /// The PC audio link's role in force (Developer > Tools): "send" or
@@ -826,13 +846,12 @@ impl Settings {
     }
 
     /// A profile's source with the default output switch in force
-    /// ([`Settings::default_device_switch`]); the received audio only in
-    /// developer mode, the PC audio link only while it receives here (System
-    /// Loopback without it)
+    /// ([`Settings::default_device_switch`]); the received audio only while
+    /// the A2DP sink tool may run ([`Settings::received_source`]), the PC
+    /// audio link only while it receives here (System Loopback without it)
     pub fn source_in_force(&self, source: crate::stream::SourceRequest) -> crate::stream::SourceRequest {
-        use crate::stream::SourceRequest::{OutputDevice, PcLink, Received, SystemLoopback, VirtualDevice};
-        match source {
-            Received if !self.debug_mode => SystemLoopback,
+        use crate::stream::SourceRequest::{OutputDevice, PcLink, SystemLoopback, VirtualDevice};
+        match self.received_source(source) {
             PcLink if !self.pc_link_receives() => SystemLoopback,
             VirtualDevice { id, name, auto_switch } => {
                 VirtualDevice { id, name, auto_switch: self.default_device_switch(auto_switch) }
@@ -844,10 +863,29 @@ impl Settings {
         }
     }
 
+    /// A source as a stream or a broadcast takes it: what the A2DP sink tool
+    /// receives only while the tool may run ([`Settings::a2dp_sink`]), System
+    /// Loopback without it
+    pub fn received_source(&self, source: crate::stream::SourceRequest) -> crate::stream::SourceRequest {
+        use crate::stream::SourceRequest::{Received, SystemLoopback};
+        match source {
+            Received if !self.a2dp_sink() => SystemLoopback,
+            other => other,
+        }
+    }
+
     /// The SBC frame setup a stream takes from its profile: the fixed one
     /// outside developer mode (issue #86)
     pub fn sbc_frame(&self, wanted: codec::sbc::SbcParams) -> codec::sbc::SbcParams {
         if self.debug_mode { wanted } else { Default::default() }
+    }
+
+    /// The media packet size limit a stream takes from its profile
+    /// (`wanted`): the profile's own in developer mode, where its one
+    /// control is; outside it the saved value is kept but not used
+    /// ([`Settings::legacy_max_media_payload`] applies)
+    pub fn media_payload_limit(&self, wanted: u16) -> u16 {
+        if self.debug_mode { wanted } else { self.legacy_max_media_payload() }
     }
 
     /// The media packet size limit of a settings file from before v1.1, for
@@ -1018,12 +1056,49 @@ mod tests {
     }
 
     #[test]
-    fn the_received_audio_is_a_source_only_in_developer_mode() {
+    fn the_received_audio_is_a_source_only_with_the_a2dp_sink_feature() {
         use crate::stream::SourceRequest;
         let mut s = Settings::default();
+        s.dev_features.a2dp_sink = true;
+        assert!(!s.a2dp_sink());
         assert_eq!(s.source_in_force(SourceRequest::Received), SourceRequest::SystemLoopback);
         s.debug_mode = true;
+        assert!(s.a2dp_sink());
         assert_eq!(s.source_in_force(SourceRequest::Received), SourceRequest::Received);
+        assert_eq!(s.received_source(SourceRequest::Received), SourceRequest::Received);
+        // Developer mode alone: the feature's switch is off
+        s.dev_features.a2dp_sink = false;
+        assert!(!s.a2dp_sink());
+        assert_eq!(s.source_in_force(SourceRequest::Received), SourceRequest::SystemLoopback);
+        assert_eq!(s.received_source(SourceRequest::Received), SourceRequest::SystemLoopback);
+        assert_eq!(s.received_source(SourceRequest::TestTone), SourceRequest::TestTone);
+    }
+
+    #[test]
+    fn a_profile_packet_size_limit_counts_only_in_developer_mode() {
+        let mut s = Settings::default();
+        assert_eq!(s.media_payload_limit(679), MEDIA_PAYLOAD_LIMIT_DEFAULT);
+        s.debug_mode = true;
+        assert_eq!(s.media_payload_limit(679), 679);
+        // A settings file from before v1.1: its limit outside developer mode
+        s.max_media_payload = Some(800);
+        assert_eq!(s.media_payload_limit(679), 679);
+        s.debug_mode = false;
+        assert_eq!(s.media_payload_limit(679), 800);
+    }
+
+    #[test]
+    fn the_tws_mixer_and_measurements_need_developer_mode_and_their_feature() {
+        let mut s = Settings::default();
+        s.dev_features.tws = true;
+        s.dev_features.measure = true;
+        assert!(!s.tws_mixer() && !s.measurements());
+        s.debug_mode = true;
+        assert!(s.tws_mixer() && s.measurements());
+        s.dev_features.tws = false;
+        assert!(!s.tws_mixer() && s.measurements());
+        s.dev_features.measure = false;
+        assert!(!s.measurements());
     }
 
     #[test]
