@@ -1518,6 +1518,7 @@ pub fn run(args: &[String]) -> i32 {
         unlisted_options: a.unlisted_options,
         // The command line is a developer's: every codec, as asked
         developer_codecs: true,
+        developer_mode: true,
         auto_order: codec::AutoOrder::default(),
         quality: a.quality,
         abr: a.abr,
