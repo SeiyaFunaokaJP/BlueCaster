@@ -335,15 +335,30 @@ pub struct LinearResampler {
     /// Input samples per output sample
     step: f64,
     passthrough: bool,
+    /// On the way back to passing the input through ([`SETTLE_PPM`])
+    settling: bool,
     /// Fractional input position of the next output sample
     pos: f64,
     last: [f32; LANES],
 }
 
+/// The rate at which the position moves on to an input sample once the
+/// pacing is back at zero (half a sample in 0.2 s at 48 kHz)
+const SETTLE_PPM: i32 = 50;
+/// How close to an input sample (in samples) the position is taken as on it
+const SETTLE_WITHIN: f64 = 0.001;
+
 impl LinearResampler {
     pub fn new(in_rate: u32, out_rate: u32) -> LinearResampler {
         let step = f64::from(in_rate) / f64::from(out_rate.max(1));
-        LinearResampler { nominal_step: step, step, passthrough: in_rate == out_rate, pos: 0.0, last: [0.0; LANES] }
+        LinearResampler {
+            nominal_step: step,
+            step,
+            passthrough: in_rate == out_rate,
+            settling: false,
+            pos: 0.0,
+            last: [0.0; LANES],
+        }
     }
 
     pub fn passthrough(&self) -> bool {
@@ -354,10 +369,19 @@ impl LinearResampler {
         if self.passthrough && ppm == 0 {
             return;
         }
-        self.step = self.nominal_step / (1.0 + f64::from(ppm.clamp(-200, 200)) / 1_000_000.0);
+        // Equal rates with the correction back at zero: between two input
+        // samples the interpolation costs treble (about 12 dB at 20 kHz
+        // halfway), so the position moves on to the nearer input sample
+        // and the input is passed through again from there.
+        self.settling = ppm == 0 && self.nominal_step == 1.0;
+        let ppm = match (self.settling, self.pos < 0.5) {
+            (true, true) => SETTLE_PPM,
+            (true, false) => -SETTLE_PPM,
+            (false, _) => ppm.clamp(-200, 200),
+        };
+        self.step = self.nominal_step / (1.0 + f64::from(ppm) / 1_000_000.0);
         if self.passthrough {
-            // The last input was already emitted. Keep the fractional
-            // phase even when the correction later returns to zero.
+            // The last input was already emitted.
             self.pos = self.step;
             self.passthrough = false;
         }
@@ -385,10 +409,22 @@ impl LinearResampler {
         }
         self.pos -= 1.0;
         self.last = *s;
+        if self.settling && !(SETTLE_WITHIN..=1.0 - SETTLE_WITHIN).contains(&self.pos) {
+            // The next output sample is this input sample (not out yet) or
+            // the next one: within a thousandth of a sample either way
+            if self.pos < 0.5 {
+                out(s);
+            }
+            self.settling = false;
+            self.passthrough = true;
+            self.step = self.nominal_step;
+            self.pos = 0.0;
+        }
     }
 
     pub fn reset(&mut self) {
         self.step = self.nominal_step;
+        self.settling = false;
         self.passthrough = self.step == 1.0;
         self.pos = 0.0;
         self.last = [0.0; LANES];
@@ -1420,6 +1456,44 @@ mod tests {
                 assert!((0.1..=0.55).contains(&delta), "ramp discontinuity: {delta}");
             }
         }
+    }
+
+    #[test]
+    fn resample_pacing_back_at_zero_passes_the_input_through_again() {
+        for ppm in [150, -150] {
+            let mut rs = LinearResampler::new(48_000, 48_000);
+            let mut out = Vec::new();
+            let mut frame = 0usize;
+            let mut feed = |rs: &mut LinearResampler, out: &mut Vec<f32>, n: usize| {
+                for _ in 0..n {
+                    let v = frame as f32 * 0.25;
+                    rs.process(v, v, &mut |l, _| out.push(l));
+                    frame += 1;
+                }
+            };
+            rs.set_pacing(ppm);
+            // A third of a sample off the input samples
+            feed(&mut rs, &mut out, 2_222);
+            assert!(!rs.passthrough());
+            rs.set_pacing(0);
+            // Half a sample at most, at 50 ppm
+            feed(&mut rs, &mut out, 10_100);
+            assert!(rs.passthrough(), "{ppm} ppm");
+            for pair in out.windows(2) {
+                let delta = pair[1] - pair[0];
+                assert!((0.24..=0.26).contains(&delta), "{ppm} ppm: step of {delta}");
+            }
+            // Bit-exact from here on
+            let before = out.len();
+            feed(&mut rs, &mut out, 100);
+            let last = (frame - 1) as f32 * 0.25;
+            assert_eq!((out.len() - before, out.last().copied()), (100, Some(last)));
+        }
+        // Other rates keep interpolating, at their own rate
+        let mut rs = LinearResampler::new(44_100, 48_000);
+        rs.set_pacing(150);
+        rs.set_pacing(0);
+        assert!(!rs.passthrough() && !rs.settling);
     }
 
     #[test]

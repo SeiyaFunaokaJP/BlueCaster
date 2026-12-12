@@ -690,19 +690,42 @@ impl CisOut {
 
 /// Keep a small reserve as the host and controller clocks drift apart.
 /// One ppm accumulated over one millisecond is one nanosecond.
+///
+/// The delay held is the stream's own: the first median after a start (or
+/// after an underrun, a realignment or a trim, which change it on purpose).
+/// How long a completion takes differs by controller and follows the send
+/// lead, so no fixed delay is right for all. Only a delay shorter than
+/// `floor_frames` frames (the lead, one ISO event's SDUs) is not taken as
+/// it is: the controller holds less than the stream needs.
 #[derive(Default)]
 struct Pacing {
     last_ms: Option<u32>,
     phase_ns: i64,
     ppm: i32,
+    target_us: Option<i64>,
+    /// Reports left out before the delay to hold is taken
+    settle: u8,
 }
 
 impl Pacing {
-    fn update(&mut self, median_ms: Option<u32>, frame_us: u32, burst: u32) -> i32 {
+    /// The delay to hold is taken again, from the report after the next
+    /// one (the next one has both the old and the new delay in it)
+    fn rebase(&mut self) {
+        self.target_us = None;
+        self.settle = 1;
+    }
+
+    fn update(&mut self, median_ms: Option<u32>, frame_us: u32, floor_frames: u32) -> i32 {
+        if self.settle > 0 {
+            self.settle -= 1;
+            self.ppm = 0;
+            return 0;
+        }
         self.ppm = median_ms.map_or(0, |ms| {
             let frame = i64::from(frame_us);
-            let target = frame * i64::from(burst.max(2));
-            let error = target - i64::from(ms) * 1000;
+            let delay = i64::from(ms) * 1000;
+            let target = *self.target_us.get_or_insert(delay.max(frame * i64::from(floor_frames)));
+            let error = target - delay;
             // Ignore sub-frame jitter. At most 2 ms of phase change per
             // ten-second report, shared by every CIS and the encoder.
             let excess = error - error.clamp(-frame / 2, frame / 2);
@@ -999,6 +1022,7 @@ impl IsoSender {
         self.align_remaining = None;
         self.align_settle = 1;
         self.align_suspect = None;
+        self.pacing.rebase();
     }
 
     /// Broadcast stop, first step: a round that only some BIS got goes on
@@ -1776,14 +1800,17 @@ impl IsoSender {
         // A one-sided delay belongs to the alignment check. Do not steer
         // the common clock from a stalled or asymmetric pair.
         let median = (count >= 2 && (high - low).saturating_mul(1000) < self.frame_us).then_some(low);
-        let burst = self.burst_number();
+        let floor = self.burst_number().max(lead_sets() as usize);
         let old = self.pacing.ppm;
-        let ppm = self.pacing.update(median, self.frame_us, burst as u32);
+        let ppm = self.pacing.update(median, self.frame_us, floor as u32);
         if old != ppm {
             if let Some(queue) = &self.queue {
                 queue.lock().unwrap_or_else(|e| e.into_inner()).set_pacing_ppm(ppm);
             }
-            tracing::info!("LE Audio: CIS pacing {ppm} ppm (median {median:?} ms, burst {burst})");
+            tracing::info!(
+                "LE Audio: CIS pacing {ppm} ppm (median {median:?} ms, held at {:?} ms)",
+                self.pacing.target_us.map(|us| us / 1000)
+            );
         }
     }
 
@@ -1888,8 +1915,10 @@ impl IsoSender {
         self.align_suspect = None;
         self.align_armed = false;
         let frames = self.align_min_frames.min(u32::from(ALIGN_FRAMES_MAX)) as u8;
-        let remaining = measured - u32::from(frames);
+        // What all the windows showed, not the last one alone
+        let remaining = self.align_min_frames - u32::from(frames);
         self.align_remaining = (remaining > 0).then_some((handle, remaining));
+        self.pacing.rebase();
         self.realigns += 1;
         self.cis[late].skip = frames;
         tracing::info!(
@@ -1932,6 +1961,7 @@ impl IsoSender {
         // The next window still sees the queue as it was
         self.trim_settle = 1;
         self.trims += 1;
+        self.pacing.rebase();
         // Start at the newest queue head. Earlier SDUs may already have
         // gone to a faster CIS and must still go to the slower one.
         let made = self.produced as u16;
@@ -3154,25 +3184,48 @@ mod tests {
         assert_eq!(s.stats().cis_stalled, 0);
     }
 
-    fn pacing_ppm_for(medians: [Option<u32>; 2]) -> i32 {
+    fn pacing_ppm_for(reports: &[[Option<u32>; 2]]) -> i32 {
         let out = Fake::default();
         let q = queue(2);
         let mut s = IsoSender::new(Arc::default());
         s.start(&out, &[0x60, 0x61], q.clone(), 10_000, 8, 100);
         assert!(s.active);
-        for (cis, median) in s.cis.iter_mut().zip(medians) {
-            cis.pacing_median_ms = median;
-        }
+        // The report with the start in it is left out
+        assert_eq!(s.pacing.settle, 1);
         s.update_pacing();
+        for medians in reports {
+            for (cis, median) in s.cis.iter_mut().zip(medians) {
+                cis.pacing_median_ms = *median;
+            }
+            s.update_pacing();
+        }
         q.lock().unwrap().pacing_ppm()
     }
 
     #[test]
     fn pacing_is_shared_only_when_active_cis_delays_agree() {
-        assert!(pacing_ppm_for([Some(10), Some(10)]) > 0);
-        assert!(pacing_ppm_for([Some(40), Some(40)]) < 0);
-        assert_eq!(pacing_ppm_for([Some(10), Some(30)]), 0);
-        assert_eq!(pacing_ppm_for([Some(10), None]), 0);
+        // Less than the lead in the controller: filled up
+        assert!(pacing_ppm_for(&[[Some(10), Some(10)]]) > 0);
+        // The stream's own delay is held, whatever it is
+        assert_eq!(pacing_ppm_for(&[[Some(40), Some(40)]]), 0);
+        assert!(pacing_ppm_for(&[[Some(40), Some(40)], [Some(50), Some(50)]]) < 0);
+        assert!(pacing_ppm_for(&[[Some(40), Some(40)], [Some(30), Some(30)]]) > 0);
+        assert_eq!(pacing_ppm_for(&[[Some(10), Some(30)]]), 0);
+        assert_eq!(pacing_ppm_for(&[[Some(10), None]]), 0);
+    }
+
+    #[test]
+    fn pacing_takes_the_delay_to_hold_again_after_a_trim_or_a_realignment() {
+        let mut pacing = Pacing::default();
+        assert_eq!(pacing.update(Some(60), 10_000, 2), 0);
+        assert!(pacing.update(Some(50), 10_000, 2) > 0);
+        // 30 ms trimmed: the report with the trim in it is left out, the
+        // next one's delay is the one held from then on
+        pacing.rebase();
+        assert_eq!(pacing.update(Some(45), 10_000, 2), 0);
+        assert_eq!(pacing.update(Some(30), 10_000, 2), 0);
+        assert_eq!(pacing.update(Some(31), 10_000, 2), 0);
+        assert!(pacing.update(Some(40), 10_000, 2) < 0);
     }
 
     #[test]
@@ -3323,16 +3376,14 @@ mod tests {
     fn pacing_tracks_small_clock_drift_without_losing_the_target_buffer() {
         for drift in [-58.0, 58.0] {
             let mut pacing = Pacing::default();
-            let mut delay_ms: f64 = 43.0;
+            let mut delay_ms: f64 = 30.0;
             let mut minimum = delay_ms;
             for step in 1..=360 {
                 let ppm = pacing.update(Some(delay_ms.round() as u32), 10_000, 3);
                 delay_ms += (f64::from(ppm) - drift) * 0.01;
                 minimum = minimum.min(delay_ms);
                 assert!(ppm.abs() <= 200, "{drift} ppm drift, command {ppm}");
-                if step >= 12 {
-                    assert!((delay_ms - 30.0).abs() <= 10.0, "{drift} ppm drift, step {step}, delay {delay_ms}");
-                }
+                assert!((delay_ms - 30.0).abs() <= 10.0, "{drift} ppm drift, step {step}, delay {delay_ms}");
             }
             assert!(minimum >= 15.0, "{drift} ppm drift, minimum delay {minimum}");
         }

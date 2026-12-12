@@ -577,13 +577,22 @@ Status and profile:
 Every ten seconds the unicast sender compares the median completion delays
 of the active CIS. When at least two CIS have enough samples, no late SDUs
 and less than one frame of difference, the shorter median guides the common
-send rate. The target is one burst of SDUs, with a minimum of two frames
-and a half-frame tolerance. A short queue speeds up sending and a long
-queue slows it down, by at most 200 ppm either way.
+send rate. The delay held is the stream's own: the first such median after
+a start, an underrun, a realignment or a trim (the report with that event
+in it is left out). How long a completion takes differs by controller and
+follows the send lead, so no fixed delay fits all. Only a first median
+below the lead (or one burst of SDUs, if that is more) is raised to it.
+Within half a frame of the delay held nothing changes. A shorter delay
+speeds up sending and a longer one slows it down, by at most 200 ppm
+either way.
 
 The encoder follows the same rate through the SDU queue. Its resampler
 keeps the fractional sample position across rate changes and uses one
-position for all channels. The sender logs rate changes as `CIS pacing`.
+position for all channels. With the rate back at nominal and the capture
+rate equal to the LC3 rate, the position moves on to the nearer input
+sample (50 ppm, 0.2 s at most) and the input is passed through unchanged
+again: interpolating between two samples costs treble. The sender logs
+rate changes as `CIS pacing`.
 Insufficient samples, stalls and asymmetric delays restore the nominal
 rate. Completion delay measures time in the controller, not acoustic delay.
 
@@ -1636,9 +1645,10 @@ hold the LE keys of classic devices (issue #86).
 - After a correction, a window with less than half a frame of adjusted
   skew or completions reported together arms the check again. This lets
   the sender correct recurring skew without repeatedly skipping SDUs for
-  a persistent difference in completion times. If the last measurement
-  exceeded the correction, the same CIS can be corrected again after three
-  windows confirm a remaining offset within that difference.
+  a persistent difference in completion times. If all three windows showed
+  more frames than one correction leaves out, the same CIS can be corrected
+  again after three windows confirm a remaining offset within that
+  difference.
 - Completions less than 20 % of a frame apart are left alone whatever the
   places say, for a controller that reports all CIS together.
 - A window with late or failed SDUs breaks the run of confirmations.
@@ -1646,10 +1656,13 @@ hold the LE keys of classic devices (issue #86).
   slower CIS still sends the frames already sent to the other earbud.
 - With automatic reconnection enabled, a multi-CIS stream can recover
   from heavy loss even when both controller queues report similar delays.
-  If at least 25% of the outgoing SDUs in a report of at least 50 sets
-  were dropped or failed, two clean reports of at least 50 sets each
-  trigger a joint restart of the audio streams on the existing links.
-  This can interrupt playback briefly and runs at most once a minute.
+  The sender reports once a second. After three reports in a row in which
+  at least 25% of the outgoing SDUs were dropped or failed (reports of at
+  least 50 sets), two clean reports of at least 50 sets each trigger a
+  joint restart of the audio streams on the existing links. A shorter
+  burst of loss does not. This can interrupt playback briefly and runs at
+  most once a minute. A CIS that gets no audio through after such a
+  restart is set up once more, as after a start.
 
 </details>
 
