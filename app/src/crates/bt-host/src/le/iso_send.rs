@@ -60,10 +60,9 @@
 //! it back in line. Completions less than the rest of a frame apart are
 //! left alone whatever the places say: a controller that reports all CIS
 //! together shows no gap while in line. Developer > Debug turns the
-//! realignment off. A skew only comes from a start or
-//! an underrun, so only those arm the check: the first window after one is
-//! left out (the stream settling), and a realignment disarms it until the
-//! next. At most [`ALIGN_MAX`] times a stream.
+//! realignment off. After a correction, wait for a window back in line
+//! before correcting another skew. This avoids repeatedly skipping SDUs
+//! for a fixed difference in controller reporting delays.
 //!
 //! Standing queue: a controller that starts sending late finds the queue
 //! full and, completing one SDU per interval as we send one, keeps it full
@@ -214,8 +213,6 @@ const ALIGN_PERCENTILE: usize = 10;
 const ALIGN_THRESHOLD_PCT: u32 = 80;
 /// Windows in a row a CIS must be behind in
 const ALIGN_CONFIRM: u8 = 3;
-/// Realignments a stream gets at most
-const ALIGN_MAX: u32 = 4;
 /// SDUs one realignment leaves out at most (frames a CIS is behind)
 const ALIGN_FRAMES_MAX: u8 = 3;
 
@@ -734,7 +731,7 @@ pub struct IsoSender {
     stall: Option<String>,
     stall_reported: bool,
     /// Alignment: the last window's end, the CIS behind and in how many
-    /// windows in a row, whether a start or an underrun armed the check,
+    /// windows in a row, whether another correction is allowed,
     /// the windows still left out, the realignments of this stream
     last_align_ms: u32,
     align_suspect: Option<(u16, u8)>,
@@ -1700,7 +1697,7 @@ impl IsoSender {
             .filter(|(_, c)| c.alive)
             .filter_map(|(i, c)| c.take_align_low().map(|m| (i, m)))
             .collect();
-        if lows.len() < 2 || !self.align_armed || self.realigns >= ALIGN_MAX || super::bap::realign_off() {
+        if lows.len() < 2 || super::bap::realign_off() {
             self.align_suspect = None;
             return;
         }
@@ -1724,6 +1721,11 @@ impl IsoSender {
         // shows no gap while in line, whatever their places: completions
         // that close together are left alone
         let together = i64::from(latest.abs_diff(earliest)) * 1000 < frame_us - threshold_us;
+        if !self.align_armed {
+            // Require a clear recovery, not jitter around the trigger threshold.
+            self.align_armed = skew_us < frame_us / 2 || together;
+            return;
+        }
         if skew_us < threshold_us || together {
             self.align_suspect = None;
             return;
@@ -1750,13 +1752,10 @@ impl IsoSender {
         tracing::info!(
             "LE Audio: CIS 0x{handle:04X} plays {frames} frame(s) behind the others (completion {latest} vs \
              {earliest} ms, p{ALIGN_PERCENTILE}, {:.1} ms later than in line): {frames} SDU(s) left out to bring it \
-             in line ({} of {ALIGN_MAX})",
+             in line (correction #{})",
             skew_us as f64 / 1000.0,
             self.realigns
         );
-        if self.realigns == ALIGN_MAX {
-            tracing::warn!("LE Audio: CIS realigned {ALIGN_MAX} times: no further realignment in this stream");
-        }
     }
 
     /// Trim window over: when every CIS kept at least [`TRIM_MARGIN`] SDUs
@@ -2522,12 +2521,40 @@ mod tests {
     }
 
     #[test]
-    fn a_realignment_waits_for_the_next_underrun() {
-        let (mut s, _, _) = run_skewed(10_000);
-        assert_eq!(s.realigns, 1);
-        assert!(!s.align_armed);
-        s.arm_alignment();
-        assert!(s.align_armed && s.align_settle == 1);
+    fn recurring_skew_is_corrected_without_an_encoder_underrun() {
+        for frame_us in [7_500, 10_000] {
+            let out = Fake::default();
+            let mut s = IsoSender::new(Arc::default());
+            s.start(&out, &[0x60, 0x61], queue(2), frame_us, 8, 100);
+            let window = |s: &mut IsoSender, delays: [u32; 2]| {
+                for (cis, delay) in s.cis.iter_mut().zip(delays) {
+                    cis.align_ms.resize(ALIGN_MIN_SAMPLES, delay);
+                }
+                s.check_alignment();
+            };
+            window(&mut s, [10, 10]);
+            for n in 1..=6 {
+                let late = n % 2;
+                let mut delays = [10, 10];
+                delays[late] += frame_us.div_ceil(1000);
+                for _ in 0..ALIGN_CONFIRM {
+                    window(&mut s, delays);
+                }
+                assert_eq!(s.realigns, n as u32);
+                assert_eq!(s.cis[late].skip, 1);
+                assert_eq!(s.cis[1 - late].skip, 0);
+                s.cis[late].skip = 0;
+                // A single dip just below the trigger isn't a recovery.
+                let mut jitter = delays;
+                jitter[late] = 10 + frame_us * ALIGN_THRESHOLD_PCT / 100_000 - 1;
+                window(&mut s, jitter);
+                for _ in 0..ALIGN_CONFIRM {
+                    window(&mut s, delays);
+                }
+                assert_eq!(s.realigns, n as u32);
+                window(&mut s, [10, 10]);
+            }
+        }
     }
 
     #[test]

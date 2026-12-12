@@ -1613,9 +1613,11 @@ hold the LE keys of classic devices (issue #86).
   out.
 - A CIS later than in line by 80 % of a frame or more, in three windows in a
   row, gets one SDU left out for every frame it is behind, 3 at most ("plays
-  N frame(s) behind the others ... N SDU(s) left out"). This disarms the
-  check until the next underrun.
-- At most 4 times a stream.
+  N frame(s) behind the others ... N SDU(s) left out").
+- After a correction, a window with less than half a frame of adjusted
+  skew or completions reported together arms the check again. This lets
+  the sender correct recurring skew without repeatedly skipping SDUs for
+  a persistent difference in completion times.
 - Completions less than 20 % of a frame apart are left alone whatever the
   places say, for a controller that reports all CIS together.
 
