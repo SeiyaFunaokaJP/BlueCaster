@@ -70,7 +70,7 @@ nav_order: 2.3
 
 ### ベンダー {#developer-vendors}
 
-ベンダータブでは、BlueCaster がイヤホン独自のプロトコルを使うかどうかを決めます: Huawei は LDAC、OPPO は Hi-Res、vivo は LE Audio、AirPods はバッテリーとノイズコントロールに使います（[コーデック](usage#codecs)を参照）。
+ベンダータブでは、BlueCaster がイヤホン独自のプロトコルを使うかどうかを決めます: Huawei は LDAC と低遅延、OPPO は Hi-Res、vivo は LE Audio、AirPods はバッテリーとノイズコントロールに使います（[コーデック](usage#codecs)を参照）。
 
 - ベンダーごとに **メーカー独自プロトコル** があります:
   - **自動**（既定）: 名前に関係なく、そのメーカー製と報告したイヤホンで使います

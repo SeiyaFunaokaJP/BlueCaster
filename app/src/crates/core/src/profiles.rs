@@ -100,6 +100,10 @@ pub struct Profile {
     /// LHDC V5: low latency asked for (issue #543)
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub lhdcv5_low_latency: bool,
+    /// Huawei earbuds: their low latency mode turned on at each connection
+    /// (issue #842)
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub earbuds_low_latency: bool,
     /// aptX Adaptive: source-timed asked for (the Bose QC Ultra drops a
     /// host-timed stream)
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -309,6 +313,7 @@ impl Default for Profile {
             quality: hq(),
             abr: false,
             lhdcv5_low_latency: false,
+            earbuds_low_latency: false,
             aptxad_source_timed: false,
             codec_fallback: true,
             codec_forced: false,
@@ -681,7 +686,8 @@ impl Profile {
 
     /// `new` differs only in what a running stream takes in place: the
     /// playback EQ, the microphone processing, the LE Audio channels, the
-    /// delay and volume of the hearing aid beside it
+    /// delay and volume of the hearing aid beside it, the earbuds' low
+    /// latency (set on them by stream.set_earbuds_low_latency)
     pub fn only_live_processing_differs(&self, new: &Profile) -> bool {
         *self != *new
             && Profile {
@@ -694,6 +700,7 @@ impl Profile {
                 le_alone_channel: new.le_alone_channel.clone(),
                 hearing_aid_delay_ms: new.hearing_aid_delay_ms,
                 hearing_aid_volume: new.hearing_aid_volume,
+                earbuds_low_latency: new.earbuds_low_latency,
                 ..self.clone()
             } == *new
     }
@@ -828,6 +835,7 @@ impl Profile {
             quality: Quality::from_key(&self.quality),
             abr: self.abr,
             lhdcv5_low_latency: self.lhdcv5_low_latency,
+            earbuds_low_latency: self.earbuds_low_latency,
             aptxad_source_timed: self.aptxad_source_timed,
             sbc_bitpool: self.sbc_bitpool,
             sbcxq_bitpool: self.sbcxq_bitpool,

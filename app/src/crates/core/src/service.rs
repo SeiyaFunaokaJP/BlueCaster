@@ -821,6 +821,9 @@ pub(crate) struct Inner {
     le_stream: Mutex<Option<crate::le_stream::LeStreamDetails>>,
     /// The AirPods control channel of the stream, while it runs
     apple: Mutex<Option<crate::vendor::apple::Session>>,
+    /// Huawei earbuds that report low latency, while their stream runs:
+    /// the stack and their address, for a change from Home
+    huawei: Mutex<Option<(Arc<BtHost>, [u8; 6])>>,
     /// An A2DP stream ran on the running stack (issue #84)
     streamed: AtomicBool,
     /// The running adapter has LE Audio's isochronous channels: known once
@@ -2042,6 +2045,20 @@ impl Inner {
         self.apple.lock().unwrap_or_else(|e| e.into_inner()).take();
     }
 
+    /// Huawei earbuds of the stream report low latency `on`: Home shows it,
+    /// and a change goes to them
+    pub fn huawei_low_latency(&self, host: Arc<BtHost>, device: [u8; 6], on: bool) {
+        *self.huawei.lock().unwrap_or_else(|e| e.into_inner()) = Some((host, device));
+        self.send_event(ServiceEvent::Buds(Some(ipc::BudsStatus { low_latency: Some(on), ..Default::default() })));
+    }
+
+    /// The stream of the Huawei earbuds ended
+    pub fn stop_huawei(&self) {
+        if self.huawei.lock().unwrap_or_else(|e| e.into_inner()).take().is_some() {
+            self.send_event(ServiceEvent::Buds(None));
+        }
+    }
+
     /// The LE Audio stream now (set before its StreamInfo is sent)
     pub fn set_le_stream(&self, details: Option<crate::le_stream::LeStreamDetails>) {
         *self.le_stream.lock().unwrap_or_else(|e| e.into_inner()) = details;
@@ -2352,6 +2369,7 @@ impl Service {
             scanning: AtomicBool::new(false),
             le_stream: Mutex::new(None),
             apple: Mutex::new(None),
+            huawei: Mutex::new(None),
             sink: Default::default(),
             multi_out: Default::default(),
             pc_link: Default::default(),
@@ -2580,6 +2598,29 @@ impl Service {
     /// connected, or not a mode they offer
     pub fn set_noise_control(&self, mode: ipc::NoiseMode) -> bool {
         self.inner.apple.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.set_noise(mode))
+    }
+
+    /// Sets the connected Huawei earbuds' low latency; Home shows what they
+    /// report after it. False: no such earbuds connected.
+    pub fn set_earbuds_low_latency(&self, on: bool) -> bool {
+        let Some((host, device)) = self.inner.huawei.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+            return false;
+        };
+        let inner = self.inner.clone();
+        std::thread::spawn(move || {
+            if let Some(now) = crate::vendor::huawei::low_latency(&host, device, Some(on)) {
+                // Not for earbuds that went away meanwhile
+                let same =
+                    inner.huawei.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|(_, d)| *d == device);
+                if same {
+                    inner.send_event(ServiceEvent::Buds(Some(ipc::BudsStatus {
+                        low_latency: Some(now),
+                        ..Default::default()
+                    })));
+                }
+            }
+        });
+        true
     }
 
     pub fn le_stream(&self) -> Option<crate::le_stream::LeStreamDetails> {

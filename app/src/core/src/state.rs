@@ -331,6 +331,7 @@ fn to_ipc_profile(p: &CoreProfile, legacy: u16) -> Profile {
         quality: p.quality.clone(),
         abr: p.abr,
         lhdcv5_low_latency: p.lhdcv5_low_latency,
+        earbuds_low_latency: p.earbuds_low_latency,
         aptxad_source_timed: p.aptxad_source_timed,
         codec_fallback: p.codec_fallback,
         codec_forced: p.codec_forced,
@@ -446,6 +447,7 @@ fn merge_profile(base: Option<&CoreProfile>, p: &Profile) -> CoreProfile {
     c.quality = p.quality.clone();
     c.abr = p.abr;
     c.lhdcv5_low_latency = p.lhdcv5_low_latency;
+    c.earbuds_low_latency = p.earbuds_low_latency;
     c.aptxad_source_timed = p.aptxad_source_timed;
     c.codec_fallback = p.codec_fallback;
     c.codec_forced = p.codec_forced;
@@ -4657,6 +4659,10 @@ impl CoreState {
             bluecaster_core::le_channels::apply(in_order.le_channels());
             // The hearing aid beside it takes its volume and delay in place
             bluecaster_core::asha::set_beside_settings(in_order.hearing_aid_volume, in_order.hearing_aid_delay_ms);
+            // The earbuds take their low latency in place
+            if before.as_ref().is_some_and(|b| b.earbuds_low_latency != in_order.earbuds_low_latency) {
+                self.service.set_earbuds_low_latency(in_order.earbuds_low_latency);
+            }
         }
         // The profile in use starts again with what was saved (v1),
         // but for another source, which needs nothing of the link
@@ -5476,6 +5482,9 @@ impl CoreState {
             Method::ProfileSetMediaEq { name, enabled } => {
                 self.save_tool_change(name, false, |p| Ok(tool_media_eq(p, enabled)))
             }
+            Method::ProfileSetEarbudsLowLatency { name, on } => self.save_tool_change(name, false, |p| {
+                Ok((p.earbuds_low_latency != on).then(|| Profile { earbuds_low_latency: on, ..p.clone() }))
+            }),
             Method::DeviceScan { seconds } => {
                 blocking(Box::new(move |me| {
                     me.publish(Event::Scanning(true));

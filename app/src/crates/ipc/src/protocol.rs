@@ -1009,6 +1009,11 @@ pub struct BudsStatus {
     /// unknown
     #[serde(default)]
     pub ear: Vec<EarState>,
+    /// Low latency (Huawei earbuds) on or off; None: not offered.
+    /// stream.set_earbuds_low_latency changes it.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub low_latency: Option<bool>,
 }
 
 /// The lowest bud's battery (the one the app shows as the device's)
@@ -1385,6 +1390,10 @@ pub struct Profile {
     /// LHDC V5: low latency asked for (issue #543)
     #[serde(default)]
     pub lhdcv5_low_latency: bool,
+    /// Huawei earbuds: their low latency mode turned on at each connection;
+    /// stream.set_earbuds_low_latency sets it with the earbuds'
+    #[serde(default)]
+    pub earbuds_low_latency: bool,
     /// aptX Adaptive: source-timed asked for (the Bose QC Ultra drops a
     /// host-timed stream)
     #[serde(default)]
@@ -3497,6 +3506,17 @@ pub enum Method {
         name: Option<String>,
         enabled: bool,
     },
+    /// Turns the Huawei earbuds' low latency of the profile `name` (absent
+    /// as for profile.set_headset_mic) on or off: at each connection from
+    /// now on, and on the earbuds of its running stream at once
+    /// (StreamStatus.buds.low_latency then). Error profile.not_found -> null
+    #[serde(rename = "profile.set_earbuds_low_latency")]
+    ProfileSetEarbudsLowLatency {
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        name: Option<String>,
+        on: bool,
+    },
     /// -> SettingsApplied (the settings come back as an event too)
     #[serde(rename = "settings.set")]
     SettingsSet { settings: Box<Settings> },
@@ -4820,6 +4840,10 @@ mod tests {
         assert_eq!(
             m(serde_json::json!({"method": "profile.set_media_eq", "params": {"enabled": false}})).unwrap(),
             Method::ProfileSetMediaEq { name: None, enabled: false }
+        );
+        assert_eq!(
+            m(serde_json::json!({"method": "profile.set_earbuds_low_latency", "params": {"on": true}})).unwrap(),
+            Method::ProfileSetEarbudsLowLatency { name: None, on: true }
         );
         assert_eq!(
             m(serde_json::json!({"method": "stream.volume_step", "params": {"delta": -8}})).unwrap(),

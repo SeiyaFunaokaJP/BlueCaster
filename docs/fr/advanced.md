@@ -70,7 +70,7 @@ Tous ces réglages sont désactivés par défaut et s'appliquent au démarrage d
 
 ### Fabricants {#developer-vendors}
 
-Fabricants indique si BlueCaster utilise les protocoles propres des écouteurs : Huawei pour LDAC, OPPO pour le Hi-Res, vivo pour LE Audio, AirPods pour la batterie et le contrôle du bruit (voir [Codecs](usage#codecs)).
+Fabricants indique si BlueCaster utilise les protocoles propres des écouteurs : Huawei pour LDAC et la faible latence, OPPO pour le Hi-Res, vivo pour LE Audio, AirPods pour la batterie et le contrôle du bruit (voir [Codecs](usage#codecs)).
 
 - Chaque fabricant a un **Protocole du fabricant** :
   - **Automatique** (par défaut) : les écouteurs qui s'identifient comme des appareils de ce fabricant, quel que soit leur nom

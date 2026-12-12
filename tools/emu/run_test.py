@@ -474,6 +474,13 @@ NEGOTIATION = {
     # The serial port on a channel of its own, which SDP does not list
     'huawei-channel-1': ('ldac', HUAWEI_SINK + ['--huawei', 'off', '--huawei-channel', '1'], 'ldac', HUAWEI_NAME),
     'huawei-channel-16': ('ldac', HUAWEI_SINK + ['--huawei', 'off', '--huawei-channel', '16'], 'ldac', HUAWEI_NAME),
+    # Their low latency (issue #842; developer mode only for now): turned on
+    # when asked for, read and left alone when not, unused with developer
+    # mode off
+    'huawei-low-latency': ('aac', HUAWEI_SINK + ['--huawei', 'off'], 'aac', HUAWEI_NAME + ['--earbuds-ll']),
+    'huawei-low-latency-kept': ('aac', HUAWEI_SINK + ['--huawei', 'off'], 'aac', HUAWEI_NAME),
+    'huawei-low-latency-developer-off': ('aac', HUAWEI_SINK + ['--huawei', 'off'], 'aac',
+                                         HUAWEI_NAME + ['--earbuds-ll']),
     # Enco Free4 earbuds that cap LHDC V5 until asked for Hi-Res (issue #237):
     # one new connection for the write gives the first stream 1000 kbps, the
     # second goes by what they list, with no write; with the mode off or on
@@ -696,6 +703,8 @@ DEV_SETTINGS = {
     'oppo-always': {'debug_mode': True, 'dev_vendors': {'oppo': {'mode': 'always'}}},
     'oppo-never': {'debug_mode': True, 'dev_vendors': {'oppo': {'mode': 'never'}}},
     'oppo-every-connection': {'debug_mode': True, 'dev_vendors': {'oppo': {'options': ['every_connection']}}},
+    'huawei-low-latency': {'debug_mode': True},
+    'huawei-low-latency-kept': {'debug_mode': True},
     'ctkd': CTKD_ON,
     'ctkd-next-connection': CTKD_ON,
     'ctkd-unlisted': CTKD_ON,
@@ -744,6 +753,7 @@ SOUNDCORE_ON, SOUNDCORE_OFF = 'Soundcore control: 01ff 01', 'Soundcore control: 
 SOUNDCORE_HINT = 'To use LDAC, turn it on in the Soundcore app.'
 SOUNDCORE_CLEAN = [('sink.log', 'Soundcore control: broken packet', False)]
 QUALITY_ON, QUALITY_OFF = 'Huawei control: 2BA2 010101', 'Huawei control: 2BA2 010100'
+LOW_LATENCY_ON = 'Huawei control: 2B6C 010101'
 HI_RES_ON, HI_RES_OFF, HI_RES_CODEC = 'OPPO control: 0403 1801', 'OPPO control: 0403 1800', 'OPPO control: 041A 080100'
 LL_ASKED = 'LHDC V5: asking for low latency'
 GAME_ON, GAME_OFF = 'vivo control: 001B/0151 01', 'vivo control: 001B/0151 00'
@@ -772,6 +782,10 @@ LOG_CHECKS = {
     'huawei-no-ldac': [('sink.log', QUALITY_ON, True), ('sink.log', QUALITY_OFF, True)],
     'huawei-no-ldac-drop': [('sink.log', QUALITY_ON, True), ('sink.log', QUALITY_OFF, True)],
     'huawei-no-ldac-mode-on': [('sink.log', QUALITY_ON, True), ('sink.log', QUALITY_OFF, False)],
+    'huawei-low-latency': [('sink.log', LOW_LATENCY_ON, 1), ('bluecaster.log', 'Huawei: low latency set on', 1)],
+    'huawei-low-latency-kept': [('sink.log', 'Huawei control: 2B6C 0200', 1), ('sink.log', LOW_LATENCY_ON, False),
+                                ('bluecaster.log', 'Huawei: low latency is off', 1)],
+    'huawei-low-latency-developer-off': [('sink.log', 'Huawei control', False)],
     'oppo-hi-res': [('sink.log', HI_RES_ON, 1), ('bluecaster.log', ENCODED_400, False), ('bluecaster.log', ENCODED_1000, 2),
                     ('sink.log', 'AVDTP connection', 3)],
     'oppo-hi-res-on': [('sink.log', HI_RES_ON, 1), ('bluecaster.log', ENCODED_400, False), ('bluecaster.log', ENCODED_1000, 2)],

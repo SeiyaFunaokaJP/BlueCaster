@@ -1626,6 +1626,7 @@
   "ui.home.bud_right": "Rechts",
   "ui.home.bud_case": "Case",
   "ui.home.noise_control": "Geräuschkontrolle",
+  "ui.home.low_latency": "Niedrige Latenz",
   "ui.home.noise_off": "Aus",
   "ui.home.noise_cancellation": "Geräuschunterdrückung",
   "ui.home.noise_transparency": "Transparenz",

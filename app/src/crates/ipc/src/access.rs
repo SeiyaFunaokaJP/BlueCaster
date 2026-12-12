@@ -82,9 +82,10 @@ pub fn access(m: &Method) -> Access {
         | Method::ProfileSetActive { .. } => Open,
         // For tools: a switch of a saved profile, by its name. No path, no
         // device, nothing an ordinary client could not set with the window
-        Method::ProfileSetHeadsetMic { .. } | Method::ProfileSetMicMuted { .. } | Method::ProfileSetMediaEq { .. } => {
-            Open
-        }
+        Method::ProfileSetHeadsetMic { .. }
+        | Method::ProfileSetMicMuted { .. }
+        | Method::ProfileSetMediaEq { .. }
+        | Method::ProfileSetEarbudsLowLatency { .. } => Open,
         // Developer mode only, as stream.start_broadcast: the mix of a
         // broadcast, its source and whether its volume follows Windows
         Method::AuracastMixGet { .. }

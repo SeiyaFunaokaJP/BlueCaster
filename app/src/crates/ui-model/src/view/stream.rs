@@ -180,6 +180,12 @@ pub fn noise_choices(s: &StreamStatus) -> (Vec<(NoiseMode, String)>, Option<Nois
     (choices, b.noise.filter(|m| b.noise_modes.contains(m)))
 }
 
+/// The earbuds' low latency (Huawei, issue #842), on or off; None while
+/// they do not offer it
+pub fn low_latency(s: &StreamStatus) -> Option<bool> {
+    s.buds.as_ref().and_then(|b| b.low_latency)
+}
+
 /// "Battery 80%", "Battery unknown" (the battery's accessible name)
 pub fn battery_text(percent: Option<u8>) -> String {
     match percent {

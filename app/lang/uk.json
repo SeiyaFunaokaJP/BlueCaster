@@ -1626,6 +1626,7 @@
   "ui.home.bud_right": "Правий",
   "ui.home.bud_case": "Футляр",
   "ui.home.noise_control": "Керування шумом",
+  "ui.home.low_latency": "Низька затримка",
   "ui.home.noise_off": "Вимк.",
   "ui.home.noise_cancellation": "Шумозаглушення",
   "ui.home.noise_transparency": "Прозорість",
