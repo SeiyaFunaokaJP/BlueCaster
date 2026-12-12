@@ -572,6 +572,30 @@ Status and profile:
   new lead; the queue depth and the prefill are sized when a stream starts.
 - No allocation per frame: sets are recycled through the queue's pool.
 
+### Clock drift during stereo playback
+
+Every ten seconds the unicast sender compares the median completion delays
+of the active CIS. When at least two CIS have enough samples, no late SDUs
+and less than one frame of difference, the shorter median guides the common
+send rate. The delay held is the stream's own: the first such median after
+a start, an underrun, a realignment or a trim (the report with that event
+in it is left out). How long a completion takes differs by controller and
+follows the send lead, so no fixed delay fits all. Only a first median
+below the lead (or one burst of SDUs, if that is more) is raised to it.
+Within half a frame of the delay held nothing changes. A shorter delay
+speeds up sending and a longer one slows it down, by at most 200 ppm
+either way.
+
+The encoder follows the same rate through the SDU queue. Its resampler
+keeps the fractional sample position across rate changes and uses one
+position for all channels. With the rate back at nominal and the capture
+rate equal to the LC3 rate, the position moves on to the nearer input
+sample (50 ppm, 0.2 s at most) and the input is passed through unchanged
+again: interpolating between two samples costs treble. The sender logs
+rate changes as `CIS pacing`.
+Insufficient samples, stalls and asymmetric delays restore the nominal
+rate. Completion delay measures time in the controller, not acoustic delay.
+
 ### Channels of a stream to a device
 
 Each LE Audio profile has its own channel settings (`le_swap_channels` /
@@ -1601,7 +1625,10 @@ hold the LE keys of classic devices (issue #86).
 <summary>How a CIS that plays a frame behind is realigned</summary>
 
 - `iso_send.rs` compares the CIS's low (10th percentile) completion delays
-  every 2 s.
+  every 2 s, with at least 50 completions per CIS. **Resync earbuds faster**
+  in the LC3 and LC3 LL settings changes this to 500 ms and 25 completions
+  for all devices. Switching during playback starts a fresh window. The
+  standing queue check still runs every 2 s.
 - The median is no use: retransmissions (FT 2 on 48_6_2) move it by up to an
   interval, and realigning on it made the sound wander.
 - In line, a CIS completes later than another by the difference of their
@@ -1612,12 +1639,30 @@ hold the LE keys of classic devices (issue #86).
 - A start or an underrun arms the check. The first window after one is left
   out.
 - A CIS later than in line by 80 % of a frame or more, in three windows in a
-  row, gets one SDU left out for every frame it is behind, 3 at most ("plays
-  N frame(s) behind the others ... N SDU(s) left out"). This disarms the
-  check until the next underrun.
-- At most 4 times a stream.
+  row, gets one SDU left out for every frame confirmed in all three windows,
+  3 at most. With fast realignment, the adjusted median must also lag by
+  at least half a frame in the same direction.
+- After a correction, a window with less than half a frame of adjusted
+  skew or completions reported together arms the check again. This lets
+  the sender correct recurring skew without repeatedly skipping SDUs for
+  a persistent difference in completion times. If all three windows showed
+  more frames than one correction leaves out, the same CIS can be corrected
+  again after three windows confirm a remaining offset within that
+  difference.
 - Completions less than 20 % of a frame apart are left alone whatever the
   places say, for a controller that reports all CIS together.
+- A window with late or failed SDUs breaks the run of confirmations.
+  When trimming a standing queue, start at the newest queue head so a
+  slower CIS still sends the frames already sent to the other earbud.
+- With automatic reconnection enabled, a multi-CIS stream can recover
+  from heavy loss even when both controller queues report similar delays.
+  The sender reports once a second. After three reports in a row in which
+  at least 25% of the outgoing SDUs were dropped or failed (reports of at
+  least 50 sets), two clean reports of at least 50 sets each trigger a
+  joint restart of the audio streams on the existing links. A shorter
+  burst of loss does not. This can interrupt playback briefly and runs at
+  most once a minute. A CIS that gets no audio through after such a
+  restart is set up once more, as after a start.
 
 </details>
 

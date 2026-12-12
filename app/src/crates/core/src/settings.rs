@@ -391,6 +391,8 @@ pub struct Settings {
     /// Before 2.0.1: GMAP low latency for every LE Audio profile. Now a
     /// profile option (`le_low_latency`); kept only so the file round-trips.
     pub le_audio_low_latency: bool,
+    /// Check stereo timing more often for all LC3 unicast streams.
+    pub le_fast_realign: bool,
 
     /// Codecs > "Auto-select the codec with the highest quality", for every
     /// device (issue #86; each device had its own before schema 5): on,
@@ -629,6 +631,7 @@ impl Default for Settings {
             hearing_aids: false,
             adapter_filter: true,
             le_audio_low_latency: false,
+            le_fast_realign: false,
             auto_codec: true,
             max_media_payload: None,
             other: BTreeMap::new(),

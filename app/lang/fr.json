@@ -1733,6 +1733,8 @@
   "ui.profile.hearing_aid_delay": "Retard de l'appareil auditif",
   "ui.profile.hearing_aid_delay_hint": "Retarde l'appareil auditif pour que les deux oreilles entendent le son en même temps.",
   "ui.codecs.auto_select": "Sélectionner automatiquement le codec pris en charge de meilleure qualité",
+  "ui.codecs.fast_realign": "Resynchroniser les écouteurs plus vite",
+  "ui.codecs.fast_realign_hint": "Vérifier la synchronisation toutes les 0,5 seconde au lieu de 2 secondes. S’applique à tous les appareils LC3 et LC3 LL.",
   "ui.codecs.section_music": "Musique",
   "ui.codecs.section_calls": "Appels et micro",
   "ui.codecs.call_own": "Pendant que le micro est actif",

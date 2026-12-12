@@ -1734,6 +1734,8 @@
   "ui.profile.hearing_aid_delay": "Hearing aid delay",
   "ui.profile.hearing_aid_delay_hint": "Delays the hearing aid so that both ears hear the sound at the same time.",
   "ui.codecs.auto_select": "Auto-select the codec with the highest quality",
+  "ui.codecs.fast_realign": "Resync earbuds faster",
+  "ui.codecs.fast_realign_hint": "Check timing every 0.5 seconds instead of 2. Applies to all LC3 and LC3 LL devices.",
   "ui.codecs.section_music": "Music",
   "ui.codecs.section_calls": "Calls and microphone",
   "ui.codecs.call_own": "While the microphone is on",
