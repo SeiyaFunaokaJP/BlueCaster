@@ -108,6 +108,8 @@ pub fn access(m: &Method) -> Access {
         | Method::MeasureSpectrum { .. }
         | Method::MeasureRecord { .. }
         | Method::MeasureSecondOutput { .. }
+        | Method::MeasureMicMonitor { .. }
+        | Method::MeasureMicRecord { .. }
         | Method::AuracastReceivers => Open,
         // Developer mode and what it sets, the chip and firmware settings
         Method::SettingsSet { .. } => Depends,
@@ -161,6 +163,12 @@ pub fn access(m: &Method) -> Access {
         Method::SinkStart { .. } => Admin,
         // The way out, and what it shows
         Method::SinkStop | Method::SinkStatus => Open,
+        // PC audio link: asking the local networks who receives, closing
+        // pairing and forgetting a PC change nothing others could use
+        Method::PcLinkScan { .. } | Method::PcLinkPairingClose | Method::PcLinkForget { .. } => Open,
+        // Lets another PC pair and then play to this one; pairs the
+        // service with any PC the client names
+        Method::PcLinkPairingOpen | Method::PcLinkPair { .. } => Admin,
         // Connects the service to any device the client names
         Method::OutputsAdd { .. } => Admin,
         // Only headphones added already

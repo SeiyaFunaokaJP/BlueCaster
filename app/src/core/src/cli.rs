@@ -88,7 +88,8 @@ Usage: bluecaster-core --cli [-d XX:XX:XX:XX:XX:XX] [options]
   --sbc-alloc <method>  SBC / SBC XQ allocation: loudness (default), snr
   --sbc-mode <mode>     SBC channel mode: joint_stereo (default), stereo,
                         mono (dual channel: -c sbcxq)
-  --sbc-bitpool <n>     SBC / SBC XQ bitpool (default: by quality)
+  --sbc-bitpool <n>     SBC / SBC XQ bitpool (default: by quality); above
+                        53 (up to 250) as developer mode's override
   --afh <policy>        auto, off or Wi-Fi channels to avoid such as 6,11;
                         blend-mild, blend-medium, blend-strong
   --remote-sink <host[:port]|auto>
@@ -274,6 +275,12 @@ PC audio link (developer tool):
                         'pc link: <state>' lines until --duration or Ctrl+C
   --pc-link-port <port> the UDP port: with --pc-link-send the receiving PC's,
                         with -m pc_link the one listened on (default 51210)
+  --pc-link-key <hex>   with --pc-link-send and -m pc_link: a test pairing, the
+                        same 64 hex digits on both PCs, in place of pairing
+                        them. Without it: the PCs paired in the settings folder
+  --pc-link-pairing     with -m pc_link: opens pairing and prints its code
+  --pc-link-pair <code> with --pc-link-send: pairs with the PC at <host> first,
+                        with the code it shows (kept in the settings folder)
 
 More headphones (developer tool):
   --also <address>[,<address>]
@@ -455,6 +462,15 @@ struct Args {
     pc_link_send: Option<String>,
     /// --pc-link-port (None: ipc::PC_LINK_PORT)
     pc_link_port: Option<u16>,
+    /// --pc-link-key: the test pairing's key
+    pc_link_key: Option<[u8; 32]>,
+    /// --pc-link-pairing: -m pc_link opens pairing
+    pc_link_pairing: bool,
+    /// --pc-link-pair: --pc-link-send pairs first with this code
+    pc_link_pair: Option<String>,
+    /// --pc-link-mic (hidden, tests): --pc-link-send asks for the receiving
+    /// PC's headset microphone and plays it on this output (or WAV file)
+    pc_link_mic: Option<String>,
 }
 
 /// More headphones (developer tool) options
@@ -662,6 +678,10 @@ fn parse(args: &[String]) -> Result<Args, String> {
         also: AlsoArgs::default(),
         pc_link_send: None,
         pc_link_port: None,
+        pc_link_key: None,
+        pc_link_pairing: false,
+        pc_link_pair: None,
+        pc_link_mic: None,
     };
     let mut it = args.iter().peekable();
     let value = |it: &mut std::iter::Peekable<std::slice::Iter<String>>, name: &str| {
@@ -736,8 +756,8 @@ fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--sbc-bitpool" => {
                 a.sbc_bitpool = value(&mut it, "--sbc-bitpool")?.parse().map_err(|_| "bad --sbc-bitpool")?;
-                if !(2..=53).contains(&a.sbc_bitpool) {
-                    return Err("--sbc-bitpool takes 2 to 53".into());
+                if !(2..=codec::sbc::SBC_HIGH_MAX_BITPOOL).contains(&a.sbc_bitpool) {
+                    return Err("--sbc-bitpool takes 2 to 250".into());
                 }
             }
             "--afh" => a.afh = Some(value(&mut it, "--afh")?),
@@ -858,6 +878,13 @@ fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--hci-tcp" => a.hci_tcp = Some(value(&mut it, "--hci-tcp")?),
             "--pc-link-send" => a.pc_link_send = Some(value(&mut it, "--pc-link-send")?),
+            "--pc-link-key" => {
+                let v = value(&mut it, "--pc-link-key")?;
+                a.pc_link_key = Some(parse_key(&v).ok_or("--pc-link-key takes 64 hex digits")?);
+            }
+            "--pc-link-pairing" => a.pc_link_pairing = true,
+            "--pc-link-pair" => a.pc_link_pair = Some(value(&mut it, "--pc-link-pair")?),
+            "--pc-link-mic" => a.pc_link_mic = Some(value(&mut it, "--pc-link-mic")?),
             "--pc-link-port" => {
                 let v = value(&mut it, "--pc-link-port")?;
                 a.pc_link_port = Some(v.parse().map_err(|_| "--pc-link-port takes a port (0 to 65535)")?);
@@ -1071,6 +1098,19 @@ fn parse(args: &[String]) -> Result<Args, String> {
     if a.pc_link_send.as_deref().is_some_and(|h| h.trim().is_empty()) {
         return Err("--pc-link-send needs the receiving PC's address".into());
     }
+    let pc_link = a.pc_link_send.is_some() || a.mode == "pc_link";
+    if !pc_link && a.pc_link_key.is_some() {
+        return Err("--pc-link-key needs --pc-link-send or -m pc_link".into());
+    }
+    if (a.pc_link_pair.is_some() || a.pc_link_mic.is_some()) && a.pc_link_send.is_none() {
+        return Err("--pc-link-pair and --pc-link-mic need --pc-link-send".into());
+    }
+    if a.pc_link_pairing && a.mode != "pc_link" {
+        return Err("--pc-link-pairing needs -m pc_link".into());
+    }
+    if a.pc_link_key.is_some() && (a.pc_link_pair.is_some() || a.pc_link_pairing) {
+        return Err("--pc-link-key is a test pairing: not with --pc-link-pair or --pc-link-pairing".into());
+    }
     if a.asha.aids.is_empty() && (a.asha.delay_ms != 0 || a.asha.volume.is_some()) {
         return Err("--asha-delay and --asha-volume need --asha".into());
     }
@@ -1184,6 +1224,11 @@ pub fn run(args: &[String]) -> i32 {
         },
         tx,
     ));
+    // A bitpool above 53 is developer mode's override (issue #839); the
+    // service has applied the saved settings' by now
+    if a.sbc_bitpool > 53 {
+        codec::dev::set_overrides(codec::dev::DevOverrides { sbc_high_bitpool: true, ..codec::dev::overrides() });
+    }
     // --sink-hci-tcp: the tool's own process on the emulator's second
     // virtual controller (also for sink.start over --ipc)
     service.set_sink_tcp(a.sink_hci_tcp.clone());
@@ -2079,11 +2124,38 @@ fn sink_run(a: &Args, service: &Service, running: &AtomicBool) -> i32 {
     0
 }
 
+/// --pc-link-key: 64 hex digits (either case) as 32 bytes
+fn parse_key(text: &str) -> Option<[u8; 32]> {
+    let text = text.trim().as_bytes();
+    if text.len() != 64 {
+        return None;
+    }
+    let mut key = [0u8; 32];
+    for (out, pair) in key.iter_mut().zip(text.as_chunks::<2>().0) {
+        let digit = |c: u8| (c as char).to_digit(16);
+        *out = (digit(pair[0])? << 4 | digit(pair[1])?) as u8;
+    }
+    Some(key)
+}
+
 /// -m pc_link: the PC audio link receives on --pc-link-port for the
-/// stream's source, whatever the settings say
+/// stream's source, whatever the settings say: from the PCs paired in the
+/// settings folder, and the test pairing's PC with --pc-link-key
 fn pc_link_receive(a: &Args, service: &Service) {
     let port = a.pc_link_port.unwrap_or(ipc::PC_LINK_PORT);
-    service.pc_link_force(bluecaster_core::pc_link::Config::Receive { port });
+    let link = service.pc_link();
+    let (me, pairings) = match (a.pc_link_key, link.identity()) {
+        (Some(key), _) => bluecaster_core::pc_link::test_receive(key),
+        (None, Some(me)) => (me, link.stored_pairings()),
+        (None, None) => {
+            eoutln!("pc link: error.pc_link_keys_unreadable");
+            return;
+        }
+    };
+    if a.pc_link_key.is_none() && pairings.is_empty() && !a.pc_link_pairing {
+        eoutln!("pc link: no PC paired in the settings folder (pair with --pc-link-pairing, or use --pc-link-key)");
+    }
+    service.pc_link_force(bluecaster_core::pc_link::Config::Receive { port, me, pairings });
     // Bound within moments, or the error shows in the state
     let until = Instant::now() + Duration::from_secs(2);
     while service.pc_link_port().is_none() && Instant::now() < until {
@@ -2094,18 +2166,77 @@ fn pc_link_receive(a: &Args, service: &Service) {
         (None, Some(e)) => eoutln!("pc link: {}", e.key),
         (None, None) => eoutln!("pc link: not listening yet"),
     }
+    if a.pc_link_pairing {
+        match link.pairing_open() {
+            Ok(c) => outln!("pc link: pairing code {} for {} s", c.code, c.seconds_left),
+            Err((_, key)) => eoutln!("pc link: pairing: {key}"),
+        }
+    }
+}
+
+/// --pc-link-send's pairing: the test pairing (--pc-link-key), or the one
+/// kept in the settings folder (made first with --pc-link-pair); None after
+/// printing why there is none
+fn pc_link_pairing(
+    a: &Args,
+    host: &str,
+    port: u16,
+    link: &bluecaster_core::pc_link::PcLink,
+) -> Option<(lan_audio::Identity, lan_audio::Pairing)> {
+    if let Some(key) = a.pc_link_key {
+        return Some(bluecaster_core::pc_link::test_send(key));
+    }
+    let dir = bluecaster_core::paths::config_dir();
+    if let Some(code) = &a.pc_link_pair {
+        // The PC at the address says who it is
+        let found = bluecaster_core::pc_link::resolve(host, port)
+            .and_then(|at| lan_audio::probe(&[at], Duration::from_secs(2)).into_iter().next());
+        let Some(found) = found else {
+            eoutln!("pc link: pairing: error.pc_link_not_found");
+            return None;
+        };
+        match link.pair(&lan_audio::id_to_hex(&found.id), code, Some(host), port) {
+            Ok(_) => outln!("pc link: paired"),
+            Err(f) => {
+                eoutln!("pc link: pairing: {}", f.codes().1);
+                return None;
+            }
+        }
+    }
+    let s = bluecaster_core::settings::Settings::load(&dir).pc_link;
+    let to =
+        if s.send_to.trim().is_empty() { s.paired.last().map(|p| p.id.clone()).unwrap_or_default() } else { s.send_to };
+    match (link.paired_with(&to), link.identity()) {
+        (Some(p), Some(me)) => Some((me, p)),
+        (Some(_), None) => {
+            eoutln!("pc link: error.pc_link_keys_unreadable");
+            None
+        }
+        (None, _) => {
+            eoutln!("pc link: no PC paired in the settings folder (pair with --pc-link-pair, or use --pc-link-key)");
+            None
+        }
+    }
 }
 
 /// --pc-link-send: this PC's audio (or the test tone) to another PC until
 /// --duration or Ctrl+C, without a service or Bluetooth; the exit code
 fn pc_link_send(a: &Args, host: &str, running: &AtomicBool) -> i32 {
-    use bluecaster_core::pc_link::{Config, PcLink, SendSource};
+    use bluecaster_core::pc_link::{Config, FileOwner, MicConfig, PcLink, SendSource};
     bluecaster_core::measure::set_signal(a.test_signal);
     let source = if a.test_tone { SendSource::TestTone } else { SendSource::Loopback };
     let port = a.pc_link_port.unwrap_or(ipc::PC_LINK_PORT);
     let (tx, rx) = mpsc::channel();
     let link = PcLink::default();
-    link.force(Config::Send { host: host.trim().to_string(), port, source }, &tx);
+    let dir = bluecaster_core::paths::config_dir();
+    link.set_store(&dir, std::sync::Arc::new(FileOwner::new(&dir, |_| {})));
+    let Some((me, pairing)) = pc_link_pairing(a, host, port, &link) else { return 2 };
+    // The test switch: a path ending in .wav is a file written here
+    let output = a.pc_link_mic.clone().unwrap_or_default();
+    let file = output.to_ascii_lowercase().ends_with(".wav");
+    let mic = MicConfig { on: a.pc_link_mic.is_some(), output, file };
+    let config = Config::Send { host: host.trim().to_string(), port, source, me, pairing: Some(pairing), mic };
+    link.force(config, &tx);
     outln!("pc link: sending {} to port {port}", if a.test_tone { "the test tone" } else { "this PC's audio" });
     let started = Instant::now();
     let mut last = String::new();
@@ -2115,9 +2246,10 @@ fn pc_link_send(a: &Args, host: &str, running: &AtomicBool) -> i32 {
         let _ = rx.recv_timeout(Duration::from_millis(100));
         status = link.status();
         let Some(s) = status.as_ref() else { break };
-        let line = match &s.error {
-            Some(e) => format!("error {}", e.key),
-            None => format!("sending, answered {}", s.answered),
+        let line = match (&s.error, &s.mic_error) {
+            (Some(e), _) => format!("error {}", e.key),
+            (None, Some(m)) => format!("sending, answered {}, microphone {}", s.answered, m.key),
+            (None, None) => format!("sending, answered {}", s.answered),
         };
         if line != last {
             outln!("pc link: {line}");
@@ -2126,6 +2258,14 @@ fn pc_link_send(a: &Args, host: &str, running: &AtomicBool) -> i32 {
         if s.error.is_none() && last_stats.is_none_or(|t: Instant| t.elapsed() >= Duration::from_secs(1)) {
             last_stats = Some(Instant::now());
             outln!("pc link: stats: {} packets, {} lost", s.packets, s.lost);
+            if a.pc_link_mic.is_some() {
+                outln!(
+                    "pc link: microphone: arriving {}, {} packets, {} lost",
+                    s.mic_arriving,
+                    s.mic_packets,
+                    s.mic_lost
+                );
+            }
         }
         if a.duration.is_some_and(|d| started.elapsed() >= Duration::from_secs(d)) {
             outln!("\n--duration {} s reached", a.duration.unwrap_or_default());
@@ -2135,6 +2275,9 @@ fn pc_link_send(a: &Args, host: &str, running: &AtomicBool) -> i32 {
     link.stop();
     if let Some(s) = status {
         outln!("pc link: totals: {} packets, {} lost, answered {}", s.packets, s.lost, s.answered);
+        if a.pc_link_mic.is_some() {
+            outln!("pc link: microphone totals: {} packets, {} lost", s.mic_packets, s.mic_lost);
+        }
     }
     0
 }
@@ -2973,7 +3116,7 @@ fn le_run(a: &Args, service: &Service, running: &Arc<AtomicBool>) -> i32 {
         let target = mic_target.as_ref()?;
         let dsp = bluecaster_core::MicDsp::new();
         bluecaster_core::apply_mic_processing(&dsp, &a.mic_processing);
-        match bluecaster_core::start_mic(started, target, n, dsp) {
+        match bluecaster_core::start_mic(started, target, n, dsp, None) {
             Ok(Some(m)) => {
                 outln!("Microphone: LC3 at {} Hz -> {}", m.rate(), m.target());
                 Some(m)
@@ -3214,6 +3357,24 @@ mod tests {
     }
 
     #[test]
+    fn the_pc_link_takes_a_test_key_or_the_stored_pairings() {
+        let key = "00112233445566778899aabbccddeeff00112233445566778899AABBCCDDEEFF";
+        let a = parse(&args(&format!("--cli --pc-link-send 127.0.0.1 --pc-link-key {key} --test-tone"))).unwrap();
+        assert_eq!(a.pc_link_key.map(|k| (k[0], k[15], k[31])), Some((0x00, 0xff, 0xff)));
+        // Without a key: the stored pairings
+        assert!(parse(&args("--cli --pc-link-send 127.0.0.1 --test-tone")).is_ok());
+        let a = parse(&args("--cli --pc-link-send 127.0.0.1 --pc-link-pair 123456 --pc-link-mic m.wav")).unwrap();
+        assert_eq!((a.pc_link_pair.as_deref(), a.pc_link_mic.as_deref()), (Some("123456"), Some("m.wav")));
+        assert!(parse(&args("--cli -m pc_link --pc-link-pairing")).unwrap().pc_link_pairing);
+        assert!(parse(&args("--cli --pc-link-pairing --test-tone")).is_err(), "pairing without -m pc_link");
+        assert!(parse(&args("--cli -m pc_link --pc-link-pair 123456")).is_err(), "pair without a host");
+        assert!(parse(&args(&format!("--cli -m pc_link --pc-link-pairing --pc-link-key {key}"))).is_err());
+        assert!(parse(&args(&format!("--cli --pc-link-key {key} --test-tone"))).is_err(), "a key alone");
+        assert!(parse(&args("--cli --pc-link-send 127.0.0.1 --pc-link-key 0011")).is_err(), "too short");
+        assert_eq!(parse_key(&"g".repeat(64)), None);
+    }
+
+    #[test]
     fn hearing_aids_alone_or_beside_a_device() {
         let a = parse(&args("--cli --asha 00:A2:D0:00:00:22,00:A2:D0:00:00:23 --test-tone")).unwrap();
         assert_eq!(a.asha.aids, ["00:A2:D0:00:00:22", "00:A2:D0:00:00:23"]);
@@ -3304,10 +3465,13 @@ mod tests {
             "--sbc-alloc max",
             "--sbc-mode auto",
             "--sbc-mode dual_channel",
-            "--sbc-bitpool 60",
+            "--sbc-bitpool 1",
+            "--sbc-bitpool 251",
         ] {
             assert!(parse(&args(&format!("--cli {bad}"))).is_err(), "{bad}");
         }
+        // Above 53 as developer mode's override (issue #839)
+        assert_eq!(parse(&args("--cli --sbc-bitpool 250")).unwrap().sbc_bitpool, 250);
     }
 
     #[test]

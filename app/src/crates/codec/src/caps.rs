@@ -231,6 +231,7 @@ const SBC_ALLOC_LOUDNESS: u8 = 0x01;
 /// so a sink taking up to 39 (Moto buds+, issue #86) streams XQ at 39.
 pub const SBC_XQ_MIN_MAX_BITPOOL: u8 = 29;
 /// The local SBC SEP's largest bitpool
+#[cfg(test)]
 const SBC_MAX_BITPOOL: u8 = 53;
 
 /// A remote SEP's SBC capabilities (the bitmaps of BTstack's
@@ -1580,12 +1581,9 @@ impl RemoteCaps {
                 // bitpool of the rate, within the sink's range; the encoder's
                 // bitpool (by quality) is never above it.
                 // Its settings not held to the sink's list: up to 53 as SBC
-                // (issue #86)
-                let cap = if kind == CodecKind::SbcXq && !self.sbc_unlisted {
-                    sbc::xq_max_bitpool(sample_rate)
-                } else {
-                    SBC_MAX_BITPOOL
-                };
+                // (issue #86). Both up to 250 with the developer override
+                // (issue #839)
+                let cap = sbc::max_bitpool(kind, sample_rate, self.sbc_unlisted);
                 // The profile's minimum bitpool, when set, raises the
                 // minimum within that range (the encoder never goes below it)
                 let (min_bitpool, max_bitpool) = self.sbc_bitpool_range(cap);

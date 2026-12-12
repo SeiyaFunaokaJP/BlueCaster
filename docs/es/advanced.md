@@ -56,6 +56,9 @@ La pantalla **Desarrollador** sirve para probar dispositivos y resolver problema
 - **Ignorar la tasa de bits máxima del dispositivo**: todos los códecs funcionan a la tasa de bits de la calidad elegida aunque el dispositivo anuncie un máximo inferior (la tasa de bits de LHDC V5, AAC u Opus 05, o el bitpool de SBC).
   - La pantalla **Códecs** ofrece entonces todas las calidades y bitpools.
   - Por encima de su máximo, un dispositivo puede cortarse o quedarse en silencio.
+- **Permitir bitpool SBC superior a 53**: el bitpool de SBC y SBC XQ puede subir hasta el máximo que anuncia el dispositivo (250 como mucho), en lugar de quedarse en 53. Sirve para probar cómo responde un dispositivo a tasas de bits altas.
+  - Auto mantiene el bitpool habitual. Para usar un bitpool más alto, ajústelo con el botón **…** de la tarjeta SBC o SBC XQ.
+  - Si una trama SBC no cabe en un paquete multimedia, BlueCaster baja el bitpool hasta que la trama quepa.
 - **ABR más rápido y con tasas de bits más altas**: con ABR activado, LHDC V5 sube por encima de 400 kbps, hasta 1000 kbps o el máximo del dispositivo.
   - Por encima de 400 kbps, LHDC V5 baja de nivel en nivel cuando la conexión tiene problemas.
   - LDAC sube la calidad un nivel por segundo en lugar de cada 2 a 6 segundos.

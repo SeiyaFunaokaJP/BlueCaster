@@ -55,6 +55,9 @@ The **Developer** screen is for testing devices and troubleshooting. Some of its
 - **Ignore the device's peak bit rate**: every codec runs at the bit rate of the chosen quality, even when the device lists a lower maximum (the bit rate of LHDC V5, AAC or Opus 05, or the SBC bitpool).
   - The **Codecs** screen then offers every quality and bitpool.
   - A device may drop out or go silent above its maximum.
+- **Allow SBC bitpool above 53**: the SBC and SBC XQ bitpool can go up to the device's listed maximum (at most 250) instead of 53. Use it to test how a device handles high bit rates.
+  - Auto keeps the usual bitpool. Set a higher bitpool with the **…** button on the SBC or SBC XQ card.
+  - If one SBC frame would not fit in a media packet, BlueCaster lowers the bitpool until it fits.
 - **Faster ABR with higher bit rates**: with ABR on, LHDC V5 climbs above 400 kbps, up to 1000 kbps or the device's maximum.
   - Above 400 kbps, LHDC V5 steps down one level at a time when the connection struggles.
   - LDAC raises quality one step per second, instead of every 2 to 6 seconds.
@@ -108,7 +111,7 @@ Plays the stream on more headphones at the same time (see [More Headphones](#mor
 
 ### PC audio link {#developer-pc-link}
 
-Plays other PCs' audio on this PC's headphones over your home network (see [PC Audio Link](#pc-audio-link)).
+Plays other PCs' audio on this PC's headphones over your home network. The PCs pair once with a code (see [PC Audio Link](#pc-audio-link)).
 
 ### Chip {#developer-chip}
 
@@ -485,20 +488,46 @@ From the command line: `bluecaster-core.exe --cli -d <address> --also <address>[
 
 ## PC Audio Link {#pc-audio-link}
 
-Hear other PCs on the headphones connected to this PC. Each PC sends what it plays over your home network. Up to 4 PCs can send to one PC.
+Hear other PCs on the headphones connected to this PC. Each PC sends what it plays over your home network. Apps on those PCs can also use the headphones' microphone. Up to 4 PCs can send to one PC.
 
-- On every PC, turn on **Settings > Developer mode**, then **Developer > Features > PC audio link**.
-- On the PC with the headphones, choose **Play other PCs' audio** in **Tools > PC audio link**. When Windows asks, allow BlueCaster through Windows Firewall.
-- On each other PC, choose **Send this PC's audio**, then enter the receiving PC's IP address or PC name under **Receiving PC**. The tool shows **Connected to the receiving PC** once that PC answers.
-- All PCs use port 51210 unless you change **Port**. Use the same port on every PC.
+Pair the PCs once with a code, as you would a Bluetooth device:
+
+1. On every PC, turn on **Settings > Developer mode**, then **Developer > Features > PC audio link**.
+2. On the PC with the headphones, choose **Play other PCs' audio** in **Tools > PC audio link**. When Windows asks, allow BlueCaster through Windows Firewall.
+3. On that PC, select **Allow a new PC** under **Paired PCs**. A 6-digit code appears and stays valid for 2 minutes.
+4. On the sending PC, choose **Send this PC's audio**, then select **Search** under **Receiving PCs on the network**.
+5. Select **Pair** next to the receiving PC, enter the code, and select **Pair** again. The tool shows **Connected to the receiving PC** once the audio is flowing.
+
+More about pairing:
+
+- Pairing closes after 3 wrong codes or 2 minutes. Select **Allow a new PC** again to get a new code.
+- The code appears only in the window where you selected **Allow a new PC**. If you closed that window, select **Get a new code**. The old code then stops working.
+- Both PCs remember the pairing. **Remove** under **Paired PCs** forgets a PC only on the PC where you select it. To unpair two PCs completely, select **Remove** on both.
+- A PC paired with several receiving PCs sends to the one chosen under **Send to**.
+- The audio between paired PCs is encrypted. A PC that isn't paired can't send audio or hear the microphone.
+- While a PC is set to **Play other PCs' audio**, other PCs on the local network can see its PC name when they search.
+
+Some networks block searches between PCs. If the receiving PC doesn't appear in the list, enter its IP address or PC name under **Receiving PC's address**, then select **Search** again. The sending PC then always connects to that address.
+
+All PCs use port 51210 unless you change **Port**. Use the same port on every PC.
+
+**Playback.**
+
 - On the receiving PC, the other PCs' audio plays on the Windows default output and mixes with that PC's own sound. With the usual Output Source, the headphones play both.
 - To send one PC's audio straight to the headphones, choose **Received from another PC** as the device's Output Source on **Audio Devices**. Then only the first PC to send audio plays.
 - The sending PC keeps playing through its own speakers, unless its default output is muted or is a virtual device.
 - The audio arrives about 50 to 100 ms later than the sending PC's own sound.
-- The sending PC shows the packets sent and lost. The receiving PC lists each sending PC with its packet counts and whether that PC is playing.
+- Surround sound is mixed down to stereo on the sending PC.
+- The sending PC shows where it found the receiving PC, and the packets sent and lost. The receiving PC lists each sending PC with its packet counts and whether that PC is playing.
 
-{: .warning }
-The audio is not encrypted, and any PC on the network can send to the receiving PC. Use the PC audio link only on your home network.
+**Microphone.** Apps on the sending PC can use the headphones' microphone, for example for a call:
+
+- On the sending PC, turn on **Use the headphones' microphone on this PC**.
+- Under **Microphone for apps**, choose a virtual cable. The list uses the same cable names as your apps. In the app, choose the same cable as the microphone.
+- If you choose a virtual cable, the sending PC uses the microphone only while an app on that PC records from the cable. With **Default output**, the sending PC uses the microphone as long as **Use the headphones' microphone on this PC** is on.
+- The sending PC shows whether the microphone audio is arriving. The receiving PC marks each PC that uses the microphone.
+- With the headphones' microphone set to **Auto** on the receiving PC's **Audio Devices**, the headphones switch to call quality while a sending PC uses the microphone. Music sounds worse until the sending PC stops using the microphone.
+- The receiving PC's microphone adjustments (gain, noise suppression) don't apply to the audio sent to other PCs.
 
 ## Services and Pairing Keys {#shared-pairing}
 

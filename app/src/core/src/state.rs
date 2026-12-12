@@ -354,6 +354,8 @@ fn to_ipc_profile(p: &CoreProfile, legacy: u16) -> Profile {
         hearing_aid_delay_ms: p.hearing_aid_delay_ms,
         hearing_aid_volume: p.hearing_aid_volume,
         le_low_latency: p.le_low_latency,
+        le_game: p.le_game,
+        mic_gain_db: p.mic_gain_db,
         le_preset: p.le_preset.clone(),
         le_call_preset: p.le_call_preset.clone(),
         le_call_game: p.le_call_game,
@@ -425,6 +427,75 @@ fn from_ipc_codec_values(v: &ipc::CodecValues) -> profiles::CodecValues {
     }
 }
 
+/// The last microphone recording of Measurements: its file name and length
+static MIC_RECORDING: std::sync::Mutex<Option<(String, f32)>> = std::sync::Mutex::new(None);
+
+/// measure.mic_monitor's and measure.mic_record's answer
+fn mic_tools() -> ipc::MeasureMic {
+    use pipeline::mic_monitor as m;
+    let running = m::recording();
+    let (recording, recorded_s) = match &running {
+        Some((path, secs)) => (path.file_name().map(|n| n.to_string_lossy().into_owned()), *secs as f32),
+        None => {
+            MIC_RECORDING.lock().unwrap_or_else(|e| e.into_inner()).clone().map_or((None, 0.0), |(n, s)| (Some(n), s))
+        }
+    };
+    ipc::MeasureMic {
+        monitor: m::monitor_on(),
+        monitor_db: m::monitor_db(),
+        recording,
+        recording_on: running.is_some(),
+        recorded_s,
+        gain_db: m::gain_db(),
+        frames: pipeline::le_rx::running_counters().map(|c| ipc::MeasureMicFrames {
+            decoded: c.decoded,
+            concealed: c.concealed,
+            late: c.late,
+        }),
+    }
+}
+
+/// measure.mic_record: a WAV file of the headset microphone in `dir`
+/// starts (`on`) or the one running ends
+fn mic_record(dir: &std::path::Path, on: bool) -> Result<ipc::MeasureMic, ErrorInfo> {
+    use pipeline::mic_monitor as m;
+    if let Some(done) = m::stop_recording() {
+        match done {
+            Ok((path, secs)) => {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                tracing::info!("measurements: microphone recorded to {name} ({secs:.1} s)");
+                *MIC_RECORDING.lock().unwrap_or_else(|e| e.into_inner()) = Some((name, secs as f32));
+            }
+            Err(e) => tracing::warn!("measurements: the microphone recording did not finish: {e}"),
+        }
+    }
+    if on {
+        let stamp = paths::local_stamp();
+        let path = dir.join(format!("mic-{stamp}.wav"));
+        m::start_recording(&path).map_err(|e| {
+            tracing::warn!("measurements: the microphone recording does not start: {e}");
+            ErrorInfo {
+                code: "measure.mic_record_failed".into(),
+                message: Msg { key: "error.measure_mic_record_failed".into(), args: vec![e.to_string()] },
+            }
+        })?;
+        tracing::info!("measurements: recording the microphone");
+    }
+    Ok(mic_tools())
+}
+
+/// The headset microphone's pre-gain in force (Profile.mic_gain_db),
+/// logged when it changes. Only in developer mode (`developer`): its one
+/// control is in Developer > Measurements, so with developer mode off a
+/// saved pre-gain is not applied (0 dB)
+fn set_mic_gain(db: i8, developer: bool) {
+    let db = if developer { db } else { 0 };
+    if pipeline::mic_monitor::gain_db() != db {
+        tracing::info!("microphone pre-gain: {db} dB");
+    }
+    pipeline::mic_monitor::set_gain_db(db);
+}
+
 /// The microphone's processing within the ranges the chain takes (a gate
 /// below its lowest threshold is off)
 fn clamp_mic_processing(p: ipc::MicProcessing) -> ipc::MicProcessing {
@@ -474,6 +545,8 @@ fn merge_profile(base: Option<&CoreProfile>, p: &Profile) -> CoreProfile {
     c.hearing_aid_volume =
         if beside.is_some() { p.hearing_aid_volume.min(0) } else { bluecaster_core::asha::DEFAULT_VOLUME };
     c.le_low_latency = p.le_low_latency;
+    c.le_game = p.le_audio && p.le_game;
+    c.mic_gain_db = p.mic_gain_db.clamp(pipeline::mic_monitor::GAIN_MIN_DB, pipeline::mic_monitor::GAIN_MAX_DB);
     c.le_preset = if p.le_audio { p.le_preset.trim().to_owned() } else { String::new() };
     c.le_call_preset = if p.le_audio { p.le_call_preset.trim().to_owned() } else { String::new() };
     c.le_call_game = p.le_audio && p.le_call_game;
@@ -588,6 +661,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             abr_extended: s.dev_overrides.abr_extended,
             controller_media_max: s.dev_overrides.controller_media_max,
             silence_behind: s.dev_overrides.silence_behind,
+            sbc_high_bitpool: s.dev_overrides.sbc_high_bitpool,
         },
         dev_vendors: s
             .dev_vendors
@@ -682,7 +756,10 @@ fn hifi_cable(devices: &[audio_capture::DeviceInfo]) -> Option<&audio_capture::D
 /// what reaches past the stream (the adapter's transport and raw commands,
 /// keys handed to Windows, logging, vendor protocols, the tools that show
 /// keys or install drivers, the shared radio), the chip, its firmware and
-/// radio settings, the receiver host.
+/// radio settings, the receiver host, the PC audio link's role, PC sent to,
+/// address, port and microphone output (receiving lets paired PCs play
+/// into the headphones and take their microphone, sending takes this PC's
+/// audio off the machine).
 /// Not the adapter to use (or the Auracast adapter): a choice among the
 /// adapters an administrator already gave to BlueCaster. Not developer
 /// mode's overrides of the codec and the stream ([`stream_only_dev`]):
@@ -703,6 +780,11 @@ pub(crate) fn admin_settings_change(base: &CoreSettings, s: &Settings) -> bool {
         || m.shared_radio_enabled != base.shared_radio_enabled
         || m.shared_radio_adapter != base.shared_radio_adapter
         || m.shared_radio_peers != base.shared_radio_peers
+        || m.pc_link.role != base.pc_link.role
+        || m.pc_link.send_to != base.pc_link.send_to
+        || m.pc_link.host != base.pc_link.host
+        || m.pc_link.port != base.pc_link.port
+        || m.pc_link.mic_output != base.pc_link.mic_output
 }
 
 /// `m` with the developer settings that change only the codec and the
@@ -831,7 +913,10 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
     c.all_audio_devices = s.all_audio_devices;
     c.debug_mode = s.developer_mode;
     c.dev_features = s.dev_features;
+    // The paired PCs are the core's: kept whatever the client sends
+    let paired = std::mem::take(&mut c.pc_link.paired);
     c.pc_link.clone_from(&s.pc_link);
+    c.pc_link.paired = paired;
     c.shared_radio_enabled = s.shared_radio_enabled;
     c.shared_radio_adapter.clone_from(&s.shared_radio_adapter);
     c.shared_radio_peers = shared_radio_peers(&s.shared_radio_peers);
@@ -861,6 +946,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         abr_extended: s.dev_overrides.abr_extended,
         controller_media_max: s.dev_overrides.controller_media_max.min(codec::dev::CONTROLLER_MEDIA_MAX),
         silence_behind: s.dev_overrides.silence_behind,
+        sbc_high_bitpool: s.dev_overrides.sbc_high_bitpool,
     };
     // Known vendors and options only, defaults left out
     c.dev_vendors = s
@@ -2445,6 +2531,8 @@ fn voice_line(lang: &str, codec: &str) -> String {
         "msbc" => tr("codec.msbc", "mSBC"),
         "lc3_swb" => tr("codec.lc3_swb", "LC3"),
         "lc3" => "LC3".to_string(),
+        // a vendor codec over LE Audio (Game Mode's microphone)
+        "le" => tr("codec.le_game", "Game Mode"),
         other => other.to_string(),
     };
     bluecaster_core::messages::format_printf(&tr("status.voice_codec", "Voice: %s"), &[name])
@@ -3474,6 +3562,7 @@ impl CoreState {
         let (eq, mic) = p.call_sound(stream.voice.as_ref());
         media_eq::apply((!self.eq_off(&p.device_address)).then_some(&eq));
         self.service.set_mic_processing(mic);
+        set_mic_gain(p.mic_gain_db, self.service.settings().debug_mode);
     }
 
     /// A service event (from its thread)
@@ -3717,6 +3806,13 @@ impl CoreState {
                 let v = self.service.pc_link_status();
                 if v != s.pc_link {
                     self.publish(Event::PcLink(v));
+                }
+                // The link changed its list of paired PCs (a PC paired or
+                // was forgotten): saved already, the clients hear of it
+                let now = self.service.settings();
+                if now.pc_link.paired != s.settings.pc_link.paired || now.pc_link.send_to != s.settings.pc_link.send_to
+                {
+                    self.publish(Event::Settings(to_ipc_settings(&now)));
                 }
                 return;
             }
@@ -4668,6 +4764,9 @@ impl CoreState {
         // but for another source, which needs nothing of the link
         if processing_only && restart_after_save(&s.stream, &key) {
             self.service.set_mic_processing(call_mic);
+        }
+        if restart_after_save(&s.stream, &key) {
+            set_mic_gain(in_order.mic_gain_db, self.service.settings().debug_mode);
         }
         let order_keeps_codec = order_only && !restart_for_order(&s.stream, &in_order, auto_select);
         let headset = headset_change(&s.stream, before.as_ref(), &in_order);
@@ -5776,6 +5875,8 @@ impl CoreState {
                         delay_match: a.delay.map(|d| d.score as f32),
                         recorder,
                         second,
+                        mic: a.mic.map(side),
+                        mic_tools: mic_tools(),
                     }))
                 }))
                 .await
@@ -5787,6 +5888,19 @@ impl CoreState {
             Method::MeasureSecondOutput { device } => {
                 self.developer_only()?;
                 blocking(Box::new(move |me| Ok(json(&me.measure_second(device.as_deref())?)))).await
+            }
+            Method::MeasureMicMonitor { on, level_db } => {
+                self.developer_only()?;
+                if on != pipeline::mic_monitor::monitor_on() {
+                    tracing::info!("measurements: microphone monitor {}", if on { "on" } else { "off" });
+                }
+                pipeline::mic_monitor::set_monitor(on, level_db);
+                Ok(json(&mic_tools()))
+            }
+            Method::MeasureMicRecord { on } => {
+                self.developer_only()?;
+                let dir = self.config_dir().join("measurements");
+                blocking(Box::new(move |_| Ok(json(&mic_record(&dir, on)?)))).await
             }
             Method::AuracastReceivers => {
                 self.developer_only()?;
@@ -5942,6 +6056,17 @@ impl CoreState {
                         let (_, s) = me.snapshot();
                         let list = profiles::load(&me.config_dir());
                         let now = me.service.settings();
+                        // The microphone pre-gain is a developer setting: in
+                        // force with developer mode only. Off, the monitor and
+                        // the recording of Measurements end too
+                        let gain = s.stream.profile.as_deref().and_then(|n| list.iter().find(|p| p.name == n));
+                        set_mic_gain(gain.map_or(0, |p| p.mic_gain_db), now.debug_mode);
+                        if !now.debug_mode {
+                            pipeline::mic_monitor::set_monitor(false, pipeline::mic_monitor::monitor_db());
+                            if let Err(e) = mic_record(&me.config_dir().join("measurements"), false) {
+                                tracing::warn!("developer mode off: {}", e.message.key);
+                            }
+                        }
                         let saved_on = |p: &&CoreProfile| {
                             !p.le_audio && p.headset_mic_mode() == HeadsetMic::On && !p.mic_device_id.is_empty()
                         };
@@ -6452,6 +6577,49 @@ impl CoreState {
                 .await
             }
             Method::SinkStatus => Ok(json(&self.service.sink_status())),
+            // PC audio link: discovery and pairing block for seconds (worker
+            // threads; the link keeps one scan and one pairing at a time)
+            Method::PcLinkScan { host } => {
+                self.developer_only()?;
+                blocking(Box::new(move |me| {
+                    let port = me.service.settings().pc_link.port;
+                    Ok(json(&me.service.pc_link().scan(port, host.as_deref())))
+                }))
+                .await
+            }
+            Method::PcLinkPairingOpen => {
+                self.developer_only()?;
+                // The code goes to this client only, and is wiped here
+                // once it is in the answer
+                let mut open = self.service.pc_link().pairing_open().map_err(|(code, key)| err(code, key))?;
+                let answer = json(&open);
+                zeroize::Zeroize::zeroize(&mut open.code);
+                Ok(answer)
+            }
+            Method::PcLinkPairingClose => {
+                self.developer_only()?;
+                self.service.pc_link().pairing_close();
+                Ok(Value::Null)
+            }
+            Method::PcLinkPair { id, code, host } => {
+                self.developer_only()?;
+                blocking(Box::new(move |me| {
+                    let port = me.service.settings().pc_link.port;
+                    me.service.pc_link().pair(&id, &code, host.as_deref(), port).map(|p| json(&p)).map_err(|f| {
+                        let (code, key) = f.codes();
+                        err(code, key)
+                    })
+                }))
+                .await
+            }
+            Method::PcLinkForget { id } => {
+                self.developer_only()?;
+                blocking(Box::new(move |me| {
+                    me.service.pc_link().forget(&id);
+                    Ok(Value::Null)
+                }))
+                .await
+            }
             Method::OutputsAdd { address } => {
                 self.developer_only()?;
                 if !self.service.settings().multi_output() {
@@ -9439,6 +9607,48 @@ mod tests {
         assert!(merge_settings(&on, &ui).hid_host);
         ui.hid_host = false;
         assert!(!merge_settings(&on, &ui).hid_host);
+    }
+
+    #[test]
+    fn the_pc_links_role_target_and_microphone_output_need_an_administrator() {
+        let base = CoreSettings { debug_mode: true, ..CoreSettings::default() };
+        let ui = to_ipc_settings(&base);
+        assert!(!admin_settings_change(&base, &ui));
+        type Change = fn(&mut ipc::PcLinkSettings);
+        let changes: [(&str, Change); 5] = [
+            ("role", |p| p.role = "receive".into()),
+            ("send_to", |p| p.send_to = "ab".repeat(16)),
+            ("host", |p| p.host = "10.0.0.2".into()),
+            ("port", |p| p.port = 50_000),
+            ("mic_output", |p| p.mic_output = r"C:\Windows\x.wav".into()),
+        ];
+        for (name, change) in changes {
+            let mut ui = to_ipc_settings(&base);
+            change(&mut ui.pc_link);
+            assert!(admin_settings_change(&base, &ui), "{name}");
+        }
+        // The microphone on or off is the user's own
+        let mut ui = to_ipc_settings(&base);
+        ui.pc_link.mic = true;
+        assert!(!admin_settings_change(&base, &ui));
+    }
+
+    #[test]
+    fn settings_set_keeps_the_cores_paired_pcs() {
+        let pc = |n: &str| ipc::PcLinkPaired { id: n.repeat(32), name: format!("PC {n}") };
+        let mut base = CoreSettings { debug_mode: true, ..CoreSettings::default() };
+        base.pc_link.paired = vec![pc("a"), pc("b")];
+        // A client that adds one, drops one, or sends none: the core's list
+        let mut ui = to_ipc_settings(&base);
+        ui.pc_link.paired = vec![pc("a"), pc("c")];
+        ui.pc_link.role = "send".into();
+        ui.pc_link.send_to = "b".repeat(32);
+        let merged = merge_settings(&base, &ui);
+        assert_eq!(merged.pc_link.paired, [pc("a"), pc("b")]);
+        // The rest of the link's settings are the client's
+        assert_eq!((merged.pc_link.role.as_str(), merged.pc_link.send_to.as_str()), ("send", "b".repeat(32).as_str()));
+        ui.pc_link.paired.clear();
+        assert_eq!(merge_settings(&base, &ui).pc_link.paired, [pc("a"), pc("b")]);
     }
 
     #[test]

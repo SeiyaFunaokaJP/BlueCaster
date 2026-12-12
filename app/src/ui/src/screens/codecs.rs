@@ -1160,6 +1160,7 @@ impl DeviceCodecs {
             sbc_caps: sbc_caps_for_settings(known_sbc_caps(&snap.devices, &e.address), dev),
             developer: s.developer_mode,
             match_source: s.developer_mode && s.dev_overrides.match_source,
+            sbc_high_bitpool: s.developer_mode && s.dev_overrides.sbc_high_bitpool,
             source_format,
             device_name: e.name.clone(),
             address: e.address.clone(),
@@ -1960,7 +1961,10 @@ impl DeviceCodecs {
             ui_model::view::codecs::HEARING_AID_CARDS.iter().map(|c| (*c, None, false)).collect()
         } else if e.le_audio {
             let off = ui_model::profile::device_modes(&snap.settings, &e.address).codecs_off;
-            le_cards(&off).into_iter().map(|(c, hidden)| (c, None, hidden)).collect()
+            le_cards(&snap.settings, &off, le_presets::card_of(&shown))
+                .into_iter()
+                .map(|(c, hidden)| (c, None, hidden))
+                .collect()
         } else {
             call_cards(&mic.listed_calls, mic.call_codec.as_deref(), hide())
                 .into_iter()
@@ -2057,7 +2061,7 @@ impl Render for DeviceCodecs {
             self.fixed_grid = false;
             let n_le = self.twin.as_ref().map_or(0, |t| {
                 let off = ui_model::profile::device_modes(&snap.settings, &e.address).codecs_off;
-                t.read(cx).current.as_ref().map_or(0, |_| le_cards(&off).len())
+                t.read(cx).current.as_ref().map_or(0, |_| le_cards(&snap.settings, &off, "").len())
             });
             let n_music =
                 device_cards(snap, &e, hide(), snap.settings.auto_codec, self.drag_order.as_deref()).cards.len() + n_le;

@@ -56,6 +56,9 @@ A tela **Desenvolvedor** serve para testar dispositivos e solucionar problemas. 
 - **Ignorar a taxa de bits máxima do dispositivo**: todos os codecs usam a taxa de bits da qualidade escolhida, mesmo quando o dispositivo informa um máximo menor (a taxa de bits do LHDC V5, do AAC ou do Opus 05, ou o bitpool do SBC).
   - A tela **Codecs** passa então a oferecer todas as qualidades e todos os bitpools.
   - Acima do máximo, o dispositivo pode ter cortes ou ficar sem som.
+- **Permitir bitpool SBC acima de 53**: o bitpool do SBC e do SBC XQ pode subir até o máximo informado pelo dispositivo (no máximo 250), em vez de parar em 53. Use esta opção para testar como um dispositivo lida com taxas de bits altas.
+  - O modo Automático mantém o bitpool habitual. Para usar um bitpool maior, defina-o com o botão **…** do cartão SBC ou SBC XQ.
+  - Se um quadro SBC não couber em um pacote de mídia, o BlueCaster reduz o bitpool até o quadro caber.
 - **ABR mais rápida com taxas de bits maiores**: com a ABR ativada, o LHDC V5 passa de 400 kbps, até 1000 kbps ou o máximo do dispositivo.
   - Acima de 400 kbps, o LHDC V5 desce um nível por vez quando a conexão piora.
   - O LDAC aumenta a qualidade um nível por segundo, em vez de a cada 2 a 6 segundos.
