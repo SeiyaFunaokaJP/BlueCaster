@@ -1569,13 +1569,24 @@ def run_le_case(args, case, port):
     failures = []
 
     port = free_port(port)
+    # The bonding run's links stay out of the sinks' captures
+    first_link = ['--capture-from-link', '2'] if case.bond_first else []
     sink = start_sink(port, sink_capture, os.path.join(out, 'sink.log'), 'emu_le_audio_sink.py',
-                      ['--layout', case.layout] + case.sink_args)
+                      ['--layout', case.layout] + case.sink_args + first_link)
     addresses = sink.ready_line.split('sinks=')[1].split(',')
     try:
         env = dict(os.environ, BLUECASTER_CONFIG_DIR=os.path.join(out, 'config'))  # isolated bonds
         if any(a in case.bluecaster_args for a in ('--session-agent', '--capture-agent')):
             env['BLUECASTER_INSTANCE'] = f'emu-le-{case.name}-{port}'  # its own agent pipe
+        if case.bond_first:
+            first = [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--le-audio', '-d', addresses[0]]
+            for a in addresses[1:]:
+                first += ['--le-device', a]
+            first += ['--test-tone', '--duration', '4']
+            with open(os.path.join(out, 'first.log'), 'w', encoding='utf-8', errors='replace') as log:
+                first_rc = subprocess.run(first, stdout=log, stderr=subprocess.STDOUT, env=env, timeout=120).returncode
+            if first_rc != 0:
+                failures.append(f'the bonding run exited with {first_rc} (see first.log)')
         cmd = [args.bluecaster, '--cli', '--hci-tcp', f'127.0.0.1:{port}', '--le-audio', '-d', addresses[0]]
         for a in ([] if case.first_address_only else addresses[1:]):
             cmd += ['--le-device', a]
