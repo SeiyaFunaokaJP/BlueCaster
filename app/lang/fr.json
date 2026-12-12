@@ -501,7 +501,7 @@
   "ui.dev.feature_developer_codecs": "Codec Opus (PipeWire)",
   "ui.dev.feature_pairing_keys": "Afficher les clés d'association",
   "ui.dev.feature_services": "Afficher les services",
-  "ui.dev.feature_chip_tools": "Outils de la puce",
+  "ui.dev.feature_chip_tools": "Outils de la puce et adaptateurs non pris en charge",
   "ui.dev.feature_tray_battery": "Afficher le niveau de batterie sur l'icône de la zone de notification",
   "ui.dev.feature_realtek_package_patch": "Utiliser le firmware du pilote de l'adaptateur pour les puces Realtek autres que RTL8761B",
   "ui.dev.vendors_intro": "Protocoles propres aux fabricants d'écouteurs. Les changements s'appliquent au prochain démarrage du flux.",
