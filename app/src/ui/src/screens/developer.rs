@@ -1444,13 +1444,6 @@ fn debug_sections() -> Vec<Section> {
                 ),
                 num(Num::MtkRegister, "ui.dev.mtk_register", Some("ui.dev.mtk_register_hint")),
                 num(Num::MtkQueue, "ui.dev.mtk_iso_queue", None),
-                switch(
-                    "dev-le-short-prefill",
-                    "ui.dev.le_short_prefill",
-                    Some("ui.dev.le_short_prefill_hint"),
-                    |s| s.dev_debug.le_short_prefill,
-                    |s, v| s.dev_debug.le_short_prefill = v,
-                ),
             ],
         ),
         // LE Audio stream experiments: the CIG's latency, RTN and packing,

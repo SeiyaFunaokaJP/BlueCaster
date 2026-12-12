@@ -293,6 +293,19 @@ pub(crate) fn queue_depth(iso_packets: u8, cis: usize) -> u8 {
     queue_depth_within(iso_packets, cis, depth_limit())
 }
 
+/// The unicast jitter buffer's prefill base: the SDU sets the CIS sender
+/// hands over ahead of real time ([`lead_sets`]), fewer when the controller
+/// queues fewer per CIS; 1 at least
+pub(crate) fn cis_prefill_base(iso_packets: u8, cis: usize) -> u8 {
+    prefill_base(queue_depth(iso_packets, cis), lead_sets())
+}
+
+/// [`cis_prefill_base`] of a controller queue of `depth` SDUs per CIS and a
+/// sender `lead` sets ahead
+fn prefill_base(depth: u8, lead: u64) -> u8 {
+    depth.max(1).min(u8::try_from(lead).unwrap_or(u8::MAX))
+}
+
 /// The most SDUs one of `cis` CIS may have queued in the controller: its
 /// share of the ISO buffers, at most [`MAX_CIS_QUEUE_DEPTH`] (on MediaTek's:
 /// [`MEDIATEK_QUEUE_DEPTH`] or the Debug setting); 0: not even one per CIS
@@ -3251,6 +3264,20 @@ mod tests {
         assert_eq!(depth_limit_for(false, 6), QUEUE_DEPTH);
         assert_eq!(depth_limit_for(true, 0), MEDIATEK_QUEUE_DEPTH);
         assert_eq!(depth_limit_for(true, 2), 2);
+    }
+
+    /// Issue #828: a MediaTek controller queues 12 SDUs per CIS, the sender
+    /// hands over 2 ahead; the prefill held 100 ms more than it needed
+    #[test]
+    fn cis_prefill_follows_the_lead_not_the_controller_queue() {
+        assert_eq!(prefill_base(MEDIATEK_QUEUE_DEPTH, LEAD_SETS), 2);
+        assert_eq!(prefill_base(QUEUE_DEPTH, LEAD_SETS), QUEUE_DEPTH.min(2));
+        // Developer > Debug's "Frames sent ahead"
+        assert_eq!(prefill_base(MEDIATEK_QUEUE_DEPTH, 4), 4);
+        assert_eq!(prefill_base(MEDIATEK_QUEUE_DEPTH, 1), 1);
+        // Fewer ISO buffers than the lead, or none
+        assert_eq!(prefill_base(1, LEAD_SETS), 1);
+        assert_eq!(prefill_base(0, LEAD_SETS), 1);
     }
 
     #[test]
