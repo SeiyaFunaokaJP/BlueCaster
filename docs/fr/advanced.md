@@ -56,6 +56,9 @@ L'écran **Développeur** sert à tester des appareils et à résoudre des probl
 - **Ignorer le débit maximal de l'appareil** : chaque codec fonctionne au débit de la qualité choisie, même si l'appareil annonce un maximum plus bas (le débit de LHDC V5, d'AAC ou d'Opus 05, ou le bitpool SBC).
   - L'écran **Codecs** propose alors toutes les qualités et tous les bitpools.
   - Au-delà de son maximum, un appareil peut décrocher ou devenir muet.
+- **Autoriser un bitpool SBC supérieur à 53** : le bitpool de SBC et SBC XQ peut monter jusqu'au maximum annoncé par l'appareil (250 au plus), au lieu de 53. Cette option permet de tester la réaction d'un appareil aux débits élevés.
+  - Auto conserve le bitpool habituel. Pour un bitpool plus élevé, utilisez le bouton **…** de la carte SBC ou SBC XQ.
+  - Si une trame SBC ne tient pas dans un paquet média, BlueCaster réduit le bitpool jusqu'à ce que la trame tienne.
 - **ABR plus rapide, avec des débits plus élevés** : avec l'ABR activé, LHDC V5 monte au-delà de 400 kbps, jusqu'à 1000 kbps ou jusqu'au maximum de l'appareil.
   - Au-delà de 400 kbps, LHDC V5 redescend d'un niveau à la fois quand la connexion faiblit.
   - LDAC augmente la qualité d'un niveau par seconde, au lieu de toutes les 2 à 6 secondes.

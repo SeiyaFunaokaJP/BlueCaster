@@ -276,6 +276,9 @@ CONFIG_PATTERN = {  # bluecaster_decode's "Configuration :" line
     # SBC XQ not held to the sink's list (issue #86): up to SBC's 53
     'sbcxq-bp53': r'SBC \d+ Hz, dual channel, 16 blocks, 8 subbands, loudness, bitpool 2-53$',
     'sbc-bp28': r'SBC \d+ Hz, joint stereo, 16 blocks, 8 subbands, loudness, bitpool 2-28$',
+    # Developer mode's bitpool above 53 (issue #839): up to the sink's 250
+    'sbc-bp250': r'SBC \d+ Hz, joint stereo, 16 blocks, 8 subbands, loudness, bitpool 2-250$',
+    'sbcxq-bp250': r'SBC \d+ Hz, dual channel, 16 blocks, 8 subbands, loudness, bitpool 2-250$',
     # A profile's SBC frame setup (--sbc-*), in the configuration and every frame
     'sbc-8b-4sb-snr': r'SBC \d+ Hz, joint stereo, 8 blocks, 4 subbands, SNR, bitpool 2-53$',
     'sbc-stereo-12b': r'SBC 44100 Hz, stereo, 12 blocks, 8 subbands, loudness, bitpool 2-53$',
@@ -374,6 +377,13 @@ NEGOTIATION = {
     'sbcxq-bp45': ('sbcxq', ['--sbc-max-bitpool', '45'], 'sbcxq-bp45', ['--rate', '44100']),
     # Its card's "Show only options it supports" off: bitpool 53 (issue #86)
     'sbcxq-unlisted-53': ('sbcxq', [], 'sbcxq-bp53', ['--unlisted-options', '--sbc-bitpool', '53']),
+    # A sink that lists bitpool 250 (AirPods): 53 as usual, up to 250 only
+    # with developer mode's override (issue #839; the CLI turns it on for a
+    # --sbc-bitpool above 53)
+    'sbc-sink-bp250': ('sbc', ['--codecs', 'sbc', '--sbc-max-bitpool', '250'], 'sbc', []),
+    'sbc-bp250-high': ('sbc', ['--codecs', 'sbc', '--sbc-max-bitpool', '250'], 'sbc-bp250', ['--sbc-bitpool', '200']),
+    'sbcxq-bp250-high': ('sbcxq', ['--codecs', 'sbc', '--sbc-max-bitpool', '250'], 'sbcxq-bp250',
+                         ['--sbc-bitpool', '120']),
     # SBC frame setups other than the default (a profile's SBC settings)
     'sbc-8b-4sb-snr': ('sbc', [], 'sbc-8b-4sb-snr', ['--sbc-blocks', '8', '--sbc-subbands', '4', '--sbc-alloc', 'snr']),
     'sbc-stereo-12b': ('sbc', [], 'sbc-stereo-12b',

@@ -1776,6 +1776,10 @@ pub struct DevOverrides {
     /// stream
     #[serde(default)]
     pub silence_behind: bool,
+    /// SBC and SBC XQ bitpools up to the device's largest (at most 250)
+    /// instead of 53. Applies to the next stream
+    #[serde(default)]
+    pub sbc_high_bitpool: bool,
 }
 
 /// le_mode "both": one device's choices (Settings.device_modes)

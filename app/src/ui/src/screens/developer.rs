@@ -1255,6 +1255,13 @@ fn override_sections(snap: &Snapshot) -> Vec<Section> {
                     |s| s.dev_overrides.ignore_sink_max,
                     |s, v| s.dev_overrides.ignore_sink_max = v,
                 ),
+                switch(
+                    "dev-sbc-high-bitpool",
+                    "ui.dev.sbc_high_bitpool",
+                    Some("ui.dev.sbc_high_bitpool_hint"),
+                    |s| s.dev_overrides.sbc_high_bitpool,
+                    |s, v| s.dev_overrides.sbc_high_bitpool = v,
+                ),
             ],
         ),
         Section::keyed(

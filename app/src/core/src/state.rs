@@ -586,6 +586,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             abr_extended: s.dev_overrides.abr_extended,
             controller_media_max: s.dev_overrides.controller_media_max,
             silence_behind: s.dev_overrides.silence_behind,
+            sbc_high_bitpool: s.dev_overrides.sbc_high_bitpool,
         },
         dev_vendors: s
             .dev_vendors
@@ -859,6 +860,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         abr_extended: s.dev_overrides.abr_extended,
         controller_media_max: s.dev_overrides.controller_media_max.min(codec::dev::CONTROLLER_MEDIA_MAX),
         silence_behind: s.dev_overrides.silence_behind,
+        sbc_high_bitpool: s.dev_overrides.sbc_high_bitpool,
     };
     // Known vendors and options only, defaults left out
     c.dev_vendors = s

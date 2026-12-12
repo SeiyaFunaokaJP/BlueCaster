@@ -393,6 +393,7 @@ fn props<'a>(snap: &'a Snapshot, device: &'a Device, sbc: Option<&'a ipc::SbcDev
         sbc_caps: sbc,
         developer: snap.settings.developer_mode,
         match_source: false,
+        sbc_high_bitpool: false,
         source_format: None,
         device_name: &device.name,
     }
@@ -817,11 +818,18 @@ fn abr_does_not_carry_between_sbc_sbc_xq_and_ldac() {
 #[test]
 fn the_bitpool_range_goes_up_to_sbcs_53_when_not_held_to_the_devices_list() {
     // The SBC XQ bitpool range
-    assert_eq!(bitpool_range("sbcxq", None, 48000, false), BitpoolRange { min: 2, max: 43 });
-    assert_eq!(bitpool_range("sbcxq", None, 48000, true), BitpoolRange { min: 2, max: 53 });
-    assert_eq!(bitpool_range("sbc", None, 48000, true), BitpoolRange { min: 2, max: 53 });
+    assert_eq!(bitpool_range("sbcxq", None, 48000, false, false), BitpoolRange { min: 2, max: 43 });
+    assert_eq!(bitpool_range("sbcxq", None, 48000, true, false), BitpoolRange { min: 2, max: 53 });
+    assert_eq!(bitpool_range("sbc", None, 48000, true, false), BitpoolRange { min: 2, max: 53 });
     let capped = ipc::SbcDeviceCaps { min_bitpool: 10, max_bitpool: 39, ..xm5_sbc() };
-    assert_eq!(bitpool_range("sbc", Some(&capped), 48000, false), BitpoolRange { min: 10, max: 39 });
+    assert_eq!(bitpool_range("sbc", Some(&capped), 48000, false, false), BitpoolRange { min: 10, max: 39 });
+    // The developer override (issue #839): up to the device's maximum, at
+    // most 250, for SBC and SBC XQ
+    let wide = ipc::SbcDeviceCaps { min_bitpool: 2, max_bitpool: 250, ..xm5_sbc() };
+    assert_eq!(bitpool_range("sbc", Some(&wide), 48000, false, true), BitpoolRange { min: 2, max: 250 });
+    assert_eq!(bitpool_range("sbcxq", Some(&wide), 48000, false, true), BitpoolRange { min: 2, max: 250 });
+    assert_eq!(bitpool_range("sbc", Some(&capped), 48000, false, true), BitpoolRange { min: 10, max: 39 });
+    assert_eq!(bitpool_range("sbc", Some(&wide), 48000, false, false), BitpoolRange { min: 2, max: 53 });
 }
 
 // ---- the microphone's codec (headset microphone, LE Audio) ----

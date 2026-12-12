@@ -48,4 +48,9 @@ controller_media_max: number,
  * Silence fill runs half a device period behind. Applies to the next
  * stream
  */
-silence_behind: boolean, };
+silence_behind: boolean, 
+/**
+ * SBC and SBC XQ bitpools up to the device's largest (at most 250)
+ * instead of 53. Applies to the next stream
+ */
+sbc_high_bitpool: boolean, };
