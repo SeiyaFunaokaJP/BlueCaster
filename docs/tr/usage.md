@@ -662,6 +662,7 @@ aptX Adaptive, gerçek kulaklıklarla 48 kHz ve 96 kHz'de doğrulanmıştır ([#
 - **Biçim**: 48 kHz stereo, 24 bit. Otomatik mod 48 kHz akış yapar.
 - **96 kHz**: Yalnızca Yüksek kalitede ve codec'in ayarlarında seçtiğinizde (CLI'da `--rate 96000`). Ayarlar 96 kHz'i yalnızca bu hızı listeleyen kulaklıklar (aptX Adaptive R2) için sunar.
 - **Kulaklıklar**: R1 alıcıları (örneğin B&W Px7 S2e) ve R2 alıcıları.
+- **Ses yoksa**: Kulaklık bağlanıyor ama ses vermiyorsa codec'in ayarlarında **Kaynak zamanlamalı** seçeneğini açın (bkz. [Kaynak zamanlamalı](advanced#aptx-adaptive-source-timed)).
 
 | Kalite (**...** / `-q`) | R1 alıcıları | R2 alıcıları | Paketler |
 |:------------------------|:-------------|:-------------|:---------|

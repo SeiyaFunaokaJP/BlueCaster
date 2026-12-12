@@ -136,12 +136,11 @@ Des expériences, toutes désactivées par défaut. Sous **Clés d'association e
 
 ### aptX Adaptive: Horodatée par la source {#aptx-adaptive-source-timed}
 
-L’option **Horodatée par la source**, dans les réglages d’aptX Adaptive et d’aptX Adaptive LL, nécessite le mode développeur.
+L’option **Horodatée par la source** se trouve dans les réglages d’aptX Adaptive et d’aptX Adaptive LL. Elle ne nécessite pas le mode développeur.
 
 - Elle sert aux casques qui restent muets en aptX Adaptive, comme le Bose QC Ultra Headphones.
 - BlueCaster indique dans chaque paquet le moment où le jouer, d’après l’horloge de l’adaptateur Bluetooth.
 - L’adaptateur doit pouvoir communiquer cette horloge. Sinon, la diffusion ne démarre pas et le journal en indique la raison.
-- Votre choix reste enregistré, mais n’est pas utilisé tant que le mode développeur est désactivé.
 
 ### Opus (PipeWire) {#opus-pipewire}
 

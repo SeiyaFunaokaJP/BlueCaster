@@ -662,6 +662,7 @@ O aptX Adaptive foi confirmado com fones reais em 48 kHz e 96 kHz ([#86](https:/
 - **Formato**: 48 kHz estéreo, 24 bits. O modo Automático transmite em 48 kHz.
 - **96 kHz**: apenas em Alta, quando você escolhe essa taxa nas configurações do codec (CLI `--rate 96000`). As configurações só oferecem 96 kHz para fones que anunciam essa taxa (aptX Adaptive R2).
 - **Fones de ouvido**: receptores R1 (por exemplo, B&W Px7 S2e) e receptores R2.
+- **Sem som**: se os fones conectam, mas ficam sem som, ative **Sincronizado pela fonte** nas configurações do codec (consulte [Sincronizado pela fonte](advanced#aptx-adaptive-source-timed)).
 
 | Qualidade (**...** / `-q`) | Receptores R1 | Receptores R2 | Pacotes |
 |:---------------------------|:--------------|:--------------|:--------|

@@ -136,12 +136,11 @@ SBC 與 SBC XQ 設定中的 **訊框結構** 需要開發人員模式。
 
 ### aptX Adaptive: 來源端定時 {#aptx-adaptive-source-timed}
 
-aptX Adaptive 和 aptX Adaptive LL 設定中的 **來源端定時** 開關需要開發人員模式。
+**來源端定時** 開關位於 aptX Adaptive 和 aptX Adaptive LL 的設定中，不需要開發人員模式。
 
 - 此開關適用於使用 aptX Adaptive 時沒有聲音的耳機，例如 Bose QC Ultra Headphones。
 - 開啟後，BlueCaster 會依據藍牙介面卡的時鐘，在每個封包中標註播放時間。
 - 介面卡必須能夠回報該時鐘。如果不能，串流不會開始，記錄會說明原因。
-- 關閉開發人員模式期間，您的選擇仍會保存，但不會生效。
 
 ### Opus (PipeWire) {#opus-pipewire}
 

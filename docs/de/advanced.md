@@ -136,12 +136,11 @@ Experimente, alle standardmäßig aus. Unter **Kopplungsschlüssel und Windows**
 
 ### aptX Adaptive: Quellgesteuert {#aptx-adaptive-source-timed}
 
-Der Schalter **Quellgesteuert** in den Einstellungen von aptX Adaptive und aptX Adaptive LL erfordert den Entwicklermodus.
+Der Schalter **Quellgesteuert** befindet sich in den Einstellungen von aptX Adaptive und aptX Adaptive LL. Er benötigt keinen Entwicklermodus.
 
 - Er ist für Kopfhörer gedacht, die mit aptX Adaptive stumm bleiben, etwa die Bose QC Ultra Headphones.
 - BlueCaster versieht jedes Paket mit dem Abspielzeitpunkt nach dem Takt des Bluetooth-Adapters.
 - Der Adapter muss diesen Takt melden können. Kann er das nicht, startet der Stream nicht, und das Protokoll nennt den Grund.
-- Ihre Auswahl bleibt gespeichert, wird aber nicht verwendet, solange der Entwicklermodus ausgeschaltet ist.
 
 ### Opus (PipeWire) {#opus-pipewire}
 

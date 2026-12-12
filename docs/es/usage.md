@@ -662,6 +662,7 @@ aptX Adaptive está confirmado con auriculares reales a 48 kHz y a 96 kHz ([#86]
 - **Formato**: 48 kHz estéreo, 24 bits. Automático transmite a 48 kHz.
 - **96 kHz**: solo en Alta, si lo elige en los ajustes del códec (CLI `--rate 96000`). Los ajustes solo ofrecen 96 kHz para auriculares que lo anuncian (aptX Adaptive R2).
 - **Auriculares**: receptores R1 (p. ej. B&W Px7 S2e) y receptores R2.
+- **Sin sonido**: si los auriculares se conectan pero no suenan, active **Temporizado por la fuente** en los ajustes del códec (consulte [Temporizado por la fuente](advanced#aptx-adaptive-source-timed)).
 
 | Calidad (**...** / `-q`) | Receptores R1 | Receptores R2 | Paquetes |
 |:-------------------------|:--------------|:--------------|:---------|

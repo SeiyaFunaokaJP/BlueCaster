@@ -662,6 +662,7 @@ aptX Adaptive ist mit echten Kopfhörern bei 48 kHz und 96 kHz bestätigt ([#86]
 - **Format**: 48 kHz Stereo, 24 Bit. Automatisch streamt 48 kHz.
 - **96 kHz**: nur in Hoch, wenn Sie es in den Einstellungen des Codecs wählen (CLI `--rate 96000`). Die Einstellungen bieten 96 kHz nur bei Kopfhörern an, die es aufführen (aptX Adaptive R2).
 - **Kopfhörer**: R1-Senken (z. B. B&W Px7 S2e) und R2-Senken.
+- **Kein Ton**: Wenn die Kopfhörer verbunden sind, aber stumm bleiben, schalten Sie in den Einstellungen des Codecs **Quellgesteuert** ein (siehe [Quellgesteuert](advanced#aptx-adaptive-source-timed)).
 
 | Qualität (**...** / `-q`) | R1-Senken | R2-Senken | Pakete |
 |:-------------------------|:----------|:----------|:-------|

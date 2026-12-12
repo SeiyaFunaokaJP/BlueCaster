@@ -814,7 +814,7 @@ pub struct SettingsView {
     pub vbr: Option<bool>,
     pub low_latency: Option<bool>,
     /// aptX Adaptive's source timing, on both its cards (LL's is aptX
-    /// Adaptive too). Developer mode: only then is it used
+    /// Adaptive too), with or without developer mode (issue #671)
     pub source_timed: Option<bool>,
     pub bitpool: Option<BitpoolView>,
     /// Developer mode: blocks, subbands, allocation (and SBC's channel mode)
@@ -1073,7 +1073,7 @@ pub fn settings_view(v: &CodecChoice, props: &SettingsProps) -> SettingsView {
         abr: spec.abr.then_some(v.abr),
         vbr: spec.vbr.then_some(v.abr),
         low_latency: low_latency_offered(&v.codec, listed_caps).then_some(v.lhdcv5_low_latency),
-        source_timed: (props.developer && codec_key(&v.codec) == "aptxad").then_some(v.aptxad_source_timed),
+        source_timed: (codec_key(&v.codec) == "aptxad").then_some(v.aptxad_source_timed),
         bitpool,
         frame,
         channel_mode,
