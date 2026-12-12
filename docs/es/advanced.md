@@ -70,7 +70,7 @@ Todos estos ajustes están desactivados de forma predeterminada y se aplican al 
 
 ### Fabricantes {#developer-vendors}
 
-Fabricantes define si BlueCaster usa los protocolos propios de los auriculares: Huawei para LDAC, OPPO para Hi-Res, vivo para LE Audio y AirPods para la batería y el control de ruido (consulte [Códecs](usage#codecs)).
+Fabricantes define si BlueCaster usa los protocolos propios de los auriculares: Huawei para LDAC y baja latencia, OPPO para Hi-Res, vivo para LE Audio y AirPods para la batería y el control de ruido (consulte [Códecs](usage#codecs)).
 
 - Cada fabricante tiene **Protocolo del fabricante**:
   - **Automático** (el valor predeterminado): auriculares que indican ese fabricante, sea cual sea su nombre
@@ -518,7 +518,7 @@ Todas las opciones de `bluecaster-core.exe --cli` (uso básico: [Modo CLI](usage
 | `--rate <hz>` | Frecuencia de muestreo de captura (predeterminado: 48 kHz, u otra frecuencia que anuncie el dispositivo si no tiene 48 kHz) |
 | `--bits <16\|24>` | Profundidad de bits (predeterminado: 24 si el códec la transporta) |
 | `--max-packet <bytes>` | Tamaño máximo del paquete multimedia, 679-1679, predeterminado 1005 (consulte [Tamaño máximo del paquete multimedia](#max-packet)) |
-| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | Estructura de las tramas de SBC / SBC XQ: bloques 4/8/12/16 (predeterminado 16), subbandas 4/8 (predeterminado 8), asignación `loudness` (predeterminado) o `snr`, bitpool (predeterminado: según la calidad) |
+| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | Estructura de las tramas de SBC / SBC XQ: bloques 4/8/12/16 (predeterminado 16), subbandas 4/8 (predeterminado 8), asignación `loudness` (predeterminado) o `snr`, bitpool (predeterminado: según la calidad; por encima de 53 requiere `--unlisted-options`) |
 | `--sbc-mode <mode>` | Modo de canal de SBC: `joint_stereo` (predeterminado), `stereo`, `mono` (el canal dual es `-c sbcxq`) |
 | `--afh <auto\|off\|6,11>` | Clasificación de canales AFH del host (consulte [Calidad del enlace y AFH](usage#link-quality)) |
 | `--remote-sink <host[:port]\|auto>` | Mostrar lo que recibe el receptor par; sin `-d`, transmitir a ese receptor (consulte [Prueba con receptor par](#receiver)) |

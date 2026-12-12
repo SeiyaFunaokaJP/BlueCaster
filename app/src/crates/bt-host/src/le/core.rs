@@ -2393,6 +2393,12 @@ impl<'a> LeCtx<'a> {
             for p in le_audio::presets::game_presets() {
                 presets.add(p);
             }
+            // Its microphone (developer test, game_codec.json)
+            if let Some(octets) = crate::le::bap::game_mic() {
+                for p in le_audio::presets::game_mic_presets(octets) {
+                    presets.add(p);
+                }
+            }
         }
         *self.core.shared.supported_presets.lock().unwrap_or_else(|e| e.into_inner()) =
             le_audio::plan::supported_presets(&devs, &presets);
@@ -3090,6 +3096,7 @@ impl LeCore {
             crate::le_import::apply(stack, imported);
         }
         self.server.check_stored_client_configs(stack);
+        self.run(stack, |ctx| ctx.each_module(|m, ctx| m.on_bonds_loaded(ctx)));
     }
 
     /// The run loop has stopped (v1 Core::stack_deinit): the modules'

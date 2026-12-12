@@ -70,7 +70,7 @@ Bu ayarların tümü varsayılan olarak kapalıdır ve bir sonraki akış başla
 
 ### Üreticiler {#developer-vendors}
 
-Üreticiler sekmesi, BlueCaster'ın kulak içi kulaklıkların kendi protokollerini kullanıp kullanmayacağını belirler: LDAC için Huawei, Hi-Res için OPPO, LE Audio için vivo, pil ve gürültü denetimi için AirPods (bkz. [Codec'ler](usage#codecs)).
+Üreticiler sekmesi, BlueCaster'ın kulak içi kulaklıkların kendi protokollerini kullanıp kullanmayacağını belirler: LDAC ve düşük gecikme için Huawei, Hi-Res için OPPO, LE Audio için vivo, pil ve gürültü denetimi için AirPods (bkz. [Codec'ler](usage#codecs)).
 
 - Her üreticinin bir **Üretici protokolü** ayarı vardır:
   - **Otomatik** (varsayılan): Adı ne olursa olsun, üreticisi olarak bu üreticiyi bildiren kulak içi kulaklıklar
@@ -518,7 +518,7 @@ Bu anahtarlara sahip olan herkes cihazın kimliğine bürünebilir. Anahtarları
 | `--rate <hz>` | Yakalama örnekleme hızı (varsayılan: 48 kHz veya cihazda 48 kHz yoksa cihazın bildirdiği başka bir hız) |
 | `--bits <16\|24>` | Bit derinliği (varsayılan: codec destekliyorsa 24) |
 | `--max-packet <bytes>` | En büyük medya paketi boyutu, 679-1679, varsayılan 1005 (bkz. [En büyük medya paketi boyutu](#max-packet)) |
-| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ çerçeve ayarları: bloklar 4/8/12/16 (varsayılan 16), alt bantlar 4/8 (varsayılan 8), bit ayırma `loudness` (varsayılan) veya `snr`, bitpool (varsayılan: kaliteye göre) |
+| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ çerçeve ayarları: bloklar 4/8/12/16 (varsayılan 16), alt bantlar 4/8 (varsayılan 8), bit ayırma `loudness` (varsayılan) veya `snr`, bitpool (varsayılan: kaliteye göre; 53'ün üzeri için `--unlisted-options` gerekir) |
 | `--sbc-mode <mode>` | SBC kanal modu: `joint_stereo` (varsayılan), `stereo`, `mono` (dual channel için `-c sbcxq`) |
 | `--afh <auto\|off\|6,11>` | AFH ana bilgisayar kanal sınıflandırması (bkz. [Bağlantı kalitesi ve AFH](usage#link-quality)) |
 | `--remote-sink <host[:port]\|auto>` | Eş alıcının ne aldığını gösterir; `-d` olmadan o alıcıya akış yapar (bkz. [Eş alıcı testi](#receiver)) |

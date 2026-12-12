@@ -90,6 +90,7 @@ Con la selección automática desactivada, haga clic en una tarjeta para elegir 
 - Los cambios se aplican al instante. Para el códec en uso, el dispositivo se reconecta, salvo con un cambio de **Bitpool**.
 - Cada códec conserva sus propios ajustes. aptX Adaptive y aptX Adaptive LL también los conservan por separado.
 - Solo se ofrece lo que admite el códec y lo que anunció el dispositivo. Desactive **Mostrar solo opciones que admite *dispositivo*** para verlo todo, marcado *(no compatible)*. El dispositivo puede rechazar esas opciones adicionales. Al volver a activar el interruptor, todo lo que el dispositivo no anunció vuelve a Automático.
+  - Con el interruptor desactivado, el bitpool de SBC y SBC XQ llega hasta 250 en lugar de 53. Así puede probar cómo responde el dispositivo a tasas de bits altas. Si una trama SBC no cabe en un paquete multimedia, BlueCaster reduce el bitpool hasta que quepa. Subir el bitpool por encima de 53 puede hacer que el dispositivo se reconecte.
 
 | Ajuste | Códecs | Opciones |
 |:-------|:-------|:---------|
@@ -338,7 +339,7 @@ Un adaptador que BlueCaster no puede usar (algunos modelos de MediaTek y Qualcom
 | Métodos abreviados de teclado | **Restablecer el retraso del audio**: **Ninguno** (el valor predeterminado), **Ctrl+Alt+R**, **Ctrl+Alt+S**, **Ctrl+Shift+F9** o **Ctrl+Alt+F12**. El método abreviado funciona en todas las aplicaciones, también en los juegos (consulte [Retardo que aumenta](#growing-delay)) |
 | Notificaciones | **Notificar cuando se conecta un dispositivo** (activado de forma predeterminada); **Avisar cuando la batería esté baja**: **Por debajo del 20%** (el valor predeterminado), **Por debajo del 10%**, **Por debajo del 5%** o **Nunca**, una vez por conexión |
 | Actualizaciones | **Buscar actualizaciones**, **Buscar actualizaciones al iniciar**, **Incluir versiones preliminares al buscar actualizaciones**, **Actualizar ahora** (consulte [Actualizaciones](#updates)) |
-| Avanzado | **Modo de desarrollador** (consulte [Opciones avanzadas y modo de desarrollador](advanced#developer-mode)), **Abrir la carpeta de configuración**, **Ejecutar la configuración inicial** |
+| Avanzado | **Modo de desarrollador** (consulte [Opciones avanzadas y modo de desarrollador](advanced#developer-mode)), **Abrir la carpeta de configuración**, **Ejecutar la configuración inicial**, **Crear copia**, **Restaurar**, **Restablecer todos los ajustes** |
 
 **Salir de BlueCaster** está al final de la página. **Acerca de** muestra la versión, las licencias y el diálogo de los cables de audio virtuales.
 
@@ -395,6 +396,16 @@ BlueCaster guarda su configuración, los dispositivos guardados, los emparejamie
 
 {: .warning }
 No ejecute BlueCaster en dos instalaciones con la misma carpeta a la vez.
+
+## Copia de seguridad, restauración y restablecimiento {#backup}
+
+**Configuración > Copia de seguridad** guarda sus ajustes, perfiles, dispositivos guardados y archivos de firmware en un solo archivo .zip.
+
+- **Crear copia** pregunta dónde guardar el archivo. Active **Incluir emparejamientos** para conservar también los emparejamientos de sus auriculares. Las claves de emparejamiento siguen cifradas, así que solo la misma cuenta de Windows puede restaurarlas.
+- **Restaurar** abre una copia de seguridad y muestra cuándo se creó. La restauración reemplaza sus ajustes y dispositivos guardados actuales, y también los emparejamientos si la copia los incluye. Los emparejamientos que no están en la copia se conservan. No se puede restaurar una copia de una versión más reciente de BlueCaster.
+- **Restablecer todos los ajustes** elimina sus ajustes, perfiles, dispositivos guardados y emparejamientos. Tendrá que volver a emparejar sus auriculares. Los archivos de firmware, los registros y el controlador del adaptador se conservan. **Crear copia primero** guarda una copia de seguridad antes del restablecimiento.
+
+La transmisión se detiene durante una restauración o un restablecimiento, y BlueCaster se reinicia automáticamente. Los registros no forman parte de una copia de seguridad.
 
 ## Modo CLI {#cli-mode}
 

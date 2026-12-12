@@ -70,7 +70,7 @@ Todas essas opções vêm desativadas por padrão e entram em vigor quando a pr�
 
 ### Fabricantes {#developer-vendors}
 
-Em Fabricantes, você define se o BlueCaster usa os protocolos próprios dos fones: Huawei para LDAC, OPPO para Hi-Res, vivo para LE Audio e AirPods para bateria e controle de ruído (consulte [Codecs](usage#codecs)).
+Em Fabricantes, você define se o BlueCaster usa os protocolos próprios dos fones: Huawei para LDAC e baixa latência, OPPO para Hi-Res, vivo para LE Audio e AirPods para bateria e controle de ruído (consulte [Codecs](usage#codecs)).
 
 - Cada fabricante tem **Protocolo do fabricante**:
   - **Automático** (o padrão): fones que se identificam como desse fabricante, seja qual for o nome deles
@@ -518,7 +518,7 @@ Todas as opções de `bluecaster-core.exe --cli` (uso básico: [Modo CLI](usage#
 | `--rate <hz>` | Taxa de amostragem da captura (padrão: 48 kHz, ou outra taxa que o dispositivo informe, se ele não tiver 48 kHz) |
 | `--bits <16\|24>` | Profundidade de bits (padrão: 24 quando o codec suporta) |
 | `--max-packet <bytes>` | Tamanho máximo do pacote de mídia, 679-1679, padrão 1005 (consulte [Tamanho máximo do pacote de mídia](#max-packet)) |
-| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | Configuração de quadros do SBC / SBC XQ: blocos 4/8/12/16 (padrão 16), sub-bandas 4/8 (padrão 8), alocação `loudness` (padrão) ou `snr`, bitpool (padrão: de acordo com a qualidade) |
+| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | Configuração de quadros do SBC / SBC XQ: blocos 4/8/12/16 (padrão 16), sub-bandas 4/8 (padrão 8), alocação `loudness` (padrão) ou `snr`, bitpool (padrão: de acordo com a qualidade; acima de 53 requer `--unlisted-options`) |
 | `--sbc-mode <mode>` | Modo de canal do SBC: `joint_stereo` (padrão), `stereo`, `mono` (o canal duplo é `-c sbcxq`) |
 | `--afh <auto\|off\|6,11>` | Classificação de canais AFH pelo host (consulte [Qualidade da conexão e AFH](usage#link-quality)) |
 | `--remote-sink <host[:port]\|auto>` | Mostrar o que o receptor remoto recebe; sem `-d`, transmitir para esse receptor (consulte [Teste com receptor remoto](#receiver)) |

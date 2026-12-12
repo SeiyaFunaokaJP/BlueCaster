@@ -90,6 +90,7 @@ Karttaki **...** o codec'in ayarlarını açar. Otomatik seçim bu ayarları hi�
 - Değişiklikler hemen uygulanır. Kullanılan codec için cihaz yeniden bağlanır; **Bitpool** değişikliği bunun dışındadır.
 - Her codec kendi ayarlarını saklar. aptX Adaptive ve aptX Adaptive LL de ayarlarını ayrı saklar.
 - Ayarlar yalnızca codec'in desteklediği ve cihazın listelediği seçenekleri sunar. Tüm seçenekleri *(desteklenmiyor)* işaretiyle görmek için **Yalnızca *cihaz adı* cihazının desteklediği seçenekleri göster** anahtarını kapatın. Cihaz bu ek seçenekleri reddedebilir. Anahtarı yeniden açtığınızda cihazın listelemediği her şey Otomatik'e döner.
+  - Anahtar kapalıyken SBC ve SBC XQ için bitpool 53 yerine 250'ye kadar çıkar. Böylece cihazın yüksek bit hızlarıyla nasıl başa çıktığını test edebilirsiniz. Bir SBC çerçevesi medya paketine sığmazsa BlueCaster, çerçeve sığana kadar bitpool'u düşürür. Bitpool'u 53'ün üzerine çıkarmak cihazın yeniden bağlanmasına neden olabilir.
 
 | Ayar | Codec'ler | Seçenekler |
 |:-----|:----------|:-----------|
@@ -338,7 +339,7 @@ BlueCaster'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek ve Qualcom
 | Klavye kısayolları | **Ses gecikmesini sıfırla**: **Yok** (varsayılan), **Ctrl+Alt+R**, **Ctrl+Alt+S**, **Ctrl+Shift+F9** veya **Ctrl+Alt+F12**. Kısayol, oyunlar dahil her uygulamada çalışır (bkz. [Artan gecikme](#growing-delay)) |
 | Bildirimler | **Bir cihaz bağlandığında bildir** (varsayılan olarak açık); **Pil azaldığında bildir**: **%20 altında** (varsayılan), **%10 altında**, **%5 altında** veya **Hiçbir zaman**, her bağlantıda bir kez |
 | Güncelleştirmeler | **Güncelleştirmeleri denetle**, **Başlangıçta güncelleştirmeleri denetle**, **Güncelleştirme denetimine ön sürümleri dahil et**, **Şimdi güncelleştir** (bkz. [Güncelleştirmeler](#updates)) |
-| Gelişmiş | **Geliştirici modu** (bkz. [Gelişmiş özellikler ve geliştirici modu](advanced#developer-mode)), **Ayarlar klasörünü aç**, **Kurulumu başlat** |
+| Gelişmiş | **Geliştirici modu** (bkz. [Gelişmiş özellikler ve geliştirici modu](advanced#developer-mode)), **Ayarlar klasörünü aç**, **Kurulumu başlat**, **Yedekle**, **Geri yükle**, **Tüm ayarları sıfırla** |
 
 **BlueCaster'dan çık** en alttadır. **Hakkında** ekranı sürümü, lisansları ve sanal ses kabloları iletişim kutusunu gösterir.
 
@@ -395,6 +396,16 @@ BlueCaster ayarlarını, kayıtlı cihazlarını, eşleştirmelerini ve günlük
 
 {: .warning }
 BlueCaster'ı aynı klasörü kullanan iki kurulumda aynı anda çalıştırmayın.
+
+## Yedekleme, geri yükleme ve sıfırlama {#backup}
+
+**Ayarlar > Yedekleme**, ayarlarınızı, profillerinizi, kayıtlı cihazlarınızı ve üretici yazılımı dosyalarını tek bir .zip dosyasına kaydeder.
+
+- **Yedekle**, dosyanın nereye kaydedileceğini sorar. Kulaklığınızın eşleştirmelerini de saklamak için **Eşleştirmeleri dahil et** seçeneğini açın. Eşleştirme anahtarları şifreli kalır, bu yüzden bunları yalnızca aynı Windows hesabı geri yükleyebilir.
+- **Geri yükle**, bir yedeği açar ve ne zaman oluşturulduğunu gösterir. Geri yükleme, mevcut ayarlarınızı ve kayıtlı cihazlarınızı, yedekte varsa eşleştirmeleri de bu yedekle değiştirir. Yedekte olmayan eşleştirmeler korunur. BlueCaster'ın daha yeni bir sürümüyle oluşturulan yedek geri yüklenemez.
+- **Tüm ayarları sıfırla**, ayarlarınızı, profillerinizi, kayıtlı cihazlarınızı ve eşleştirmelerinizi kaldırır. Kulaklığınızı yeniden eşleştirmeniz gerekir. Üretici yazılımı dosyaları, günlükler ve bağdaştırıcının sürücüsü korunur. **Önce yedekle**, sıfırlamadan önce bir yedek kaydeder.
+
+Geri yükleme veya sıfırlama sırasında akış durur ve BlueCaster otomatik olarak yeniden başlar. Günlükler yedeğe dahil değildir.
 
 ## CLI modu {#cli-mode}
 

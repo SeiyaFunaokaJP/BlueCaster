@@ -821,6 +821,9 @@ pub(crate) struct Inner {
     le_stream: Mutex<Option<crate::le_stream::LeStreamDetails>>,
     /// The AirPods control channel of the stream, while it runs
     apple: Mutex<Option<crate::vendor::apple::Session>>,
+    /// Huawei earbuds that report low latency, while their stream runs:
+    /// the stack and their address, for a change from Home
+    huawei: Mutex<Option<(Arc<BtHost>, [u8; 6])>>,
     /// An A2DP stream ran on the running stack (issue #84)
     streamed: AtomicBool,
     /// The running adapter has LE Audio's isochronous channels: known once
@@ -878,7 +881,43 @@ pub(crate) struct Inner {
     sink_tcp: Mutex<Option<String>>,
 }
 
+/// The PC audio link's pairings in the service's settings
+struct LinkOwner(std::sync::Weak<Inner>);
+
+impl crate::pc_link::Owner for LinkOwner {
+    fn link_settings(&self) -> ipc::PcLinkSettings {
+        self.0
+            .upgrade()
+            .map(|i| i.settings.lock().unwrap_or_else(|e| e.into_inner()).pc_link.clone())
+            .unwrap_or_default()
+    }
+
+    fn update(&self, change: &mut dyn FnMut(&mut ipc::PcLinkSettings)) {
+        let Some(inner) = self.0.upgrade() else { return };
+        {
+            let _tx = inner.settings_tx.enter();
+            let mut s = inner.settings.lock().unwrap_or_else(|e| e.into_inner());
+            change(&mut s.pc_link);
+            if let Err(e) = s.save(&inner.opts.config_dir) {
+                tracing::warn!("PC audio link: the settings cannot be saved ({})", e.kind());
+            }
+        }
+        // The link as the settings say now; the clients hear of the list
+        // with the link's event
+        inner.apply_pc_link();
+    }
+}
+
 impl Inner {
+    /// PC audio link: runs as the settings say now (started, stopped,
+    /// started again with another role, address, port or pairing, or the
+    /// running one told of the microphone and the paired PCs)
+    pub(crate) fn apply_pc_link(&self) {
+        let settings = self.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let config = self.pc_link.config(&settings);
+        self.pc_link.apply(config, &self.event_sender());
+    }
+
     /// The microphone's processing in force from the next samples on
     pub(crate) fn apply_mic_processing(&self, p: &ipc::MicProcessing) {
         let s = crate::voice::mic_settings(p);
@@ -2042,6 +2081,20 @@ impl Inner {
         self.apple.lock().unwrap_or_else(|e| e.into_inner()).take();
     }
 
+    /// Huawei earbuds of the stream report low latency `on`: Home shows it,
+    /// and a change goes to them
+    pub fn huawei_low_latency(&self, host: Arc<BtHost>, device: [u8; 6], on: bool) {
+        *self.huawei.lock().unwrap_or_else(|e| e.into_inner()) = Some((host, device));
+        self.send_event(ServiceEvent::Buds(Some(ipc::BudsStatus { low_latency: Some(on), ..Default::default() })));
+    }
+
+    /// The stream of the Huawei earbuds ended
+    pub fn stop_huawei(&self) {
+        if self.huawei.lock().unwrap_or_else(|e| e.into_inner()).take().is_some() {
+            self.send_event(ServiceEvent::Buds(None));
+        }
+    }
+
     /// The LE Audio stream now (set before its StreamInfo is sent)
     pub fn set_le_stream(&self, details: Option<crate::le_stream::LeStreamDetails>) {
         *self.le_stream.lock().unwrap_or_else(|e| e.into_inner()) = details;
@@ -2353,6 +2406,7 @@ impl Service {
             scanning: AtomicBool::new(false),
             le_stream: Mutex::new(None),
             apple: Mutex::new(None),
+            huawei: Mutex::new(None),
             sink: Default::default(),
             multi_out: Default::default(),
             pc_link: Default::default(),
@@ -2420,7 +2474,10 @@ impl Service {
             last_request: Mutex::new(None),
             _power: power,
         };
-        // PC audio link: in force from the start (no adapter needed)
+        // PC audio link: its pairings (the keys and the settings' list
+        // brought together), then in force from the start (no adapter needed)
+        let dir = service.inner.opts.config_dir.clone();
+        service.inner.pc_link.set_store(&dir, Arc::new(LinkOwner(Arc::downgrade(&service.inner))));
         service.apply_pc_link();
         service
     }
@@ -2507,11 +2564,15 @@ impl Service {
         self.apply_pc_link();
     }
 
-    /// PC audio link: runs as the settings say now (started, stopped, or
-    /// started again with another role, address or port)
+    /// PC audio link: runs as the settings say now
     fn apply_pc_link(&self) {
-        let config = crate::pc_link::Config::from_settings(&self.settings());
-        self.inner.pc_link.apply(config, &self.inner.event_sender());
+        self.inner.apply_pc_link();
+    }
+
+    /// PC audio link: what the methods of the IPC and the command line use
+    /// (pairing, scanning, forgetting, the microphone's way out)
+    pub fn pc_link(&self) -> &crate::pc_link::PcLink {
+        &self.inner.pc_link
     }
 
     /// PC audio link: `config` in place of the settings' (the command line)
@@ -2539,6 +2600,9 @@ impl Service {
         let settings = Settings::load(&dir);
         *self.inner.codecs.lock().unwrap_or_else(|e| e.into_inner()) = crate::devices::load_codecs(&dir);
         self.set_settings(settings.clone());
+        // The moved settings' paired PCs have no key here: dropped
+        self.inner.pc_link.set_store(&dir, Arc::new(LinkOwner(Arc::downgrade(&self.inner))));
+        let settings = self.settings();
         let idle = !self.is_running() && !self.is_scanning();
         let released = self.reload_adapter(idle);
         tracing::info!("service: the moved data read again (stack released now: {released})");
@@ -2581,6 +2645,29 @@ impl Service {
     /// connected, or not a mode they offer
     pub fn set_noise_control(&self, mode: ipc::NoiseMode) -> bool {
         self.inner.apple.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.set_noise(mode))
+    }
+
+    /// Sets the connected Huawei earbuds' low latency; Home shows what they
+    /// report after it. False: no such earbuds connected.
+    pub fn set_earbuds_low_latency(&self, on: bool) -> bool {
+        let Some((host, device)) = self.inner.huawei.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+            return false;
+        };
+        let inner = self.inner.clone();
+        std::thread::spawn(move || {
+            if let Some(now) = crate::vendor::huawei::low_latency(&host, device, Some(on)) {
+                // Not for earbuds that went away meanwhile
+                let same =
+                    inner.huawei.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|(_, d)| *d == device);
+                if same {
+                    inner.send_event(ServiceEvent::Buds(Some(ipc::BudsStatus {
+                        low_latency: Some(now),
+                        ..Default::default()
+                    })));
+                }
+            }
+        });
+        true
     }
 
     pub fn le_stream(&self) -> Option<crate::le_stream::LeStreamDetails> {

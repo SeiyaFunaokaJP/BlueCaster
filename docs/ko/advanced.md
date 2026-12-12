@@ -70,7 +70,7 @@ nav_order: 2.3
 
 ### 제조사 {#developer-vendors}
 
-제조사 탭에서는 BlueCaster가 이어폰 고유의 프로토콜을 쓸지 정합니다. Huawei는 LDAC, OPPO는 Hi-Res, vivo는 LE Audio, AirPods는 배터리와 소음 제어에 씁니다([코덱](usage#codecs) 참조).
+제조사 탭에서는 BlueCaster가 이어폰 고유의 프로토콜을 쓸지 정합니다. Huawei는 LDAC과 저지연, OPPO는 Hi-Res, vivo는 LE Audio, AirPods는 배터리와 소음 제어에 씁니다([코덱](usage#codecs) 참조).
 
 - 제조사마다 **제조사 프로토콜**이 있습니다.
   - **자동**(기본값): 이름과 관계없이 해당 제조사 제품으로 식별되는 이어폰
@@ -518,7 +518,7 @@ LE 키를 얻는 방법:
 | `--rate <hz>` | 캡처 샘플링 속도 (기본값: 48 kHz. 장치에 48 kHz가 없으면 장치가 알리는 다른 속도) |
 | `--bits <16\|24>` | 비트 심도 (기본값: 코덱이 지원하면 24) |
 | `--max-packet <bytes>` | 최대 미디어 패킷 크기, 679-1679, 기본값 1005 ([최대 미디어 패킷 크기](#max-packet) 참조) |
-| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ 프레임 구성: 블록 4/8/12/16 (기본값 16), 서브밴드 4/8 (기본값 8), 할당 `loudness` (기본값) 또는 `snr`, 비트풀 (기본값: 음질에 따름) |
+| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ 프레임 구성: 블록 4/8/12/16 (기본값 16), 서브밴드 4/8 (기본값 8), 할당 `loudness` (기본값) 또는 `snr`, 비트풀 (기본값: 음질에 따름, 53을 넘으려면 `--unlisted-options` 필요) |
 | `--sbc-mode <mode>` | SBC 채널 모드: `joint_stereo` (기본값), `stereo`, `mono` (듀얼 채널은 `-c sbcxq`) |
 | `--afh <auto\|off\|6,11>` | AFH 호스트 채널 분류 ([연결 품질과 AFH](usage#link-quality) 참조) |
 | `--remote-sink <host[:port]\|auto>` | 피어 수신기가 받는 내용 표시. `-d` 없이 쓰면 그 수신기로 스트리밍 ([피어 수신기 테스트](#receiver) 참조) |

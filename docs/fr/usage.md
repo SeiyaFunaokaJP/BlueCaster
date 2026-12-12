@@ -90,6 +90,7 @@ Sélection automatique désactivée, cliquez sur une carte pour choisir le codec
 - Les modifications s'appliquent aussitôt. Pour le codec utilisé, l'appareil se reconnecte, sauf pour une modification du **Bitpool**.
 - Chaque codec garde ses propres réglages. aptX Adaptive et aptX Adaptive LL gardent eux aussi des réglages distincts.
 - Seules sont proposées les options que le codec prend en charge et que l'appareil a annoncées. Désactivez **Afficher seulement les options prises en charge par *appareil*** pour tout voir, marqué *(non pris en charge)*. L'appareil peut refuser ces options supplémentaires. Quand vous réactivez l'interrupteur, tout ce que l'appareil n'a pas annoncé revient à Auto.
+  - Quand l'interrupteur est désactivé, le bitpool SBC et SBC XQ peut monter jusqu'à 250 au lieu de 53. Cela permet de tester le comportement de l'appareil à des débits élevés. Si une trame SBC ne tient pas dans un paquet multimédia, BlueCaster baisse le bitpool jusqu'à ce qu'elle tienne. Un bitpool supérieur à 53 peut entraîner la reconnexion de l'appareil.
 
 | Réglage | Codecs | Choix |
 |:--------|:-------|:------|
@@ -338,7 +339,7 @@ Un adaptateur que BlueCaster ne peut pas utiliser (certains modèles MediaTek et
 | Raccourcis clavier | **Réinitialiser le retard audio** : **Aucun** (par défaut), **Ctrl+Alt+R**, **Ctrl+Alt+S**, **Ctrl+Shift+F9** ou **Ctrl+Alt+F12**. Le raccourci fonctionne dans toutes les applications, y compris les jeux (voir [Délai qui augmente](#growing-delay)) |
 | Notifications | **Notifier lorsqu'un appareil se connecte** (activé par défaut) ; **Prévenir quand la batterie est faible** : **Sous 20%** (par défaut), **Sous 10%**, **Sous 5%** ou **Jamais**, une fois par connexion |
 | Mises à jour | **Rechercher des mises à jour**, **Rechercher les mises à jour au démarrage**, **Inclure les préversions dans les mises à jour**, **Mettre à jour maintenant** (voir [Mises à jour](#updates)) |
-| Avancé | **Mode développeur** (voir [Options avancées et mode développeur](advanced#developer-mode)), **Ouvrir le dossier des paramètres**, **Lancer la configuration** |
+| Avancé | **Mode développeur** (voir [Options avancées et mode développeur](advanced#developer-mode)), **Ouvrir le dossier des paramètres**, **Lancer la configuration**, **Sauvegarder**, **Restaurer**, **Réinitialiser tous les paramètres** |
 
 **Quitter BlueCaster** se trouve en bas. **À propos** affiche la version, les licences et la fenêtre des câbles audio virtuels.
 
@@ -395,6 +396,16 @@ BlueCaster enregistre ses paramètres, les appareils enregistrés, les associati
 
 {: .warning }
 N'exécutez pas BlueCaster dans deux installations avec le même dossier en même temps.
+
+## Sauvegarde, restauration et réinitialisation {#backup}
+
+**Paramètres > Sauvegarde** enregistre vos paramètres, profils, appareils enregistrés et fichiers de firmware dans un seul fichier .zip.
+
+- **Sauvegarder** demande où enregistrer le fichier. Activez **Inclure les associations** pour conserver aussi les associations de votre casque. Les clés d'association restent chiffrées : seul le même compte Windows peut les restaurer.
+- **Restaurer** ouvre une sauvegarde et indique sa date de création. La restauration remplace vos paramètres et appareils enregistrés actuels, ainsi que les associations si la sauvegarde en contient. Les associations absentes de la sauvegarde sont conservées. Une sauvegarde d'une version plus récente de BlueCaster ne peut pas être restaurée.
+- **Réinitialiser tous les paramètres** supprime vos paramètres, profils, appareils enregistrés et associations. Vous devrez associer de nouveau votre casque. Les fichiers de firmware, les journaux et le pilote de l'adaptateur sont conservés. **Sauvegarder d'abord** enregistre une sauvegarde avant la réinitialisation.
+
+La diffusion s'arrête pendant une restauration ou une réinitialisation, et BlueCaster redémarre automatiquement. Les journaux ne font pas partie d'une sauvegarde.
 
 ## Mode CLI {#cli-mode}
 

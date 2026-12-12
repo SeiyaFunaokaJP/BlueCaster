@@ -992,7 +992,8 @@ impl IsoSender {
         self.quality_asked = false;
     }
 
-    /// A start or an underrun: a CIS may have fallen a frame behind
+    /// A start, an underrun or a sender held up past its lead: a CIS may
+    /// have fallen a frame behind
     fn arm_alignment(&mut self) {
         self.align_armed = true;
         self.align_remaining = None;
@@ -1547,6 +1548,10 @@ impl IsoSender {
         let frame = u64::from(self.frame_us);
         let lead = lead_sets();
         let due = elapsed_ms * 1000 / frame + lead;
+        // Held up past the lead (issue #841): a whole interval went by
+        // without its SDU, so the controllers ran dry like after an
+        // underrun, and one CIS may have come back a frame behind
+        let ran_dry = due - lead > self.produced;
         // After the run loop was held up: the intervals whose SDUs could no
         // longer be played in time are skipped, the others made at once
         let catch_up = self.pending_max.max(1) as u64;
@@ -1555,6 +1560,10 @@ impl IsoSender {
             tracing::debug!("LE Audio: ISO sender held up {elapsed_ms} ms in: {skip} interval(s) skipped");
             self.skipped += skip;
             self.produced += skip;
+        }
+        if ran_dry {
+            tracing::debug!("LE Audio: ISO sender held up past its lead: checking the CIS alignment again");
+            self.arm_alignment();
         }
         while self.produced < due {
             self.produce(now);
@@ -2852,6 +2861,19 @@ mod tests {
             s.check_alignment();
         }
         assert_eq!(s.cis[0].skip, 1);
+    }
+
+    #[test]
+    fn a_sender_held_up_past_its_lead_checks_the_alignment_again() {
+        // Issue #841: realigned once, then the run loop is held up
+        let (mut s, out, _) = run_skewed(10_000);
+        assert!(!s.align_armed);
+        // A timer a few ms late: the lead covers it
+        at(&mut s, &out, 10_015);
+        assert!(!s.align_armed);
+        // Two intervals late: an interval went by without its SDU
+        at(&mut s, &out, 10_040);
+        assert!(s.align_armed && s.align_settle == 1);
     }
 
     #[test]

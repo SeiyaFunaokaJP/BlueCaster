@@ -70,7 +70,7 @@ nav_order: 2.3
 
 ### ベンダー {#developer-vendors}
 
-ベンダータブでは、BlueCaster がイヤホン独自のプロトコルを使うかどうかを決めます: Huawei は LDAC、OPPO は Hi-Res、vivo は LE Audio、AirPods はバッテリーとノイズコントロールに使います（[コーデック](usage#codecs)を参照）。
+ベンダータブでは、BlueCaster がイヤホン独自のプロトコルを使うかどうかを決めます: Huawei は LDAC と低遅延、OPPO は Hi-Res、vivo は LE Audio、AirPods はバッテリーとノイズコントロールに使います（[コーデック](usage#codecs)を参照）。
 
 - ベンダーごとに **メーカー独自プロトコル** があります:
   - **自動**（既定）: 名前に関係なく、そのメーカー製と報告したイヤホンで使います
@@ -518,7 +518,7 @@ LE のキーの入手元:
 | `--rate <hz>` | キャプチャのサンプルレート（既定: 48 kHz。デバイスに 48 kHz がなければ、提示された別のレート） |
 | `--bits <16\|24>` | ビット深度（既定: コーデックが対応していれば 24） |
 | `--max-packet <バイト数>` | 最大メディアパケットサイズ、679〜1679、既定 1005（[最大メディアパケットサイズ](#max-packet)を参照） |
-| `--sbc-blocks <n>`、`--sbc-subbands <n>`、`--sbc-alloc <method>`、`--sbc-bitpool <n>` | SBC / SBC XQ のフレーム設定: ブロック数 4/8/12/16（既定 16）、サブバンド数 4/8（既定 8）、割り当て `loudness`（既定）または `snr`、ビットプール（既定: 品質で決まる） |
+| `--sbc-blocks <n>`、`--sbc-subbands <n>`、`--sbc-alloc <method>`、`--sbc-bitpool <n>` | SBC / SBC XQ のフレーム設定: ブロック数 4/8/12/16（既定 16）、サブバンド数 4/8（既定 8）、割り当て `loudness`（既定）または `snr`、ビットプール（既定: 品質で決まる。53 を超える値には `--unlisted-options` が必要） |
 | `--sbc-mode <mode>` | SBC のチャンネルモード: `joint_stereo`（既定）、`stereo`、`mono`（デュアルチャンネルは `-c sbcxq`） |
 | `--afh <auto\|off\|6,11>` | AFH ホストチャネル分類（[通信品質と AFH](usage#link-quality)を参照） |
 | `--remote-sink <host[:port]\|auto>` | 対向受信機が受け取った内容を表示。`-d` がなければその受信機へ送信（[対向受信テスト](#receiver)を参照） |

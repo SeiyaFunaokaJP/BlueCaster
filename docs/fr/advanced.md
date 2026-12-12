@@ -70,7 +70,7 @@ Tous ces réglages sont désactivés par défaut et s'appliquent au démarrage d
 
 ### Fabricants {#developer-vendors}
 
-Fabricants indique si BlueCaster utilise les protocoles propres des écouteurs : Huawei pour LDAC, OPPO pour le Hi-Res, vivo pour LE Audio, AirPods pour la batterie et le contrôle du bruit (voir [Codecs](usage#codecs)).
+Fabricants indique si BlueCaster utilise les protocoles propres des écouteurs : Huawei pour LDAC et la faible latence, OPPO pour le Hi-Res, vivo pour LE Audio, AirPods pour la batterie et le contrôle du bruit (voir [Codecs](usage#codecs)).
 
 - Chaque fabricant a un **Protocole du fabricant** :
   - **Automatique** (par défaut) : les écouteurs qui s'identifient comme des appareils de ce fabricant, quel que soit leur nom
@@ -518,7 +518,7 @@ Toutes les options de `bluecaster-core.exe --cli` (utilisation de base : [Mode C
 | `--rate <hz>` | Fréquence d'échantillonnage de la capture (par défaut : 48 kHz, ou une autre fréquence annoncée par l'appareil s'il n'a pas 48 kHz) |
 | `--bits <16\|24>` | Profondeur de bits (par défaut : 24 lorsque le codec le permet) |
 | `--max-packet <bytes>` | Taille max. des paquets média, 679-1679, 1005 par défaut (voir [Taille max. des paquets média](#max-packet)) |
-| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | Structure des trames SBC / SBC XQ : blocs 4/8/12/16 (16 par défaut), sous-bandes 4/8 (8 par défaut), allocation `loudness` (par défaut) ou `snr`, bitpool (par défaut : selon la qualité) |
+| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | Structure des trames SBC / SBC XQ : blocs 4/8/12/16 (16 par défaut), sous-bandes 4/8 (8 par défaut), allocation `loudness` (par défaut) ou `snr`, bitpool (par défaut : selon la qualité ; au-delà de 53, nécessite `--unlisted-options`) |
 | `--sbc-mode <mode>` | Mode de canal SBC : `joint_stereo` (par défaut), `stereo`, `mono` (le double canal est `-c sbcxq`) |
 | `--afh <auto\|off\|6,11>` | Classification des canaux AFH par l'hôte (voir [Qualité de liaison et AFH](usage#link-quality)) |
 | `--remote-sink <host[:port]\|auto>` | Afficher ce que reçoit le récepteur pair ; sans `-d`, diffuser vers ce récepteur (voir [Test avec récepteur pair](#receiver)) |

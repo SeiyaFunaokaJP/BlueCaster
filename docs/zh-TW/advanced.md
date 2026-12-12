@@ -518,7 +518,7 @@ LE 金鑰的來源：
 | `--rate <hz>` | 擷取取樣率（預設：48 kHz；裝置不支援 48 kHz 時，改用其列出的其他取樣率） |
 | `--bits <16\|24>` | 位元深度（預設：編解碼器支援時為 24） |
 | `--max-packet <bytes>` | 媒體封包大小上限，679-1679，預設 1005（請參閱 [媒體封包大小上限](#max-packet)） |
-| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ 訊框結構：區塊數 4/8/12/16（預設 16）、子頻帶數 4/8（預設 8）、位元配置 `loudness`（預設）或 `snr`、bitpool（預設：依品質而定） |
+| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ 訊框結構：區塊數 4/8/12/16（預設 16）、子頻帶數 4/8（預設 8）、位元配置 `loudness`（預設）或 `snr`、bitpool（預設：依品質而定；超過 53 需要 `--unlisted-options`） |
 | `--sbc-mode <mode>` | SBC 聲道模式：`joint_stereo`（預設）、`stereo`、`mono`（雙聲道請使用 `-c sbcxq`） |
 | `--afh <auto\|off\|6,11>` | AFH 主機通道分類（請參閱 [連線品質與 AFH](usage#link-quality)） |
 | `--remote-sink <host[:port]\|auto>` | 顯示對端接收器收到的內容；未指定 `-d` 時，會串流到該接收器（請參閱 [對端接收器測試](#receiver)） |

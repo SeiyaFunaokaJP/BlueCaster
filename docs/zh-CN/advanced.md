@@ -518,7 +518,7 @@ LE 密钥的来源：
 | `--rate <hz>` | 捕获采样率（默认：48 kHz；设备没有 48 kHz 时，使用其列出的其他采样率） |
 | `--bits <16\|24>` | 位深度（默认：编解码器支持时为 24） |
 | `--max-packet <bytes>` | 最大媒体数据包大小，679-1679，默认 1005（请参阅[最大媒体数据包大小](#max-packet)） |
-| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ 帧结构：块数 4/8/12/16（默认 16）、子带数 4/8（默认 8）、比特分配 `loudness`（默认）或 `snr`、bitpool（默认：按音质） |
+| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ 帧结构：块数 4/8/12/16（默认 16）、子带数 4/8（默认 8）、比特分配 `loudness`（默认）或 `snr`、bitpool（默认：按音质；超过 53 需要 `--unlisted-options`） |
 | `--sbc-mode <mode>` | SBC 声道模式：`joint_stereo`（默认）、`stereo`、`mono`（双声道请使用 `-c sbcxq`） |
 | `--afh <auto\|off\|6,11>` | AFH 主机信道分类（请参阅[链路质量与 AFH](usage#link-quality)） |
 | `--remote-sink <host[:port]\|auto>` | 显示对端接收器收到的内容；未指定 `-d` 时，向该接收器串流（请参阅[对端接收器测试](#receiver)） |
