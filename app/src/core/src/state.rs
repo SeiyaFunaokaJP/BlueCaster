@@ -658,6 +658,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
         adapter_labels: s.adapter_labels.clone(),
         hearing_aids: s.hearing_aids,
         le_audio_low_latency: s.le_audio_low_latency,
+        le_fast_realign: s.le_fast_realign,
         auto_codec: s.auto_codec,
         hid_host: s.hid_host,
     }
@@ -945,6 +946,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         .collect();
     c.hearing_aids = s.hearing_aids;
     c.le_audio_low_latency = s.le_audio_low_latency;
+    c.le_fast_realign = s.le_fast_realign;
     c.auto_codec = s.auto_codec;
     // Keyboards and mice through BlueCaster: only hid.enable turns them on
     // (issue #413). Developer mode off turns them off for good, so that
@@ -8921,9 +8923,11 @@ mod tests {
         let base = CoreSettings { le_mode: "classic".into(), le_audio_experimental: false, ..CoreSettings::default() };
         let ui = to_ipc_settings(&base);
         assert!(!ui.le_audio_experimental && !ui.le_audio_low_latency);
-        let on = Settings { le_audio_experimental: true, le_audio_low_latency: true, ..ui };
+        assert!(!ui.le_fast_realign);
+        let on = Settings { le_audio_experimental: true, le_audio_low_latency: true, le_fast_realign: true, ..ui };
         let merged = merge_settings(&base, &on);
         assert!(merged.le_audio_experimental && merged.le_audio_low_latency);
+        assert!(merged.le_fast_realign);
         // Always Both: a mode or the flag from a client is not taken
         assert_eq!(merged.le_mode, "both");
         let off = Settings { le_mode: "classic".into(), le_audio_experimental: false, ..on.clone() };

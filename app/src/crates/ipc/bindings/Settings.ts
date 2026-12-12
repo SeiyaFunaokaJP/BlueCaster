@@ -215,6 +215,10 @@ hearing_aids: boolean,
  */
 le_audio_low_latency: boolean, 
 /**
+ * Check stereo timing more often for all LC3 unicast streams.
+ */
+le_fast_realign: boolean, 
+/**
  * Codecs > "Auto-select the codec with the highest quality", for every
  * device (on by default): on, every A2DP profile streams as Auto; off,
  * each with the codec chosen for it (read when the next stream starts)

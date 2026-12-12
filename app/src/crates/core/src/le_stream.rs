@@ -80,6 +80,45 @@ const MEMBER_WAIT_RECONNECT: Duration = Duration::from_secs(1);
 /// stream is set up again once (a MediaTek controller waits up to 10 s for
 /// a CIS's first completion, bt_host's STALL_FIRST_MS_MEDIATEK)
 const STALLED_START: Duration = Duration::from_secs(12);
+
+/// Heavy loss can leave the earbuds playing different frames even when
+/// both controller queues are full and report the same completion delay.
+/// Wait for two clean sender reports before setting up both CIS together.
+#[derive(Default)]
+struct LossRecovery {
+    sets: u64,
+    late: u64,
+    clean_reports_needed: u8,
+}
+
+impl LossRecovery {
+    fn observe(&mut self, sets: u64, late: u64, sinks: usize) -> bool {
+        if sinks < 2 || sets < self.sets || late < self.late {
+            *self = Self { sets, late, ..Self::default() };
+            return false;
+        }
+        let frames = sets - self.sets;
+        if frames == 0 {
+            return false;
+        }
+        let dropped = late - self.late;
+        self.sets = sets;
+        self.late = late;
+        // A quarter of the SDUs in a report, with enough frames to
+        // exclude short partial reports during stream setup.
+        if frames >= 50 && dropped * 4 >= frames * sinks as u64 {
+            self.clean_reports_needed = 2;
+        } else if self.clean_reports_needed > 0 {
+            if dropped > 0 {
+                self.clean_reports_needed = 2;
+            } else if frames >= 50 {
+                self.clean_reports_needed -= 1;
+                return self.clean_reports_needed == 0;
+            }
+        }
+        false
+    }
+}
 /// A member that left this recently may still advertise on its way off
 const JUST_LEFT: Duration = Duration::from_secs(5);
 /// How long the rest of a set is looked for when its last earbud left,
@@ -1152,6 +1191,8 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let mut stream_at = Instant::now();
     let mut rebuild = false;
     let mut rebuilt = false;
+    let mut recovery = LossRecovery::default();
+    let mut last_recovery: Option<Instant> = None;
     // Another LC3 choice waits to be set up on the same links
     let mut codec_switch = false;
     'session: while !stopped() {
@@ -1220,7 +1261,8 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         // The flag after the count: a stream lost ends its sending, which
         // looks like no stalled CIS and is no reason to say "Connected". The
         // devices after the flag: the one that ended the stream is in there.
-        let stalled = host.le_stream_stats().cis_stalled;
+        let stats = host.le_stream_stats();
+        let stalled = stats.cis_stalled;
         lost |= host.le_stream_lost();
         let dropped = host.le_stream_dropped();
         if stalled != shown_stalled && !lost {
@@ -1243,6 +1285,20 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                     mic_note.clone().unwrap_or_else(|| set_status(&host, &started, &dropped, 0)),
                 );
             }
+        }
+        let sinks = started.status.plan.cis.iter().filter(|c| !c.channels.is_empty()).count();
+        if recovery.observe(stats.sets_sent, stats.late_sdus, sinks)
+            && !lost
+            && stalled == 0
+            && dropped.is_empty()
+            && joining.is_none()
+            && !codec_switch
+            && inner.auto_reconnect()
+            && last_recovery.is_none_or(|at| at.elapsed() >= Duration::from_secs(60))
+        {
+            tracing::warn!("LE Audio: delivery recovered after heavy loss, restarting the CIS together");
+            last_recovery = Some(Instant::now());
+            rebuild = true;
         }
         if let Some(v) = volume.as_mut() {
             v.tick(sync_volume, &crate::volume_sync::LeHeadphones(&host));
@@ -1493,6 +1549,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
                     (lost, shown_lost, let_go) = (false, false, false);
                     left.clear();
                     stream_at = Instant::now();
+                    recovery = LossRecovery::default();
                     rejoin.restored(Instant::now(), host.le_set_members_missing() == 0);
                     mic_streams += 1;
                     mic = open_mic(inner, &mut started, mic_now(), mic_streams, &mut mic_note);
@@ -1653,6 +1710,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
         (lost, shown_lost, let_go) = (false, false, false);
         left.clear();
         stream_at = Instant::now();
+        recovery = LossRecovery::default();
         (rebuild, rebuilt, codec_switch) = (false, false, false);
         tracing::info!("LE Audio stream restored: {}", started.status.summary);
         mic_streams += 1;
@@ -2582,6 +2640,56 @@ fn connect_devices(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heavy_loss_recovers_after_two_fresh_clean_reports_once() {
+        let mut recovery = LossRecovery::default();
+
+        // 50 late SDUs out of 200 sent across two sinks is 25% loss.
+        assert!(!recovery.observe(100, 50, 2));
+        // A duplicate snapshot is not another clean report.
+        assert!(!recovery.observe(100, 50, 2));
+        assert!(!recovery.observe(200, 50, 2));
+        assert!(!recovery.observe(200, 50, 2));
+        assert!(recovery.observe(300, 50, 2));
+        assert!(!recovery.observe(400, 50, 2));
+    }
+
+    #[test]
+    fn a_new_late_sdu_restarts_the_clean_report_streak() {
+        let mut recovery = LossRecovery::default();
+
+        assert!(!recovery.observe(100, 50, 2));
+        assert!(!recovery.observe(200, 50, 2));
+        // One new late SDU interrupts the first clean report.
+        assert!(!recovery.observe(300, 51, 2));
+        assert!(!recovery.observe(400, 51, 2));
+        assert!(recovery.observe(500, 51, 2));
+    }
+
+    #[test]
+    fn one_sink_does_not_arm_loss_recovery() {
+        let mut recovery = LossRecovery::default();
+
+        assert!(!recovery.observe(100, 50, 1));
+        assert!(!recovery.observe(200, 50, 1));
+        assert!(!recovery.observe(300, 50, 2));
+        assert!(!recovery.observe(400, 50, 2));
+    }
+
+    #[test]
+    fn counter_resets_clear_loss_recovery() {
+        for (sets, late) in [(10, 60), (300, 0)] {
+            let mut recovery = LossRecovery::default();
+
+            assert!(!recovery.observe(100, 50, 2));
+            assert!(!recovery.observe(200, 50, 2));
+            // Exercise a sets-counter reset and a late-counter reset.
+            assert!(!recovery.observe(sets, late, 2));
+            assert!(!recovery.observe(sets + 100, late, 2));
+            assert!(!recovery.observe(sets + 200, late, 2));
+        }
+    }
 
     #[test]
     fn a_broadcast_latency_reaches_both_presets_of_the_big() {

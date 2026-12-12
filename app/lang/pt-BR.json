@@ -1671,6 +1671,8 @@
   "ui.profile.hearing_aid_delay": "Atraso do aparelho auditivo",
   "ui.profile.hearing_aid_delay_hint": "Atrasa o aparelho auditivo para que ambos os ouvidos escutem o som ao mesmo tempo.",
   "ui.codecs.auto_select": "Selecionar automaticamente o codec de maior qualidade",
+  "ui.codecs.fast_realign": "Sincronizar os fones mais rápido",
+  "ui.codecs.fast_realign_hint": "Verificar a sincronização a cada 0,5 segundo em vez de 2 segundos. Vale para todos os dispositivos LC3 e LC3 LL.",
   "ui.codecs.section_music": "Música",
   "ui.codecs.section_calls": "Chamadas e microfone",
   "ui.codecs.call_own": "Enquanto o microfone está ligado",

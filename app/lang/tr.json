@@ -1671,6 +1671,8 @@
   "ui.profile.hearing_aid_delay": "İşitme cihazı gecikmesi",
   "ui.profile.hearing_aid_delay_hint": "Sesin iki kulağa aynı anda ulaşması için işitme cihazını geciktirir.",
   "ui.codecs.auto_select": "En yüksek kaliteli codec'i otomatik seç",
+  "ui.codecs.fast_realign": "Kulaklıkları daha hızlı eşitle",
+  "ui.codecs.fast_realign_hint": "Eşitlemeyi 2 saniye yerine 0,5 saniyede bir denetle. Tüm LC3 ve LC3 LL cihazları için geçerlidir.",
   "ui.codecs.section_music": "Müzik",
   "ui.codecs.section_calls": "Aramalar ve mikrofon",
   "ui.codecs.call_own": "Mikrofon açıkken",

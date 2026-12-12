@@ -1671,6 +1671,8 @@
   "ui.profile.hearing_aid_delay": "補聴器の遅延",
   "ui.profile.hearing_aid_delay_hint": "両耳で同時に聞こえるように、補聴器の音を遅らせます。",
   "ui.codecs.auto_select": "対応するコーデックのうち最も音質の高いものを自動で選ぶ",
+  "ui.codecs.fast_realign": "左右の同期を早める",
+  "ui.codecs.fast_realign_hint": "左右の再生位置を 2 秒ごとではなく 0.5 秒ごとに確認します。すべての LC3 および LC3 LL デバイスに適用されます。",
   "ui.codecs.section_music": "音楽",
   "ui.codecs.section_calls": "通話とマイク",
   "ui.codecs.call_own": "マイク使用中",

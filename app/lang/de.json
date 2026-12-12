@@ -1670,6 +1670,8 @@
   "ui.profile.hearing_aid_delay": "Verzögerung des Hörgeräts",
   "ui.profile.hearing_aid_delay_hint": "Verzögert das Hörgerät, damit beide Ohren den Ton gleichzeitig hören.",
   "ui.codecs.auto_select": "Automatisch den unterstützten Codec mit der höchsten Qualität wählen",
+  "ui.codecs.fast_realign": "Ohrhörer schneller synchronisieren",
+  "ui.codecs.fast_realign_hint": "Das Timing alle 0,5 statt alle 2 Sekunden prüfen. Gilt für alle LC3- und LC3 LL-Geräte.",
   "ui.codecs.section_music": "Musik",
   "ui.codecs.section_calls": "Anrufe und Mikrofon",
   "ui.codecs.call_own": "Während das Mikrofon an ist",

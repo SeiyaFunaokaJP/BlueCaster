@@ -1670,6 +1670,8 @@
   "ui.profile.hearing_aid_delay": "助听器延迟",
   "ui.profile.hearing_aid_delay_hint": "延迟助听器的声音，使双耳同时听到。",
   "ui.codecs.auto_select": "自动选择支持的音质最高的编解码器",
+  "ui.codecs.fast_realign": "尽快同步",
+  "ui.codecs.fast_realign_hint": "每 0.5 秒检查一次左右耳的播放进度，默认间隔为 2 秒。适用于所有 LC3 和 LC3 LL 设备。",
   "ui.codecs.section_music": "音乐",
   "ui.codecs.section_calls": "通话和麦克风",
   "ui.codecs.call_own": "麦克风开启时",

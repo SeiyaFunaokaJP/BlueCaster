@@ -1671,6 +1671,8 @@
   "ui.profile.hearing_aid_delay": "Затримка слухового апарата",
   "ui.profile.hearing_aid_delay_hint": "Затримує звук слухового апарата, щоб обидва вуха чули його одночасно.",
   "ui.codecs.auto_select": "Автоматично вибирати кодек найвищої якості",
+  "ui.codecs.fast_realign": "Швидше синхронізувати навушники",
+  "ui.codecs.fast_realign_hint": "Перевіряти синхронізацію кожні 0,5 секунди замість 2 секунд. Для всіх пристроїв LC3 і LC3 LL.",
   "ui.codecs.section_music": "Музика",
   "ui.codecs.section_calls": "Дзвінки та мікрофон",
   "ui.codecs.call_own": "Поки увімкнено мікрофон",

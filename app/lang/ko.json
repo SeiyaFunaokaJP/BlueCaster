@@ -1670,6 +1670,8 @@
   "ui.profile.hearing_aid_delay": "보청기 지연",
   "ui.profile.hearing_aid_delay_hint": "양쪽 귀에 소리가 동시에 들리도록 보청기 소리를 늦춥니다.",
   "ui.codecs.auto_select": "지원하는 코덱 중 음질이 가장 높은 코덱 자동 선택",
+  "ui.codecs.fast_realign": "이어버드 빠른 동기화",
+  "ui.codecs.fast_realign_hint": "좌우 재생 위치를 2초 대신 0.5초마다 확인합니다. 모든 LC3 및 LC3 LL 기기에 적용됩니다.",
   "ui.codecs.section_music": "음악",
   "ui.codecs.section_calls": "통화와 마이크",
   "ui.codecs.call_own": "마이크 사용 중",

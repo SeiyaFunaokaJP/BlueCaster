@@ -1601,7 +1601,10 @@ hold the LE keys of classic devices (issue #86).
 <summary>How a CIS that plays a frame behind is realigned</summary>
 
 - `iso_send.rs` compares the CIS's low (10th percentile) completion delays
-  every 2 s.
+  every 2 s, with at least 50 completions per CIS. **Resync earbuds faster**
+  in the LC3 and LC3 LL settings changes this to 500 ms and 25 completions
+  for all devices. Switching during playback starts a fresh window. The
+  standing queue check still runs every 2 s.
 - The median is no use: retransmissions (FT 2 on 48_6_2) move it by up to an
   interval, and realigning on it made the sound wander.
 - In line, a CIS completes later than another by the difference of their
@@ -1612,14 +1615,26 @@ hold the LE keys of classic devices (issue #86).
 - A start or an underrun arms the check. The first window after one is left
   out.
 - A CIS later than in line by 80 % of a frame or more, in three windows in a
-  row, gets one SDU left out for every frame it is behind, 3 at most ("plays
-  N frame(s) behind the others ... N SDU(s) left out").
+  row, gets one SDU left out for every frame confirmed in all three windows,
+  3 at most. With fast realignment, the adjusted median must also lag by
+  at least half a frame in the same direction.
 - After a correction, a window with less than half a frame of adjusted
   skew or completions reported together arms the check again. This lets
   the sender correct recurring skew without repeatedly skipping SDUs for
-  a persistent difference in completion times.
+  a persistent difference in completion times. If the last measurement
+  exceeded the correction, the same CIS can be corrected again after three
+  windows confirm a remaining offset within that difference.
 - Completions less than 20 % of a frame apart are left alone whatever the
   places say, for a controller that reports all CIS together.
+- A window with late or failed SDUs breaks the run of confirmations.
+  When trimming a standing queue, start at the newest queue head so a
+  slower CIS still sends the frames already sent to the other earbud.
+- With automatic reconnection enabled, a multi-CIS stream can recover
+  from heavy loss even when both controller queues report similar delays.
+  If at least 25% of the outgoing SDUs in a report of at least 50 sets
+  were dropped or failed, two clean reports of at least 50 sets each
+  trigger a joint restart of the audio streams on the existing links.
+  This can interrupt playback briefly and runs at most once a minute.
 
 </details>
 
