@@ -3390,6 +3390,27 @@ mod tests {
     }
 
     #[test]
+    fn pacing_keeps_a_short_controller_delay_from_drifting_into_a_slip() {
+        // Issue #841 (Intel AX211, WF-1000XM6): both CIS completed 5-7 ms
+        // after the send, and that fell by about 1 ms a minute (14 ppm).
+        // Near 3 ms one CIS slipped a frame and the other only a minute
+        // or two later: the earbuds were a frame apart in between.
+        let mut pacing = Pacing::default();
+        let mut delay_ms: f64 = 6.0;
+        let mut minimum = delay_ms;
+        // Six hours of ten-second reports, the lead and BN 1 as floor
+        for step in 1..=2160 {
+            let ppm = pacing.update(Some(delay_ms.round() as u32), 10_000, 2);
+            delay_ms += (f64::from(ppm) - 14.0) * 0.01;
+            minimum = minimum.min(delay_ms);
+            if step > 12 {
+                assert!(delay_ms >= 14.0, "step {step}, delay {delay_ms}");
+            }
+        }
+        assert!(minimum >= 5.5, "minimum delay {minimum}");
+    }
+
+    #[test]
     fn pacing_invalid_sample_resets_the_adjustment() {
         let mut pacing = Pacing::default();
         assert_ne!(pacing.update(Some(10), 10_000, 3), 0);
