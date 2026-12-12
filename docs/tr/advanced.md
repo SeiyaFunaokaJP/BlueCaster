@@ -56,6 +56,9 @@ Cihazları test etmek, bağlantıda ince ayar yapmak ve BlueCaster'ın ne gönde
 - **Cihazın en yüksek bit hızını yok say**: Cihaz daha düşük bir üst sınır bildirse bile her codec seçilen kalitenin bit hızıyla çalışır (LHDC V5, AAC veya Opus 05 bit hızı ya da SBC bitpool değeri).
   - **Codec'ler** ekranı bu durumda tüm kalite düzeylerini ve bitpool değerlerini sunar.
   - Cihaz, üst sınırının üzerinde ses kesintileri yaşayabilir veya sessiz kalabilir.
+- **53'ün üzerindeki SBC bitpool değerlerine izin ver**: SBC ve SBC XQ bitpool değeri 53 yerine cihazın bildirdiği üst sınıra (en fazla 250) kadar çıkabilir. Bir cihazın yüksek bit hızlarıyla nasıl başa çıktığını test etmek için bu seçeneği kullanın.
+  - Otomatik, olağan bitpool değerini korur. Daha yüksek bir bitpool değerini SBC veya SBC XQ kartındaki **…** düğmesiyle ayarlayın.
+  - Bir SBC çerçevesi medya paketine sığmazsa BlueCaster, çerçeve sığana kadar bitpool değerini düşürür.
 - **Daha yüksek bit hızlarıyla daha hızlı ABR**: ABR açıkken LHDC V5, 400 kbps'nin üzerine, 1000 kbps'ye veya cihazın üst sınırına kadar çıkar.
   - 400 kbps'nin üzerinde bağlantı zorlandığında LHDC V5 bit hızını her seferinde bir düzey düşürür.
   - LDAC kaliteyi 2 ila 6 saniyede bir yerine her saniye bir düzey yükseltir.

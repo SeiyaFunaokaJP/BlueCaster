@@ -7,11 +7,11 @@
 use ipc::{CodecValues, Profile, Snapshot, StreamInfo, StreamState};
 
 use crate::codecs::{
-    APTXAD_LL, BITPOOL_MAX, BITPOOL_MIN, Bars, CARD_ORDER, CODECS, CodecCaps, CodecChoice, CodecSupport,
-    auto_bit_depth, auto_sample_rate, caps_of, card_of, card_order, carry_to_codec, codec_key, codec_label_key,
-    codec_spec, codec_support, developer_only, effective_codec, fixed_bit_depth, fixed_kbps_text, is_default_order,
-    low_latency_offered, matched_bit_depth, matched_sample_rate, offered_bit_depths, offered_codecs, offered_qualities,
-    offered_sample_rates, only_choice, quality_ignored, unlisted_caps,
+    APTXAD_LL, BITPOOL_MAX, BITPOOL_MAX_HIGH, BITPOOL_MIN, Bars, CARD_ORDER, CODECS, CodecCaps, CodecChoice,
+    CodecSupport, auto_bit_depth, auto_sample_rate, caps_of, card_of, card_order, carry_to_codec, codec_key,
+    codec_label_key, codec_spec, codec_support, developer_only, effective_codec, fixed_bit_depth, fixed_kbps_text,
+    is_default_order, low_latency_offered, matched_bit_depth, matched_sample_rate, offered_bit_depths, offered_codecs,
+    offered_qualities, offered_sample_rates, only_choice, quality_ignored, unlisted_caps,
 };
 use crate::i18n::t;
 use crate::profile::{AudioEntry, codecs_on_request, known_codecs, with_codec};
@@ -501,10 +501,17 @@ pub struct BitpoolRange {
 /// The SBC / SBC XQ bitpool range the dialog offers at a rate: the
 /// codec's (SBC XQ's lower at 48 kHz), within the device's when known
 /// (issue #86: a device of max bitpool 39 is not offered 53; the core keeps
-/// the encoder within it the same way)
-pub fn bitpool_range(codec: &str, caps: Option<&SbcCaps>, rate: u32, unlisted: bool) -> BitpoolRange {
+/// the encoder within it the same way). `high`: up to 250 (the developer
+/// override, issue #839)
+pub fn bitpool_range(codec: &str, caps: Option<&SbcCaps>, rate: u32, unlisted: bool, high: bool) -> BitpoolRange {
     // SBC XQ not held to the device's list: up to SBC's 53 (issue #86)
-    let local = if codec == "sbcxq" && !unlisted { xq_max_bitpool(rate) } else { BITPOOL_MAX };
+    let local = if high {
+        BITPOOL_MAX_HIGH
+    } else if codec == "sbcxq" && !unlisted {
+        xq_max_bitpool(rate)
+    } else {
+        BITPOOL_MAX
+    };
     let Some(caps) = caps.filter(|c| c.max_bitpool >= BITPOOL_MIN) else {
         return BitpoolRange { min: BITPOOL_MIN, max: local };
     };
@@ -523,6 +530,8 @@ pub struct SettingsProps<'a> {
     /// Developer mode: Auto follows the PC's output format, as far as the
     /// device lists it (no value beside Auto while the format is not known)
     pub match_source: bool,
+    /// Developer mode: SBC and SBC XQ bitpools up to 250 (issue #839)
+    pub sbc_high_bitpool: bool,
     /// The format Windows plays the profile's source in: rate, bits (None:
     /// not known)
     pub source_format: Option<(u32, u32)>,
@@ -574,7 +583,13 @@ pub fn fitted(from: &CodecChoice, props: &SettingsProps) -> CodecChoice {
         out.quality = "hq".into();
     }
     if s.bitpool {
-        let range = bitpool_range(s.id, props.sbc_caps, sbc_rate(out.sample_rate, props.sbc_caps), false);
+        let range = bitpool_range(
+            s.id,
+            props.sbc_caps,
+            sbc_rate(out.sample_rate, props.sbc_caps),
+            false,
+            props.sbc_high_bitpool,
+        );
         let (mut high, mut low) = bitpools(&out);
         let max = to_u8(range.max);
         if high > max {
@@ -635,7 +650,7 @@ fn sbc_caps<'a>(v: &CodecChoice, props: &SettingsProps<'a>) -> Option<&'a SbcCap
 
 fn range_of(v: &CodecChoice, props: &SettingsProps) -> BitpoolRange {
     let caps = sbc_caps(v, props);
-    bitpool_range(&v.codec, caps, sbc_rate(v.sample_rate, caps), v.unlisted_options)
+    bitpool_range(&v.codec, caps, sbc_rate(v.sample_rate, caps), v.unlisted_options, props.sbc_high_bitpool)
 }
 
 /// A bitpool from the profile outside the device's range (the slider
@@ -657,7 +672,7 @@ fn auto_max(v: &CodecChoice, props: &SettingsProps) -> u32 {
     let mut at = v.clone();
     set_bitpools(&mut at, 0, 0);
     let r = range_of(v, props);
-    sbc_setup(&at, sbc_rate(v.sample_rate, caps), caps).bitpool.max(r.min).min(r.max)
+    sbc_setup(&at, sbc_rate(v.sample_rate, caps), caps, props.sbc_high_bitpool).bitpool.max(r.min).min(r.max)
 }
 
 /// The two handles' places: the highest where Auto puts it while on Auto,
@@ -863,7 +878,7 @@ pub fn settings_view(v: &CodecChoice, props: &SettingsProps) -> SettingsView {
         None => t(label),
     };
     let quality = if spec.bitpool {
-        let text = if error.is_some() { String::new() } else { sbc_kbps_text(&streamed, sbc) };
+        let text = if error.is_some() { String::new() } else { sbc_kbps_text(&streamed, sbc, props.sbc_high_bitpool) };
         Field::Fixed(if text.is_empty() { "–".into() } else { text })
     } else if qualities.len() > 1 {
         Field::Choice {
@@ -1054,7 +1069,7 @@ pub fn settings_view(v: &CodecChoice, props: &SettingsProps) -> SettingsView {
     }
     // Fixed for each codec, unless chosen above (issue #86)
     let channel_mode = (spec.bitpool && (!props.developer || v.codec == "sbcxq")).then(|| {
-        let mode = sbc_setup(&streamed, sbc_rate(v.sample_rate, sbc), sbc).mode;
+        let mode = sbc_setup(&streamed, sbc_rate(v.sample_rate, sbc), sbc, props.sbc_high_bitpool).mode;
         t(&format!("ui.diag.cd_mode.{mode}"))
     });
 

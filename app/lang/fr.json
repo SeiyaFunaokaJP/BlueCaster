@@ -524,6 +524,8 @@
   "ui.dev.match_source": "Adapter la fréquence et la profondeur de bits à la sortie du PC",
   "ui.dev.match_source_hint": "Si la fréquence ou la profondeur de bits d'un codec est sur Auto, elle suit au plus près la sortie du PC, selon ce que permet le casque.",
   "ui.dev.ignore_sink_max": "Ignorer le débit maximal de l'appareil",
+  "ui.dev.sbc_high_bitpool": "Autoriser un bitpool SBC supérieur à 53",
+  "ui.dev.sbc_high_bitpool_hint": "Le bitpool peut atteindre le maximum de l'appareil (250 au plus) pour tester des débits élevés. Pour le prochain flux.",
   "ui.dev.abr_extended": "ABR plus rapide, avec des débits plus élevés",
   "ui.dev.abr_extended_hint": "LHDC V5 monte au-delà de 400 kbps, et LDAC augmente la qualité chaque seconde.\nSur une connexion faible, les coupures sont plus fréquentes.",
   "ui.dev.volume_mixer": "Utiliser le mélangeur de volume",

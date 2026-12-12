@@ -524,6 +524,8 @@
   "ui.dev.match_source": "Abtastrate und Bittiefe an die PC-Ausgabe anpassen",
   "ui.dev.match_source_hint": "Stehen Abtastrate oder Bittiefe eines Codecs auf Automatisch, folgen sie dem Ausgabeformat des PCs, soweit der Kopfhörer es zulässt.",
   "ui.dev.ignore_sink_max": "Maximale Bitrate des Geräts ignorieren",
+  "ui.dev.sbc_high_bitpool": "SBC-Bitpool über 53 zulassen",
+  "ui.dev.sbc_high_bitpool_hint": "Erlaubt Bitpool-Werte bis zum Maximum des Geräts (höchstens 250), um hohe Bitraten zu testen. Für den nächsten Stream.",
   "ui.dev.abr_extended": "Schnelleres ABR mit höheren Bitraten",
   "ui.dev.abr_extended_hint": "LHDC V5 steigt über 400 kbps, und LDAC erhöht die Qualität jede Sekunde.\nBei schwacher Verbindung gibt es mehr Aussetzer.",
   "ui.dev.volume_mixer": "Lautstärkemixer verwenden",
