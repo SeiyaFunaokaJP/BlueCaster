@@ -524,8 +524,6 @@
   "ui.dev.match_source": "让采样率和位深度匹配电脑的输出",
   "ui.dev.match_source_hint": "编解码器的采样率或位深度为“自动”时，在耳机允许的范围内尽量接近电脑的输出格式。",
   "ui.dev.ignore_sink_max": "忽略设备的最大比特率",
-  "ui.dev.sbc_high_bitpool": "允许 SBC bitpool 超过 53",
-  "ui.dev.sbc_high_bitpool_hint": "bitpool 可提高到设备的上限（最高 250），用于测试高比特率。从下一个串流起生效。",
   "ui.dev.abr_extended": "加快 ABR 并提高比特率上限",
   "ui.dev.abr_extended_hint": "LHDC V5 可升到 400 kbps 以上，LDAC 每秒提升一次音质。\n连接较弱时，断音会更频繁。",
   "ui.dev.volume_mixer": "使用音量合成器",

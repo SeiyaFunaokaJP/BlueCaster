@@ -56,9 +56,6 @@ nav_order: 2.3
 - **忽略设备的最大比特率**：即使设备列出的最大值更低（LHDC V5、AAC 或 Opus 05 的比特率，或 SBC 的 bitpool），所有编解码器也以所选音质的比特率运行。
   - 此时**编解码器**页面会提供所有音质和 bitpool。
   - 超过最大值时，设备可能断续或无声。
-- **允许 SBC bitpool 超过 53**：SBC 和 SBC XQ 的 bitpool 可以超过 53，最高到设备列出的最大值（不超过 250）。可用来测试设备如何处理高比特率。
-  - “自动”仍使用常规 bitpool。要设置更高的 bitpool，请使用 SBC 或 SBC XQ 卡片上的 **…** 按钮。
-  - 如果一个 SBC 帧放不进媒体数据包，BlueCaster 会降低 bitpool，直到该帧能放下为止。
 - **加快 ABR 并提高比特率上限**：开启 ABR 时，LHDC V5 会升到 400 kbps 以上，最高到 1000 kbps 或设备的最大值。
   - 高于 400 kbps 时，如果连接不稳定，LHDC V5 会逐级下调。
   - LDAC 每秒提升一级音质，而不是每 2 到 6 秒。
@@ -521,7 +518,7 @@ LE 密钥的来源：
 | `--rate <hz>` | 捕获采样率（默认：48 kHz；设备没有 48 kHz 时，使用其列出的其他采样率） |
 | `--bits <16\|24>` | 位深度（默认：编解码器支持时为 24） |
 | `--max-packet <bytes>` | 最大媒体数据包大小，679-1679，默认 1005（请参阅[最大媒体数据包大小](#max-packet)） |
-| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ 帧结构：块数 4/8/12/16（默认 16）、子带数 4/8（默认 8）、比特分配 `loudness`（默认）或 `snr`、bitpool（默认：按音质） |
+| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | SBC / SBC XQ 帧结构：块数 4/8/12/16（默认 16）、子带数 4/8（默认 8）、比特分配 `loudness`（默认）或 `snr`、bitpool（默认：按音质；超过 53 需要 `--unlisted-options`） |
 | `--sbc-mode <mode>` | SBC 声道模式：`joint_stereo`（默认）、`stereo`、`mono`（双声道请使用 `-c sbcxq`） |
 | `--afh <auto\|off\|6,11>` | AFH 主机信道分类（请参阅[链路质量与 AFH](usage#link-quality)） |
 | `--remote-sink <host[:port]\|auto>` | 显示对端接收器收到的内容；未指定 `-d` 时，向该接收器串流（请参阅[对端接收器测试](#receiver)） |

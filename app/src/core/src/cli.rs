@@ -88,7 +88,7 @@ Usage: bluecaster-core --cli [-d XX:XX:XX:XX:XX:XX] [options]
   --sbc-mode <mode>     SBC channel mode: joint_stereo (default), stereo,
                         mono (dual channel: -c sbcxq)
   --sbc-bitpool <n>     SBC / SBC XQ bitpool (default: by quality); above
-                        53 (up to 250) as developer mode's override
+                        53 (up to 250) with --unlisted-options
   --afh <policy>        auto, off or Wi-Fi channels to avoid such as 6,11;
                         blend-mild, blend-medium, blend-strong
   --remote-sink <host[:port]|auto>
@@ -751,7 +751,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--sbc-bitpool" => {
                 a.sbc_bitpool = value(&mut it, "--sbc-bitpool")?.parse().map_err(|_| "bad --sbc-bitpool")?;
-                if !(2..=codec::sbc::SBC_HIGH_MAX_BITPOOL).contains(&a.sbc_bitpool) {
+                if !(2..=codec::sbc::SBC_UNLISTED_MAX_BITPOOL).contains(&a.sbc_bitpool) {
                     return Err("--sbc-bitpool takes 2 to 250".into());
                 }
             }
@@ -1140,6 +1140,10 @@ fn parse(args: &[String]) -> Result<Args, String> {
             return Err("--hid-connect needs the same address as a --hid-device or --hid-le-device".into());
         }
     }
+    // Above 53 only with the settings not held to the device's list (issue #839)
+    if a.sbc_bitpool > 53 && !a.unlisted_options {
+        return Err("--sbc-bitpool above 53 needs --unlisted-options".into());
+    }
     Ok(a)
 }
 
@@ -1219,11 +1223,6 @@ pub fn run(args: &[String]) -> i32 {
         },
         tx,
     ));
-    // A bitpool above 53 is developer mode's override (issue #839); the
-    // service has applied the saved settings' by now
-    if a.sbc_bitpool > 53 {
-        codec::dev::set_overrides(codec::dev::DevOverrides { sbc_high_bitpool: true, ..codec::dev::overrides() });
-    }
     // --sink-hci-tcp: the tool's own process on the emulator's second
     // virtual controller (also for sink.start over --ipc)
     service.set_sink_tcp(a.sink_hci_tcp.clone());
@@ -3447,6 +3446,7 @@ mod tests {
                 allocation: Some(Allocation::Snr),
                 channel_mode: Some(ChannelMode::Stereo),
                 min_bitpool: 0,
+                max_bitpool: 0,
             }
         );
         assert_eq!(a.sbc_bitpool, 40);
@@ -3461,8 +3461,9 @@ mod tests {
         ] {
             assert!(parse(&args(&format!("--cli {bad}"))).is_err(), "{bad}");
         }
-        // Above 53 as developer mode's override (issue #839)
-        assert_eq!(parse(&args("--cli --sbc-bitpool 250")).unwrap().sbc_bitpool, 250);
+        // Above 53 with the settings not held to the device's list (issue #839)
+        assert!(parse(&args("--cli --sbc-bitpool 250")).is_err());
+        assert_eq!(parse(&args("--cli --unlisted-options --sbc-bitpool 250")).unwrap().sbc_bitpool, 250);
     }
 
     #[test]

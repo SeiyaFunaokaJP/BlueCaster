@@ -90,6 +90,7 @@ Bei ausgeschalteter automatischer Auswahl wählen Sie mit einem Klick auf eine K
 - Änderungen gelten sofort. Beim verwendeten Codec verbindet sich das Gerät neu, außer bei einer Änderung des **Bitpools**.
 - Jeder Codec behält seine eigenen Einstellungen, ebenso aptX Adaptive und aptX Adaptive LL.
 - Angeboten wird nur, was der Codec unterstützt und das Gerät aufgeführt hat. Schalten Sie **Nur Optionen anzeigen, die *Gerät* unterstützt** aus, um alles zu sehen, gekennzeichnet mit *(nicht unterstützt)*. Das Gerät kann diese zusätzlichen Optionen ablehnen. Schalten Sie den Schalter wieder ein, kehrt alles, was das Gerät nicht aufgeführt hat, zu Automatisch zurück.
+  - Bei ausgeschaltetem Schalter reicht der Bitpool von SBC und SBC XQ bis 250 statt 53. So lässt sich testen, wie das Gerät mit hohen Bitraten umgeht. Passt ein SBC-Frame nicht in ein Medienpaket, senkt BlueCaster den Bitpool, bis er passt. Bei einem Bitpool über 53 kann sich das Gerät neu verbinden.
 
 | Einstellung | Codecs | Auswahl |
 |:------------|:-------|:--------|

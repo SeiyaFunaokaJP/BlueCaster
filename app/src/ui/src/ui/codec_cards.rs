@@ -362,7 +362,6 @@ pub struct SettingsInput {
     pub sbc_caps: Option<SbcCaps>,
     pub developer: bool,
     pub match_source: bool,
-    pub sbc_high_bitpool: bool,
     pub source_format: Option<(u32, u32)>,
     pub device_name: String,
     pub address: String,
@@ -384,7 +383,6 @@ impl SettingsInput {
             sbc_caps: self.sbc_caps.as_ref(),
             developer: self.developer,
             match_source: self.match_source,
-            sbc_high_bitpool: self.sbc_high_bitpool,
             source_format: self.source_format,
             device_name: &self.device_name,
         }

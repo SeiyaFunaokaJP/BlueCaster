@@ -90,6 +90,7 @@ O botão **...** em um cartão abre as configurações desse codec. A seleção 
 - As alterações entram em vigor na hora. Para o codec em uso, o dispositivo se reconecta, exceto em uma alteração de **Bitpool**.
 - Cada codec mantém suas próprias configurações. O aptX Adaptive e o aptX Adaptive LL também mantêm configurações separadas.
 - As configurações mostram apenas o que o codec suporta e o que o dispositivo anunciou. Desative **Mostrar apenas opções compatíveis com *dispositivo*** para ver tudo, marcado como *(incompatível)*. O dispositivo pode recusar essas opções extras. Quando você ativa a opção de novo, tudo o que o dispositivo não anunciou volta para Automático.
+  - Com a opção desativada, o bitpool do SBC e do SBC XQ vai até 250 em vez de 53. Assim você pode testar como o dispositivo lida com taxas de bits altas. Se um quadro SBC não couber em um pacote de mídia, o BlueCaster reduz o bitpool até que ele caiba. Aumentar o bitpool acima de 53 pode fazer o dispositivo se reconectar.
 
 | Configuração | Codecs | Opções |
 |:-------------|:-------|:-------|

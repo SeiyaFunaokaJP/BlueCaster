@@ -90,6 +90,7 @@ Karttaki **...** o codec'in ayarlarını açar. Otomatik seçim bu ayarları hi�
 - Değişiklikler hemen uygulanır. Kullanılan codec için cihaz yeniden bağlanır; **Bitpool** değişikliği bunun dışındadır.
 - Her codec kendi ayarlarını saklar. aptX Adaptive ve aptX Adaptive LL de ayarlarını ayrı saklar.
 - Ayarlar yalnızca codec'in desteklediği ve cihazın listelediği seçenekleri sunar. Tüm seçenekleri *(desteklenmiyor)* işaretiyle görmek için **Yalnızca *cihaz adı* cihazının desteklediği seçenekleri göster** anahtarını kapatın. Cihaz bu ek seçenekleri reddedebilir. Anahtarı yeniden açtığınızda cihazın listelemediği her şey Otomatik'e döner.
+  - Anahtar kapalıyken SBC ve SBC XQ için bitpool 53 yerine 250'ye kadar çıkar. Böylece cihazın yüksek bit hızlarıyla nasıl başa çıktığını test edebilirsiniz. Bir SBC çerçevesi medya paketine sığmazsa BlueCaster, çerçeve sığana kadar bitpool'u düşürür. Bitpool'u 53'ün üzerine çıkarmak cihazın yeniden bağlanmasına neden olabilir.
 
 | Ayar | Codec'ler | Seçenekler |
 |:-----|:----------|:-----------|

@@ -56,9 +56,6 @@ Die Seite **Entwickler** dient zum Testen von Geräten und zur Fehlersuche. Manc
 - **Maximale Bitrate des Geräts ignorieren**: Jeder Codec läuft mit der Bitrate der gewählten Qualität, auch wenn das Gerät ein niedrigeres Maximum aufführt (die Bitrate von LHDC V5, AAC oder Opus 05 oder den SBC-Bitpool).
   - Die Seite **Codecs** bietet dann jede Qualität und jeden Bitpool an.
   - Oberhalb seines Maximums kann ein Gerät aussetzen oder verstummen.
-- **SBC-Bitpool über 53 zulassen**: Der Bitpool von SBC und SBC XQ kann statt bis 53 bis zu dem Maximum steigen, das das Gerät angibt (höchstens 250). So lässt sich testen, wie ein Gerät mit hohen Bitraten umgeht.
-  - Auto behält den üblichen Bitpool bei. Einen höheren Bitpool legen Sie mit der Schaltfläche **…** auf der Karte SBC oder SBC XQ fest.
-  - Passt ein SBC-Frame nicht in ein Mediapaket, senkt BlueCaster den Bitpool, bis der Frame hineinpasst.
 - **Schnelleres ABR mit höheren Bitraten**: Bei aktivem ABR steigt LHDC V5 über 400 kbps, bis 1000 kbps oder bis zum Maximum des Geräts.
   - Über 400 kbps senkt LHDC V5 die Bitrate bei Verbindungsproblemen um jeweils eine Stufe.
   - LDAC erhöht die Qualität jede Sekunde um eine Stufe statt alle 2 bis 6 Sekunden.
@@ -521,7 +518,7 @@ Alle Optionen von `bluecaster-core.exe --cli` (Grundlagen: [CLI-Modus](usage#cli
 | `--rate <hz>` | Abtastrate der Aufnahme (Standard: 48 kHz oder, wenn das Gerät kein 48 kHz hat, eine andere Rate, die das Gerät aufführt) |
 | `--bits <16\|24>` | Bittiefe (Standard: 24, wo der Codec sie überträgt) |
 | `--max-packet <bytes>` | Max. Mediapaketgröße, 679-1679, Standard 1005 (siehe [Max. Mediapaketgröße](#max-packet)) |
-| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | Frame-Aufbau von SBC / SBC XQ: Blöcke 4/8/12/16 (Standard 16), Subbänder 4/8 (Standard 8), Bitzuteilung `loudness` (Standard) oder `snr`, Bitpool (Standard: nach Qualität) |
+| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | Frame-Aufbau von SBC / SBC XQ: Blöcke 4/8/12/16 (Standard 16), Subbänder 4/8 (Standard 8), Bitzuteilung `loudness` (Standard) oder `snr`, Bitpool (Standard: nach Qualität; über 53 nur mit `--unlisted-options`) |
 | `--sbc-mode <mode>` | SBC-Kanalmodus: `joint_stereo` (Standard), `stereo`, `mono` (Dual Channel ist `-c sbcxq`) |
 | `--afh <auto\|off\|6,11>` | AFH-Host-Kanalklassifizierung (siehe [Verbindungsqualität und AFH](usage#link-quality)) |
 | `--remote-sink <host[:port]\|auto>` | Anzeigen, was der Peer-Empfänger erhält; ohne `-d` an diesen Empfänger streamen (siehe [Peer-Empfängertest](#receiver)) |

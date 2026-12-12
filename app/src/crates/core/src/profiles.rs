@@ -433,6 +433,7 @@ impl CodecValues {
             allocation: codec::sbc::Allocation::from_key(&self.sbc_allocation),
             channel_mode: codec::sbc::ChannelMode::from_key(&self.sbc_channel_mode),
             min_bitpool: 0,
+            max_bitpool: 0,
         };
         req.sample_rate = (self.sample_rate != 0).then_some(self.sample_rate);
         req.bit_depth = match self.bit_depth {
@@ -864,6 +865,7 @@ impl Profile {
                 allocation: codec::sbc::Allocation::from_key(&self.sbc_allocation),
                 channel_mode: codec::sbc::ChannelMode::from_key(&self.sbc_channel_mode),
                 min_bitpool: 0,
+                max_bitpool: 0,
             },
             sample_rate: (self.sample_rate != 0).then_some(self.sample_rate),
             bit_depth: match self.bit_depth {
@@ -2262,10 +2264,12 @@ mod tests {
                 allocation: Some(Allocation::Snr),
                 channel_mode: Some(ChannelMode::Stereo),
                 min_bitpool: 0,
+                max_bitpool: 0,
             }
         );
-        // Each codec its own minimum bitpool
-        assert_eq!(r.sbc_params(CodecKind::Sbc), SbcParams { min_bitpool: 20, ..r.sbc });
+        // Each codec its own minimum bitpool, and its bitpool as the
+        // configuration's maximum (issue #839)
+        assert_eq!(r.sbc_params(CodecKind::Sbc), SbcParams { min_bitpool: 20, max_bitpool: 40, ..r.sbc });
         assert_eq!(r.sbc_params(CodecKind::SbcXq).min_bitpool, 30);
         assert_eq!(r.sbc_params(CodecKind::Aac).min_bitpool, 0);
         assert_eq!((p.codec_values().sbc_min_bitpool, p.codec_values().sbcxq_min_bitpool), (20, 30));

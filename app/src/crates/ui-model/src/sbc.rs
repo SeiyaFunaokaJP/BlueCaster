@@ -7,7 +7,7 @@
 
 use ipc::Device;
 
-use crate::codecs::{BITPOOL_MAX_HIGH, CodecFields};
+use crate::codecs::{BITPOOL_MAX_UNLISTED, CodecFields};
 use crate::format::parse_address;
 
 pub const SBC_BLOCKS: [u32; 4] = [4, 8, 12, 16];
@@ -135,9 +135,8 @@ pub struct SbcSetup {
 }
 
 /// The setup a profile streams SBC / SBC XQ with at a rate (stereo input):
-/// what the device does not list taken as the default. `high`: the bitpool
-/// goes up to 250 (the developer override, issue #839)
-pub fn sbc_setup(p: &impl CodecFields, rate: u32, caps: Option<&SbcCaps>, high: bool) -> SbcSetup {
+/// what the device does not list taken as the default
+pub fn sbc_setup(p: &impl CodecFields, rate: u32, caps: Option<&SbcCaps>) -> SbcSetup {
     let p = p.codec_choice();
     let xq = p.codec == "sbcxq";
     let blocks = if p.sbc_blocks != 0 && sbc_offered(caps, SbcField::Blocks, p.sbc_blocks) {
@@ -164,10 +163,10 @@ pub fn sbc_setup(p: &impl CodecFields, rate: u32, caps: Option<&SbcCaps>, high: 
     } else {
         "joint_stereo".to_owned()
     };
-    // SBC XQ not held to the device's list: up to SBC's 53 (issue #86)
-    let max = if high {
-        BITPOOL_MAX_HIGH
-    } else if xq && !p.unlisted_options {
+    // Not held to the device's list: up to 250 (issues #86, #839)
+    let max = if p.unlisted_options {
+        BITPOOL_MAX_UNLISTED
+    } else if xq {
         xq_max_bitpool(rate)
     } else {
         53
@@ -206,9 +205,9 @@ pub fn sbc_rate(sample_rate: u32, caps: Option<&SbcCaps>) -> u32 {
 }
 
 /// "≈ 552 kbps": the bit rate SBC / SBC XQ streams with at that rate
-pub fn sbc_kbps_text(p: &impl CodecFields, caps: Option<&SbcCaps>, high: bool) -> String {
+pub fn sbc_kbps_text(p: &impl CodecFields, caps: Option<&SbcCaps>) -> String {
     let rate = sbc_rate(p.codec_choice().sample_rate, caps);
-    format!("≈ {} kbps", sbc_setup(p, rate, caps, high).kbps)
+    format!("≈ {} kbps", sbc_setup(p, rate, caps).kbps)
 }
 
 /// Test data shared by the modules' tests
@@ -360,47 +359,41 @@ mod tests {
     #[test]
     fn works_out_a_profiles_setup_as_the_core() {
         // Auto: joint stereo, 16 blocks, 8 subbands, the quality's bitpool
-        let s = sbc_setup(&sbc(), 44100, None, false);
+        let s = sbc_setup(&sbc(), 44100, None);
         assert_eq!((s.blocks, s.subbands, s.mode.as_str(), s.bitpool, s.kbps), (16, 8, "joint_stereo", 53, 327));
-        let s = sbc_setup(&Profile { quality: "sq".into(), ..sbc() }, 48000, None, false);
+        let s = sbc_setup(&Profile { quality: "sq".into(), ..sbc() }, 48000, None);
         assert_eq!((s.bitpool, s.kbps), (35, 249));
         // Plain SBC has no dual channel (SBC XQ is that, issue #86): joint stereo; a bitpool asked for wins
-        let s = sbc_setup(&Profile { sbc_channel_mode: "dual_channel".into(), ..sbc() }, 44100, None, false);
+        let s = sbc_setup(&Profile { sbc_channel_mode: "dual_channel".into(), ..sbc() }, 44100, None);
         assert_eq!((s.mode.as_str(), s.bitpool), ("joint_stereo", 53));
-        let s = sbc_setup(&Profile { sbc_bitpool: 40, sbc_blocks: 8, sbc_subbands: 4, ..sbc() }, 44100, None, false);
+        let s = sbc_setup(&Profile { sbc_bitpool: 40, sbc_blocks: 8, sbc_subbands: 4, ..sbc() }, 44100, None);
         assert_eq!((s.frame_bytes, s.kbps), (49, 540));
         // SBC XQ: dual channel whatever was asked, its own bitpools
         let xq = Profile { sbc_channel_mode: "stereo".into(), ..profile_with("sbcxq") };
-        let s = sbc_setup(&xq, 44100, None, false);
+        let s = sbc_setup(&xq, 44100, None);
         assert_eq!((s.mode.as_str(), s.bitpool, s.frame_bytes, s.kbps), ("dual_channel", 47, 200, 551));
-        assert_eq!(sbc_setup(&Profile { sbcxq_bitpool: 53, ..xq.clone() }, 48000, None, false).bitpool, 43);
-        let s = sbc_setup(&Profile { sbcxq_bitpool: 53, unlisted_options: true, ..xq.clone() }, 48000, None, false);
+        assert_eq!(sbc_setup(&Profile { sbcxq_bitpool: 53, ..xq.clone() }, 48000, None).bitpool, 43);
+        let s = sbc_setup(&Profile { sbcxq_bitpool: 53, unlisted_options: true, ..xq.clone() }, 48000, None);
         assert_eq!(s.bitpool, 53);
+        // Above 53 only when not held to the device's list (issue #839)
+        assert_eq!(sbc_setup(&Profile { sbc_bitpool: 120, ..sbc() }, 48000, None).bitpool, 53);
+        let s = sbc_setup(&Profile { sbc_bitpool: 120, unlisted_options: true, ..sbc() }, 48000, None);
+        assert_eq!((s.bitpool, s.frame_bytes), (120, 253));
         // The minimum (issue #86): the bitpool never below it, nor above the cap
-        let s = sbc_setup(&Profile { quality: "mq".into(), sbc_min_bitpool: 30, ..sbc() }, 44100, None, false);
+        let s = sbc_setup(&Profile { quality: "mq".into(), sbc_min_bitpool: 30, ..sbc() }, 44100, None);
         assert_eq!(s.bitpool, 30);
-        assert_eq!(
-            sbc_setup(&Profile { sbc_bitpool: 25, sbc_min_bitpool: 30, ..sbc() }, 44100, None, false).bitpool,
-            30
-        );
-        assert_eq!(sbc_setup(&Profile { sbcxq_min_bitpool: 53, ..xq }, 48000, None, false).bitpool, 43);
+        assert_eq!(sbc_setup(&Profile { sbc_bitpool: 25, sbc_min_bitpool: 30, ..sbc() }, 44100, None).bitpool, 30);
+        assert_eq!(sbc_setup(&Profile { sbcxq_min_bitpool: 53, ..xq }, 48000, None).bitpool, 43);
         // ... and the device's range still wins
         let caps = SbcCaps { max_bitpool: 35, ..xm5_sbc() };
-        assert_eq!(sbc_setup(&Profile { sbc_min_bitpool: 45, ..sbc() }, 44100, Some(&caps), false).bitpool, 35);
-        // Above 53 only with the developer override (issue #839), the
-        // device's maximum still the limit
-        let high = Profile { sbc_bitpool: 120, ..sbc() };
-        assert_eq!(sbc_setup(&high, 48000, None, false).bitpool, 53);
-        assert_eq!(sbc_setup(&high, 48000, None, true).bitpool, 120);
-        let caps = SbcCaps { max_bitpool: 100, ..xm5_sbc() };
-        assert_eq!(sbc_setup(&high, 48000, Some(&caps), true).bitpool, 100);
+        assert_eq!(sbc_setup(&Profile { sbc_min_bitpool: 45, ..sbc() }, 44100, Some(&caps)).bitpool, 35);
     }
 
     #[test]
     fn takes_what_the_device_does_not_list_as_the_default_and_its_bitpool_range() {
         let caps = SbcCaps { max_bitpool: 35, ..xm5_sbc() };
         let p = Profile { sbc_subbands: 4, sbc_allocation: "snr".into(), sbc_blocks: 8, ..sbc() };
-        let s = sbc_setup(&p, 44100, Some(&caps), false);
+        let s = sbc_setup(&p, 44100, Some(&caps));
         assert_eq!((s.blocks, s.subbands, s.allocation.as_str(), s.bitpool), (8, 8, "loudness", 35));
         assert!(!sbc_offered(Some(&caps), SbcField::Subbands, 4u32));
         assert!(sbc_offered(Some(&caps), SbcField::Blocks, 4u32));
@@ -410,10 +403,7 @@ mod tests {
         assert_eq!(sbc_rate(44100, None), 44100);
         // Auto: 48 kHz, 44.1 kHz only on a device without it
         assert_eq!(sbc_rate(0, None), 48000);
-        assert_eq!(
-            sbc_kbps_text(&sbc(), None, false),
-            format!("≈ {} kbps", sbc_setup(&sbc(), 48000, None, false).kbps)
-        );
+        assert_eq!(sbc_kbps_text(&sbc(), None), format!("≈ {} kbps", sbc_setup(&sbc(), 48000, None).kbps));
     }
 
     #[test]

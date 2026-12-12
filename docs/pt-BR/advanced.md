@@ -56,9 +56,6 @@ A tela **Desenvolvedor** serve para testar dispositivos e solucionar problemas. 
 - **Ignorar a taxa de bits máxima do dispositivo**: todos os codecs usam a taxa de bits da qualidade escolhida, mesmo quando o dispositivo informa um máximo menor (a taxa de bits do LHDC V5, do AAC ou do Opus 05, ou o bitpool do SBC).
   - A tela **Codecs** passa então a oferecer todas as qualidades e todos os bitpools.
   - Acima do máximo, o dispositivo pode ter cortes ou ficar sem som.
-- **Permitir bitpool SBC acima de 53**: o bitpool do SBC e do SBC XQ pode subir até o máximo informado pelo dispositivo (no máximo 250), em vez de parar em 53. Use esta opção para testar como um dispositivo lida com taxas de bits altas.
-  - O modo Automático mantém o bitpool habitual. Para usar um bitpool maior, defina-o com o botão **…** do cartão SBC ou SBC XQ.
-  - Se um quadro SBC não couber em um pacote de mídia, o BlueCaster reduz o bitpool até o quadro caber.
 - **ABR mais rápida com taxas de bits maiores**: com a ABR ativada, o LHDC V5 passa de 400 kbps, até 1000 kbps ou o máximo do dispositivo.
   - Acima de 400 kbps, o LHDC V5 desce um nível por vez quando a conexão piora.
   - O LDAC aumenta a qualidade um nível por segundo, em vez de a cada 2 a 6 segundos.
@@ -521,7 +518,7 @@ Todas as opções de `bluecaster-core.exe --cli` (uso básico: [Modo CLI](usage#
 | `--rate <hz>` | Taxa de amostragem da captura (padrão: 48 kHz, ou outra taxa que o dispositivo informe, se ele não tiver 48 kHz) |
 | `--bits <16\|24>` | Profundidade de bits (padrão: 24 quando o codec suporta) |
 | `--max-packet <bytes>` | Tamanho máximo do pacote de mídia, 679-1679, padrão 1005 (consulte [Tamanho máximo do pacote de mídia](#max-packet)) |
-| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | Configuração de quadros do SBC / SBC XQ: blocos 4/8/12/16 (padrão 16), sub-bandas 4/8 (padrão 8), alocação `loudness` (padrão) ou `snr`, bitpool (padrão: de acordo com a qualidade) |
+| `--sbc-blocks <n>`, `--sbc-subbands <n>`, `--sbc-alloc <method>`, `--sbc-bitpool <n>` | Configuração de quadros do SBC / SBC XQ: blocos 4/8/12/16 (padrão 16), sub-bandas 4/8 (padrão 8), alocação `loudness` (padrão) ou `snr`, bitpool (padrão: de acordo com a qualidade; acima de 53 requer `--unlisted-options`) |
 | `--sbc-mode <mode>` | Modo de canal do SBC: `joint_stereo` (padrão), `stereo`, `mono` (o canal duplo é `-c sbcxq`) |
 | `--afh <auto\|off\|6,11>` | Classificação de canais AFH pelo host (consulte [Qualidade da conexão e AFH](usage#link-quality)) |
 | `--remote-sink <host[:port]\|auto>` | Mostrar o que o receptor remoto recebe; sem `-d`, transmitir para esse receptor (consulte [Teste com receptor remoto](#receiver)) |

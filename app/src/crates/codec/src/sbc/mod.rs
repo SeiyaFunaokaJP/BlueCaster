@@ -35,21 +35,32 @@ const BLOCKS: u8 = 16;
 const SUBBANDS: u8 = 8;
 /// The local SEP's largest bitpool
 const SBC_MAX_BITPOOL: u8 = 53;
-/// A2DP's largest SBC bitpool: the cap with the developer override
-/// [`crate::dev::DevOverrides::sbc_high_bitpool`] (issue #839)
-pub const SBC_HIGH_MAX_BITPOOL: u8 = 250;
+/// A2DP's largest SBC bitpool: what a profile may ask for with its settings
+/// not held to the sink's list (issue #839)
+pub const SBC_UNLISTED_MAX_BITPOOL: u8 = 250;
 
-/// The largest bitpool a `kind` stream (SBC or SBC XQ) is configured and
-/// encoded with: 53 for SBC; SBC XQ's largest of the rate, or 53 with its
-/// settings not held to the sink's list (issue #86); A2DP's 250 for both
-/// with the developer override (issue #839). Always within the sink's range
+/// The largest bitpool a `kind` stream (SBC or SBC XQ) is encoded with: 53
+/// for SBC, SBC XQ's largest of the rate; A2DP's 250 for both with the
+/// settings not held to the sink's list (issues #86, #839)
 pub fn max_bitpool(kind: CodecKind, sample_rate: u32, unlisted: bool) -> u8 {
-    if crate::dev::overrides().sbc_high_bitpool {
-        SBC_HIGH_MAX_BITPOOL
-    } else if kind == CodecKind::SbcXq && !unlisted {
+    if unlisted {
+        SBC_UNLISTED_MAX_BITPOOL
+    } else if kind == CodecKind::SbcXq {
         xq_max_bitpool(sample_rate)
     } else {
         SBC_MAX_BITPOOL
+    }
+}
+
+/// The largest bitpool of a `kind` stream's SET_CONFIGURATION: as
+/// [`max_bitpool`], except that settings not held to the sink's list go
+/// above 53 only when the profile asks for that bitpool (`asked`, 0 =
+/// Auto), so a sink that lists 53 is not configured up to 250 (issue #839)
+pub fn config_max_bitpool(kind: CodecKind, sample_rate: u32, unlisted: bool, asked: u8) -> u8 {
+    if unlisted {
+        asked.clamp(SBC_MAX_BITPOOL, SBC_UNLISTED_MAX_BITPOOL)
+    } else {
+        max_bitpool(kind, sample_rate, false)
     }
 }
 
@@ -73,6 +84,10 @@ pub struct SbcParams {
     /// maximum, [`SbcParams::config_min_bitpool`]), the floor of ABR, and
     /// the stream's bitpool is never below it
     pub min_bitpool: u8,
+    /// The highest bitpool the profile asks for (0 = Auto): with settings
+    /// not held to the sink's list, the SET_CONFIGURATION's maximum when
+    /// above 53 ([`config_max_bitpool`], issue #839)
+    pub max_bitpool: u8,
 }
 
 impl SbcParams {
@@ -872,7 +887,7 @@ mod tests {
             assert_eq!(c.frame_len(), len, "{rate} {blocks}x{subbands} {mode:?} {bitpool}");
             assert_eq!(bitrate_kbps(len, rate, c.pcm_frames_per_frame()), kbps, "{rate} {blocks}x{subbands} {mode:?}");
             // The encoder agrees
-            let p = SbcParams { blocks, subbands, allocation: None, channel_mode: Some(mode), min_bitpool: 0 };
+            let p = SbcParams { blocks, subbands, channel_mode: Some(mode), ..Default::default() };
             let e = SbcEncoder::new(&with_params(rate, 2, Quality::High, p, bitpool)).unwrap();
             assert_eq!((e.frame_len(), e.bitrate_kbps()), (len, kbps), "{rate} {blocks}x{subbands} {mode:?}");
         }
@@ -896,6 +911,7 @@ mod tests {
                             allocation: Some(allocation),
                             channel_mode: Some(mode),
                             min_bitpool: 0,
+                            max_bitpool: 0,
                         };
                         let mut e = SbcEncoder::new(&with_params(48000, ch, Quality::Standard, p, 0)).unwrap();
                         let what = format!("{blocks}x{subbands} {allocation:?} {ch} ch {mode:?}");
