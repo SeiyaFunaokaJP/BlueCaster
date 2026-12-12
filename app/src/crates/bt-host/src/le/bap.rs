@@ -416,8 +416,8 @@ static CIG_OVERRIDES: std::sync::Mutex<CigOverrides> = std::sync::Mutex::new(Cig
     interleaved: false,
 });
 
-/// Developer > Debug's jitter buffer margin (sets over the controller
-/// queue at the start); u8::MAX: the default
+/// Developer > Debug's jitter buffer margin (sets over the prefill
+/// base at the start); u8::MAX: the default
 static BUFFER_MARGIN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(u8::MAX);
 
 /// Sets the jitter buffer margin of the next LE Audio stream (unicast and
@@ -513,23 +513,6 @@ pub fn set_realign_off(off: bool) {
 /// [`set_realign_off`]'s value
 pub(crate) fn realign_off() -> bool {
     REALIGN_OFF.load(std::sync::atomic::Ordering::Acquire)
-}
-
-/// Developer > Debug: the unicast jitter buffer covers the sender's lead,
-/// not the controller's queue
-static SHORT_PREFILL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// The next unicast stream's jitter buffer covers the CIS sender's lead
-/// (true) or the SDUs the controller queues per CIS (the default). They
-/// differ where the controller queues more than the lead: a MediaTek
-/// controller's 12 SDUs per CIS, 100 ms more audio held back
-pub fn set_short_prefill(on: bool) {
-    SHORT_PREFILL.store(on, std::sync::atomic::Ordering::Release);
-}
-
-/// [`set_short_prefill`]'s value
-pub(crate) fn short_prefill() -> bool {
-    SHORT_PREFILL.load(std::sync::atomic::Ordering::Acquire)
 }
 
 /// Developer > Debug: the SDU sets the CIS sender runs ahead of real time;

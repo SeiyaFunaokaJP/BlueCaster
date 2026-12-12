@@ -315,7 +315,7 @@ Adapters shows your USB Bluetooth adapters, and sets up their driver and firmwar
 
 #### Adapters BlueCaster cannot use {#unsupported-adapters}
 
-An adapter BlueCaster cannot use (some MediaTek and Qualcomm models) keeps its driver. Its WinUSB and firmware buttons are disabled. Developer mode can assign WinUSB anyway and read the chip's details for a report (see [Chip](advanced#developer-chip)).
+An adapter BlueCaster cannot use (some MediaTek and Qualcomm models) keeps its driver. Its WinUSB and firmware buttons are disabled. With **Developer > Features > Chip tools and unsupported adapters** on, you can assign WinUSB anyway and read the chip's details for a report (see [Chip](advanced#developer-chip)).
 
 #### Bluetooth and Wi-Fi {#adapter-bluetooth-wifi}
 
@@ -661,6 +661,7 @@ aptX Adaptive is confirmed with real headphones at 48 kHz and 96 kHz ([#86](http
 - **Format**: 48 kHz stereo, 24-bit. Auto streams 48 kHz.
 - **96 kHz**: in High only, when you choose it in the codec's settings (CLI `--rate 96000`). The settings offer 96 kHz only for headphones that list it (aptX Adaptive R2).
 - **Headphones**: R1 sinks (e.g. B&W Px7 S2e) and R2 sinks.
+- **No sound**: if the headphones connect but stay silent, turn on **Source-timed** in the codec's settings (see [Source-timed](advanced#aptx-adaptive-source-timed)).
 
 | Quality (**...** / `-q`) | R1 sinks | R2 sinks | Packets |
 |:-------------------------|:---------|:---------|:--------|

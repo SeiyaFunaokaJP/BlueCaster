@@ -316,7 +316,7 @@ BlueCaster 也會持續記錄部分資料，即使問題只發生過一次，事
 
 #### BlueCaster 無法使用的介面卡 {#unsupported-adapters}
 
-BlueCaster 無法使用的介面卡（部分 MediaTek 與 Qualcomm 型號）會保留原本的驅動程式，其 WinUSB 與韌體按鈕也會停用。在開發人員模式下，仍可為其指派 WinUSB，並讀取晶片的詳細資訊以便回報（請參閱 [晶片](advanced#developer-chip)）。
+BlueCaster 無法使用的介面卡（部分 MediaTek 與 Qualcomm 型號）會保留原本的驅動程式，其 WinUSB 與韌體按鈕也會停用。開啟 **開發者 > 功能 > 晶片工具與不支援的介面卡** 後，仍可為其指派 WinUSB，並讀取晶片的詳細資訊以便回報（請參閱 [晶片](advanced#developer-chip)）。
 
 #### 藍牙與 Wi-Fi {#adapter-bluetooth-wifi}
 
@@ -662,6 +662,7 @@ aptX Adaptive 已在 48 kHz 與 96 kHz 下以實際耳機確認（[#86](https://
 - **格式**：48 kHz 立體聲、24 位元。「自動」以 48 kHz 串流。
 - **96 kHz**：只用於「高」，且需在編解碼器設定中選擇（CLI 為 `--rate 96000`）。設定只對列出 96 kHz 的耳機（aptX Adaptive R2）提供 96 kHz。
 - **耳機**：R1 接收端（例如 B&W Px7 S2e）與 R2 接收端。
+- **沒有聲音**：如果耳機已連線但沒有聲音，請在編解碼器設定中開啟 **來源端定時**（請參閱 [來源端定時](advanced#aptx-adaptive-source-timed)）。
 
 | 品質（**...** / `-q`） | R1 接收端 | R2 接收端 | 封包 |
 |:-------------------------|:---------|:---------|:--------|

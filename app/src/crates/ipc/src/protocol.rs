@@ -1929,15 +1929,11 @@ pub struct DevDebug {
     pub le_rtn_p_to_c: Option<u8>,
     /// LE Audio CIG: interleaved packing
     pub le_interleaved: bool,
-    /// LE Audio jitter buffer: frames over the controller queue at the
+    /// LE Audio jitter buffer: frames over the prefill base at the
     /// start (0..=7); None: the default (3)
     #[ts(optional = nullable)]
     #[serde(default)]
     pub le_buffer_margin: Option<u8>,
-    /// LE Audio (unicast): the jitter buffer covers the sender's lead, not
-    /// the controller's queue
-    #[serde(default)]
-    pub le_short_prefill: bool,
     /// LE Audio jitter buffer: gives back what it holds beyond its first
     /// prefill
     #[serde(default)]
@@ -3528,12 +3524,13 @@ pub enum Method {
     MeasureSecondOutput { device: Option<String> },
     /// -> MeasureMic: the headset microphone mixed straight into the stream
     /// to the headphones (`on`) at `level_db` (-40..12), or not. Developer
-    /// mode only.
+    /// mode with Features > Measurements only.
     #[serde(rename = "measure.mic_monitor")]
     MeasureMicMonitor { on: bool, level_db: i8 },
     /// -> MeasureMic: a WAV file of the headset microphone (its rate, after
     /// the pre-gain) in the measurements folder starts (`on`) or ends.
-    /// Error measure.mic_record_failed. Developer mode only.
+    /// Error measure.mic_record_failed. Developer mode with Features >
+    /// Measurements only.
     #[serde(rename = "measure.mic_record")]
     MeasureMicRecord { on: bool },
     /// -> AuracastReceivers: the saved LE Audio devices an assistant can
@@ -3788,7 +3785,8 @@ pub enum Method {
     /// "aptxhd", "aptxll", "faststream", "opus", "opus05", "ssc"; SBC
     /// always); absent: all but "opus". Others while on start the tool
     /// again with them.
-    /// -> SinkState. Errors developer_only, bad_params (a codec the tool
+    /// -> SinkState. Errors developer_only (also without Features > A2DP
+    /// sink), bad_params (a codec the tool
     /// does not offer); sink.failed with error.sink_adapter_unavailable or
     /// error.sink_adapter_in_use.
     #[serde(rename = "sink.start")]

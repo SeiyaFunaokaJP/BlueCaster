@@ -316,7 +316,7 @@ BlueCaster는 한 번만 일어난 문제도 나중에 조사할 수 있도록 �
 
 #### BlueCaster가 사용할 수 없는 어댑터 {#unsupported-adapters}
 
-BlueCaster가 사용할 수 없는 어댑터(일부 MediaTek, Qualcomm 모델)는 드라이버를 그대로 둡니다. 이런 어댑터의 WinUSB 버튼과 펌웨어 버튼은 비활성화됩니다. 개발자 모드에서는 그래도 WinUSB를 할당하고, 보고용으로 칩 정보를 읽을 수 있습니다([칩](advanced#developer-chip) 참조).
+BlueCaster가 사용할 수 없는 어댑터(일부 MediaTek, Qualcomm 모델)는 드라이버를 그대로 둡니다. 이런 어댑터의 WinUSB 버튼과 펌웨어 버튼은 비활성화됩니다. **개발자 > 기능 > 칩 도구 및 미지원 어댑터**를 켜면 그래도 WinUSB를 할당하고, 보고용으로 칩 정보를 읽을 수 있습니다([칩](advanced#developer-chip) 참조).
 
 #### Bluetooth와 Wi-Fi {#adapter-bluetooth-wifi}
 
@@ -662,6 +662,7 @@ aptX Adaptive는 48 kHz와 96 kHz 모두 실제 헤드폰으로 확인되었습�
 - **형식**: 48 kHz 스테레오, 24비트. 자동은 48 kHz로 스트리밍합니다.
 - **96 kHz**: 높음에서만, 코덱 설정에서 96 kHz를 골랐을 때 사용합니다(CLI `--rate 96000`). 설정에서는 96 kHz를 알리는 헤드폰(aptX Adaptive R2)에만 96 kHz가 표시됩니다.
 - **헤드폰**: R1 싱크(예: B&W Px7 S2e)와 R2 싱크.
+- **소리가 나지 않을 때**: 헤드폰이 연결되었는데 소리가 나지 않으면 코덱 설정에서 **소스 타이밍**을 켜세요([소스 타이밍](advanced#aptx-adaptive-source-timed) 참조).
 
 | 음질 (**...** / `-q`) | R1 싱크 | R2 싱크 | 패킷 |
 |:---------------------|:--------|:--------|:-----|

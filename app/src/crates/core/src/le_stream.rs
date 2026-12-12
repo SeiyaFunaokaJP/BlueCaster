@@ -1128,7 +1128,7 @@ pub(crate) fn run(inner: &Arc<Inner>, req: StreamRequest) {
     let mut switch_default_again = false;
     // The TWS matrix mixer (developer mode), when turned on: from the
     // stream's start on, its cells followed while it runs
-    crate::matrix_mix::set_developer(inner.developer());
+    crate::matrix_mix::set_tws_in_force(inner.tws_mixer());
     let tws_mix = crate::matrix_mix::tws_for_stream(inner.config_dir());
     let mut audio = match LeAudioPath::start(
         &source,
@@ -2614,6 +2614,9 @@ fn connect_devices(
                 look_for.retain(|a| !skip.contains(a));
             }
         }
+        // Addresses that were seen and gave no answer: another one first
+        let mut silent: Vec<[u8; 6]> = Vec::new();
+        let mut advert = String::new();
         for attempt in 1..=LINK_TRIES {
             let mut seen = false;
             // One connected already (the earbud that played on, one connected
@@ -2628,7 +2631,7 @@ fn connect_devices(
                 addr = d.addr.addr;
                 target = d.addr;
                 tracing::debug!("le connect: {} connected already as {:?}", bt_host::addr_str(&addr), d.id);
-            } else if let Some((which, found)) = host.le_find_any(&look_for, FIND_TIMEOUT) {
+            } else if let Some((which, found)) = host.le_find_any_avoiding(&look_for, &silent, FIND_TIMEOUT) {
                 seen = true;
                 addr = look_for[which];
                 if addr != asked {
@@ -2648,6 +2651,7 @@ fn connect_devices(
                 );
                 // The address it advertises now (an RPA of a bonded device)
                 target = found.addr;
+                advert = found.advert_kind();
                 if name.is_empty() {
                     name = found.name;
                 }
@@ -2674,6 +2678,10 @@ fn connect_devices(
                 }
                 Err(e) => {
                     tracing::debug!("le connect: {target} failed after {} ms: {e}", t.elapsed().as_millis());
+                    if e == bt_host::LE_NO_LINK && seen {
+                        tracing::info!("LE Audio: {target} was seen and gave no answer, its advert: {advert}");
+                        silent.push(target.addr);
+                    }
                     // At another address by now: looked for again
                     if e == bt_host::LE_NO_LINK && seen && attempt < LINK_TRIES && !stopped() {
                         continue;

@@ -33,8 +33,9 @@ pub struct StreamRequest {
     /// profile's `unlisted_options`)
     pub unlisted_options: bool,
     /// The codecs of developer mode ([`CodecKind::developer_only`]) may be
-    /// used (developer mode, settings `debug_mode`): off, the device's are left out as
-    /// if it did not offer them and a chosen one falls back
+    /// used (developer mode with Features > Opus (PipeWire) codec on,
+    /// Settings::developer_codecs): off, the device's are left out as if it
+    /// did not offer them and a chosen one falls back
     pub developer_codecs: bool,
     /// The device's codec order (the profile's `codec_order`; the default
     /// under Auto-select): what Auto picks first, and what a chosen codec
@@ -1910,9 +1911,10 @@ fn asks(req: &StreamRequest, kind: CodecKind, remote: &RemoteCaps) -> caps::Asks
         vbr: req.abr && req.codec == Some(CodecKind::Aac) && kind == CodecKind::Aac && remote.aac_vbr(),
         // Issue #543: LHDC V5's card setting (P9[6] where the sink lists it)
         lhdcv5_low_latency: req.lhdcv5_low_latency && kind == CodecKind::LhdcV5,
-        // aptX Adaptive's card setting: source-timed (the Bose QC Ultra).
-        // Developer mode's: off, what the profile keeps is not used
-        aptxad_source_timed: req.aptxad_source_timed && req.developer_codecs && kind == CodecKind::AptxAdaptive,
+        // aptX Adaptive's card setting: source-timed (the Bose QC Ultra,
+        // Sennheiser's MOMENTUM True Wireless 5). Everyone's since issue
+        // #671: developer mode has no say
+        aptxad_source_timed: req.aptxad_source_timed && kind == CodecKind::AptxAdaptive,
     }
 }
 
@@ -1967,7 +1969,7 @@ fn start_pipeline(
     if hold {
         tracing::info!("encode at send time: audio waits unencoded while the send queue is backed up (developer mode)");
     }
-    // The TWS matrix mixer (developer mode), when turned on: with two
+    // The TWS matrix mixer (developer mode, Features > TWS), when turned on: with two
     // outputs, for the source's channels as their count has them
     let mix = crate::matrix_mix::tws_for_stream(&crate::paths::config_dir());
     crate::matrix_mix::set_live(
@@ -2901,7 +2903,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     };
     // The TWS mixer in developer mode only; what it shows of the capture
     // goes when the stream does
-    crate::matrix_mix::set_developer(inner.developer());
+    crate::matrix_mix::set_tws_in_force(inner.tws_mixer());
     let _tws_live = TwsLive;
     let (pipeline, input) = start_pipeline(encoder, format, mask, channels, mtu, sink, &host);
     let input = SharedInput(Arc::new(Mutex::new(input)));
@@ -3995,7 +3997,7 @@ mod tests {
     }
 
     #[test]
-    fn source_timing_is_asked_for_only_in_developer_mode() {
+    fn source_timing_is_asked_for_without_developer_mode() {
         let remote = RemoteCaps::default();
         let request = |developer: bool| {
             let mut r = crate::profiles::Profile {
@@ -4011,8 +4013,8 @@ mod tests {
         };
         let ad = CodecKind::AptxAdaptive;
         assert!(asks(&request(true), ad, &remote).aptxad_source_timed);
-        // Off: what the profile keeps is not used
-        assert!(!asks(&request(false), ad, &remote).aptxad_source_timed);
+        // Developer mode off too: the card's switch is everyone's (issue #671)
+        assert!(asks(&request(false), ad, &remote).aptxad_source_timed);
         // Its own: not another codec's
         assert!(!asks(&request(true), CodecKind::Aac, &remote).aptxad_source_timed);
     }

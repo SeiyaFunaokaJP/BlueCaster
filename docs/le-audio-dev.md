@@ -549,23 +549,21 @@ Status and profile:
   and encodes LC3 per channel.
 - It pushes one SDU set per frame (10 or 7.5 ms) into the jitter buffer
   (`le_audio::sdu_queue::SduQueue`):
-  - prefill queue + 3 sets;
+  - prefill: base + 3 sets. For headphones, the base is the CIS sender's
+    lead (2 sets), or fewer when the controller queues fewer SDUs per CIS.
+    For Auracast, the base is the number of SDUs the controller queues per
+    BIS;
   - one more per underrun, up to 4 more;
   - 16 at most, dropping the oldest beyond that.
 - Developer > Debug's jitter buffer margin (0-7 frames) replaces the 3 for the
   next stream, through `bt_host::set_buffer_margin`. Each frame adds one frame
   of latency.
-- Two more Developer > Debug switches, both off by default and read by the
-  next stream:
-  - "Shorter LE Audio jitter buffer" (`bt_host::set_short_prefill`): "queue"
-    in the prefill is the CIS sender's lead (2 sets) instead of the SDUs the
-    controller queues per CIS. Only a controller that queues more is affected:
-    a MediaTek controller queues 12, so the prefill drops from 15 sets to 5.
-  - "Shrink the jitter buffer back after dropouts"
-    (`bt_host::set_buffer_trim`): once 6000 sets in a row each left at least
-    the first prefill waiting, the queue drops its oldest set and buffers one
-    set less. This gives back what underruns added and what builds up when
-    the audio clock runs ahead of the controller's.
+- Developer > Debug's "Shrink the jitter buffer back after dropouts"
+  (`bt_host::set_buffer_trim`) is off by default and applies from the next
+  stream. Once the queue has held at least the first prefill for 6000 sets
+  in a row, the queue drops its oldest set and buffers one set fewer. This
+  undoes what underruns added and clears what builds up when the audio clock
+  runs ahead of the controller's clock.
 - Developer > Debug's "Frames sent ahead" (1 to 4, `bt_host::set_send_lead`)
   replaces the CIS sender's lead of 2 sets. Each set less is one frame less
   delay and one frame less room for a late timer. A running stream follows the

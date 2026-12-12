@@ -316,7 +316,7 @@ Bağdaştırıcılar ekranı USB Bluetooth bağdaştırıcılarınızı gösteri
 
 #### BlueCaster'ın kullanamadığı bağdaştırıcılar {#unsupported-adapters}
 
-BlueCaster'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek ve Qualcomm modelleri) kendi sürücüsünü korur. Bu bağdaştırıcının WinUSB ve üretici yazılımı düğmeleri devre dışıdır. Geliştirici modu yine de WinUSB atayabilir ve rapor için yonganın ayrıntılarını okuyabilir (bkz. [Yonga](advanced#developer-chip)).
+BlueCaster'ın kullanamadığı bir bağdaştırıcı (bazı MediaTek ve Qualcomm modelleri) kendi sürücüsünü korur. Bu bağdaştırıcının WinUSB ve üretici yazılımı düğmeleri devre dışıdır. **Geliştirici > Özellikler > Yonga araçları ve desteklenmeyen bağdaştırıcılar** açıkken yine de WinUSB atayabilir ve rapor için yonganın ayrıntılarını okuyabilirsiniz (bkz. [Yonga](advanced#developer-chip)).
 
 #### Bluetooth ve Wi-Fi {#adapter-bluetooth-wifi}
 
@@ -662,6 +662,7 @@ aptX Adaptive, gerçek kulaklıklarla 48 kHz ve 96 kHz'de doğrulanmıştır ([#
 - **Biçim**: 48 kHz stereo, 24 bit. Otomatik mod 48 kHz akış yapar.
 - **96 kHz**: Yalnızca Yüksek kalitede ve codec'in ayarlarında seçtiğinizde (CLI'da `--rate 96000`). Ayarlar 96 kHz'i yalnızca bu hızı listeleyen kulaklıklar (aptX Adaptive R2) için sunar.
 - **Kulaklıklar**: R1 alıcıları (örneğin B&W Px7 S2e) ve R2 alıcıları.
+- **Ses yoksa**: Kulaklık bağlanıyor ama ses vermiyorsa codec'in ayarlarında **Kaynak zamanlamalı** seçeneğini açın (bkz. [Kaynak zamanlamalı](advanced#aptx-adaptive-source-timed)).
 
 | Kalite (**...** / `-q`) | R1 alıcıları | R2 alıcıları | Paketler |
 |:------------------------|:-------------|:-------------|:---------|

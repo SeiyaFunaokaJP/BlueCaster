@@ -485,11 +485,12 @@ fn mic_record(dir: &std::path::Path, on: bool) -> Result<ipc::MeasureMic, ErrorI
 }
 
 /// The headset microphone's pre-gain in force (Profile.mic_gain_db),
-/// logged when it changes. Only in developer mode (`developer`): its one
-/// control is in Developer > Measurements, so with developer mode off a
+/// logged when it changes. Only with Measurements in force (`measurements`,
+/// CoreSettings::measurements: developer mode with Features > Measurements
+/// on): its one control is in Developer > Measurements, so without it a
 /// saved pre-gain is not applied (0 dB)
-fn set_mic_gain(db: i8, developer: bool) {
-    let db = if developer { db } else { 0 };
+fn set_mic_gain(db: i8, measurements: bool) {
+    let db = if measurements { db } else { 0 };
     if pipeline::mic_monitor::gain_db() != db {
         tracing::info!("microphone pre-gain: {db} dB");
     }
@@ -700,7 +701,6 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             le_rtn_p_to_c: s.dev_debug.le_rtn_p_to_c,
             le_interleaved: s.dev_debug.le_interleaved,
             le_buffer_margin: s.dev_debug.le_buffer_margin,
-            le_short_prefill: s.dev_debug.le_short_prefill,
             le_buffer_trim: s.dev_debug.le_buffer_trim,
             le_send_lead: s.dev_debug.le_send_lead,
             le_realign_off: s.dev_debug.le_realign_off,
@@ -802,7 +802,6 @@ fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
     d.le_rtn_p_to_c = b.le_rtn_p_to_c;
     d.le_interleaved = b.le_interleaved;
     d.le_buffer_margin = b.le_buffer_margin;
-    d.le_short_prefill = b.le_short_prefill;
     d.le_buffer_trim = b.le_buffer_trim;
     d.le_send_lead = b.le_send_lead;
     d.le_realign_off = b.le_realign_off;
@@ -990,7 +989,6 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         le_rtn_p_to_c: s.dev_debug.le_rtn_p_to_c.map(|r| r.min(15)),
         le_interleaved: s.dev_debug.le_interleaved,
         le_buffer_margin: s.dev_debug.le_buffer_margin.map(|m| m.min(7)),
-        le_short_prefill: s.dev_debug.le_short_prefill,
         le_buffer_trim: s.dev_debug.le_buffer_trim,
         le_send_lead: s.dev_debug.le_send_lead.min(bt_host::SEND_LEAD_MAX),
         le_realign_off: s.dev_debug.le_realign_off,
@@ -3019,6 +3017,28 @@ fn streams_developer_codec(stream: &StreamStatus) -> bool {
         && stream.info.as_ref().is_some_and(|i| developer(&i.codec))
 }
 
+/// A profile streams (or connects) over classic with a setup of developer
+/// mode: a packet size limit of its own (`default_limit`: the one without),
+/// or SBC / SBC XQ in another frame setup than the fixed one. It starts
+/// again without them when developer mode is turned off
+/// (CoreSettings::media_payload_limit, CoreSettings::sbc_frame)
+fn streams_developer_setup(stream: &StreamStatus, p: &CoreProfile, default_limit: u16) -> bool {
+    let limit = bt_host::media::clamp_media_payload_limit(p.max_media_payload.unwrap_or(default_limit) as u32);
+    let frame = stream.info.as_ref().is_some_and(|i| {
+        let xq = i.codec == codec::CodecKind::SbcXq.name();
+        let mode = match (i.channels, xq) {
+            (1, _) => "mono",
+            (_, true) => "dual_channel",
+            (_, false) => "joint_stereo",
+        };
+        (xq || i.codec == codec::CodecKind::Sbc.name())
+            && i.details.as_ref().and_then(|d| d.sbc.as_ref()).is_some_and(|s| {
+                s.blocks != 16 || s.subbands != 8 || s.allocation != "loudness" || s.channel_mode != mode
+            })
+    });
+    restart_after_save(stream, &p.name) && !p.le_audio && (limit != default_limit || frame)
+}
+
 /// Auto-select just turned `auto_now`: whether the profile streaming would
 /// stream the same anyway (issue #86: no reconnect then). The codec streaming
 /// is the one the other side takes among those the device offered (`known`),
@@ -3565,7 +3585,7 @@ impl CoreState {
         let (eq, mic) = p.call_sound(stream.voice.as_ref());
         media_eq::apply((!self.eq_off(&p.device_address)).then_some(&eq));
         self.service.set_mic_processing(mic);
-        set_mic_gain(p.mic_gain_db, self.service.settings().debug_mode);
+        set_mic_gain(p.mic_gain_db, self.service.settings().measurements());
     }
 
     /// A service event (from its thread)
@@ -4400,6 +4420,7 @@ impl CoreState {
         req.volume_sync = effective_volume_sync(settings.volume_sync, req.volume_sync);
         req.mute_output = settings.mutes_output();
         req.sbc = settings.sbc_frame(req.sbc);
+        req.max_media_payload = settings.media_payload_limit(req.max_media_payload);
         if auto.is_some() && settings.debug_mode {
             req.codec_values = p.all_codec_values();
         }
@@ -4442,6 +4463,12 @@ impl CoreState {
     /// Error developer.off while developer mode is off
     fn developer_only(&self) -> Result<(), ErrorInfo> {
         if self.service.settings().debug_mode { Ok(()) } else { Err(err("developer.off", "ipc.error.developer_only")) }
+    }
+
+    /// Error developer.off while a feature of Developer > Features is not
+    /// in force (`on`: its accessor of the settings, developer mode included)
+    fn feature_only(&self, on: impl FnOnce(&CoreSettings) -> bool) -> Result<(), ErrorInfo> {
+        if on(&self.service.settings()) { Ok(()) } else { Err(err("developer.off", "ipc.error.developer_only")) }
     }
 
     /// measure.record: record from `device` for the output (None: stop);
@@ -4544,6 +4571,7 @@ impl CoreState {
         let settings = self.service.settings();
         let mut req = broadcast_request(b, settings.legacy_max_media_payload())?;
         let jobs = assistant_jobs(b, &req)?;
+        req.source = settings.received_source(req.source);
         req.mute_output = settings.mutes_output();
         if let Some(level) = b.volume {
             bluecaster_core::broadcast_volume::set_level(level);
@@ -4769,7 +4797,7 @@ impl CoreState {
             self.service.set_mic_processing(call_mic);
         }
         if restart_after_save(&s.stream, &key) {
-            set_mic_gain(in_order.mic_gain_db, self.service.settings().debug_mode);
+            set_mic_gain(in_order.mic_gain_db, self.service.settings().measurements());
         }
         let order_keeps_codec = order_only && !restart_for_order(&s.stream, &in_order, auto_select);
         let headset = headset_change(&s.stream, before.as_ref(), &in_order);
@@ -5750,7 +5778,7 @@ impl CoreState {
                             "application capture is not supported with LE Audio".into(),
                         )
                     })?;
-                let taken = self.service.change_source(source);
+                let taken = self.service.change_source(self.service.settings().received_source(source));
                 if taken {
                     self.remember_broadcast(|last| {
                         if let Some(Method::StreamStartBroadcast { source: s, source_id: id, source_name: n, .. }) =
@@ -5893,7 +5921,7 @@ impl CoreState {
                 blocking(Box::new(move |me| Ok(json(&me.measure_second(device.as_deref())?)))).await
             }
             Method::MeasureMicMonitor { on, level_db } => {
-                self.developer_only()?;
+                self.feature_only(CoreSettings::measurements)?;
                 if on != pipeline::mic_monitor::monitor_on() {
                     tracing::info!("measurements: microphone monitor {}", if on { "on" } else { "off" });
                 }
@@ -5901,7 +5929,7 @@ impl CoreState {
                 Ok(json(&mic_tools()))
             }
             Method::MeasureMicRecord { on } => {
-                self.developer_only()?;
+                self.feature_only(CoreSettings::measurements)?;
                 let dir = self.config_dir().join("measurements");
                 blocking(Box::new(move |_| Ok(json(&mic_record(&dir, on)?)))).await
             }
@@ -6023,6 +6051,7 @@ impl CoreState {
                     let filter_toggled = base.adapter_filter_on() != merged.adapter_filter_on();
                     let developer_off = base.developer_codecs() && !merged.developer_codecs();
                     let developer_toggled = base.debug_mode != merged.debug_mode;
+                    let measure_toggled = base.measurements() != merged.measurements();
                     let sync_toggled =
                         base.volume_sync != merged.volume_sync || base.mutes_output() != merged.mutes_output();
                     // A device's equalizers switched off or on: the stream's
@@ -6053,23 +6082,29 @@ impl CoreState {
                         let (_, s) = me.snapshot();
                         me.apply_call_sound(&s.stream);
                     }
+                    // Measurements on / off (developer mode, or Features >
+                    // Measurements): the microphone pre-gain is its setting,
+                    // in force with it only. Off, the monitor and the
+                    // recording of Measurements end too
+                    if measure_toggled {
+                        let (_, s) = me.snapshot();
+                        let list = profiles::load(&me.config_dir());
+                        let on = me.service.settings().measurements();
+                        let gain = s.stream.profile.as_deref().and_then(|n| list.iter().find(|p| p.name == n));
+                        set_mic_gain(gain.map_or(0, |p| p.mic_gain_db), on);
+                        if !on {
+                            pipeline::mic_monitor::set_monitor(false, pipeline::mic_monitor::monitor_db());
+                            if let Err(e) = mic_record(&me.config_dir().join("measurements"), false) {
+                                tracing::warn!("measurements off: {}", e.message.key);
+                            }
+                        }
+                    }
                     // Developer mode on / off: a classic stream of a profile
                     // saved as On switches between On and Auto in place
                     if developer_toggled {
                         let (_, s) = me.snapshot();
                         let list = profiles::load(&me.config_dir());
                         let now = me.service.settings();
-                        // The microphone pre-gain is a developer setting: in
-                        // force with developer mode only. Off, the monitor and
-                        // the recording of Measurements end too
-                        let gain = s.stream.profile.as_deref().and_then(|n| list.iter().find(|p| p.name == n));
-                        set_mic_gain(gain.map_or(0, |p| p.mic_gain_db), now.debug_mode);
-                        if !now.debug_mode {
-                            pipeline::mic_monitor::set_monitor(false, pipeline::mic_monitor::monitor_db());
-                            if let Err(e) = mic_record(&me.config_dir().join("measurements"), false) {
-                                tracing::warn!("developer mode off: {}", e.message.key);
-                            }
-                        }
                         let saved_on = |p: &&CoreProfile| {
                             !p.le_audio && p.headset_mic_mode() == HeadsetMic::On && !p.mic_device_id.is_empty()
                         };
@@ -6160,14 +6195,34 @@ impl CoreState {
                     }
                     // Developer mode off while one of its codecs streams
                     // (issue #86): the profile starts again without it
-                    if developer_off {
+                    let codec_restarted = developer_off && {
                         let (_, s) = me.snapshot();
-                        if let Some(name) = s.stream.profile.clone().filter(|_| streams_developer_codec(&s.stream)) {
+                        let name = s.stream.profile.clone().filter(|_| streams_developer_codec(&s.stream));
+                        if let Some(name) = &name {
                             tracing::info!(
                                 "developer codecs off: profile {} streams a codec of developer mode, starts again",
-                                bluecaster_core::diag::quoted(&name)
+                                bluecaster_core::diag::quoted(name)
                             );
-                            me.restart_profile(&name)?;
+                            me.restart_profile(name)?;
+                        }
+                        name.is_some()
+                    };
+                    // Developer mode off while a profile streams with its
+                    // own packet size limit or SBC frame setup: it starts
+                    // again without them
+                    if developer_toggled && !codec_restarted {
+                        let (_, s) = me.snapshot();
+                        let now = me.service.settings();
+                        let list = profiles::load(&me.config_dir());
+                        let in_use = s.stream.profile.as_deref().and_then(|n| list.iter().find(|p| p.name == n));
+                        if let Some(p) = in_use.filter(|p| {
+                            !now.debug_mode && streams_developer_setup(&s.stream, p, now.legacy_max_media_payload())
+                        }) {
+                            tracing::info!(
+                                "developer mode off: profile {} streams with a setup of developer mode, starts again",
+                                bluecaster_core::diag::quoted(&p.name)
+                            );
+                            me.restart_profile(&p.name.clone())?;
                         }
                     }
                     // LE Audio on / off while a device is connected (issue
@@ -6267,6 +6322,11 @@ impl CoreState {
                         let settings = me.service.settings();
                         req.developer_codecs = settings.developer_codecs();
                         let profile = me.starting_profile.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                        // A profile's developer settings, as its start has them
+                        if profile.is_some() {
+                            req.sbc = settings.sbc_frame(req.sbc);
+                            req.max_media_payload = settings.media_payload_limit(req.max_media_payload);
+                        }
                         me.begin_stream(req, profile);
                     }
                     Ok(Value::Null)
@@ -6553,7 +6613,7 @@ impl CoreState {
                 .await
             }
             Method::SinkStart { output, adapter, codecs } => {
-                self.developer_only()?;
+                self.feature_only(CoreSettings::a2dp_sink)?;
                 let codecs = match codecs {
                     Some(keys) => codec::caps::sink_codecs_from_keys(&keys).map_err(|key| {
                         bad_request("sink.bad_codec", "sink.start", format!("the tool does not offer codec \"{key}\""))
@@ -8059,6 +8119,46 @@ mod tests {
         assert!(!restart_for_auto(&streaming, &CoreProfile { name: "Buds".into(), ..profile("aac") }));
         assert!(!restart_for_auto(&StreamStatus::default(), &profile("aac")));
         assert!(!restart_for_auto(&streaming, &CoreProfile { le_audio: true, ..profile("aac") }));
+    }
+
+    #[test]
+    fn developer_mode_off_restarts_a_stream_with_a_developer_setup() {
+        let p = CoreProfile { name: "WH".into(), ..CoreProfile::default() };
+        let streaming = |info: ipc::StreamInfo| StreamStatus {
+            state: StreamState::Streaming,
+            profile: Some("WH".into()),
+            info: Some(info),
+            ..StreamStatus::default()
+        };
+        let frame = |codec: &str, change: fn(&mut ipc::SbcDetails)| {
+            let mut i = ipc::StreamInfo { codec: codec.into(), ..sbc_abr_info() };
+            change(i.details.as_mut().unwrap().sbc.as_mut().unwrap());
+            streaming(i)
+        };
+        let fixed = frame("SBC", |_| {});
+        // The fixed frame setup and no limit of its own: the stream stays
+        assert!(!streams_developer_setup(&fixed, &p, 1005));
+        // Another frame setup
+        assert!(streams_developer_setup(&frame("SBC", |s| s.blocks = 8), &p, 1005));
+        assert!(streams_developer_setup(&frame("SBC", |s| s.subbands = 4), &p, 1005));
+        assert!(streams_developer_setup(&frame("SBC", |s| s.allocation = "snr".into()), &p, 1005));
+        assert!(streams_developer_setup(&frame("SBC", |s| s.channel_mode = "stereo".into()), &p, 1005));
+        // SBC XQ is dual channel by itself, mono input is mono
+        assert!(!streams_developer_setup(&frame("SBC XQ", |s| s.channel_mode = "dual_channel".into()), &p, 1005));
+        let mut mono = frame("SBC", |s| s.channel_mode = "mono".into());
+        mono.info.as_mut().unwrap().channels = 1;
+        assert!(!streams_developer_setup(&mono, &p, 1005));
+        // Another codec's stream has no SBC frame
+        assert!(!streams_developer_setup(&frame("AAC", |s| s.blocks = 8), &p, 1005));
+        // A packet size limit of its own, for any codec; the default's is none
+        let limited = CoreProfile { max_media_payload: Some(679), ..p.clone() };
+        assert!(streams_developer_setup(&fixed, &limited, 1005));
+        assert!(streams_developer_setup(&frame("AAC", |_| {}), &limited, 1005));
+        assert!(!streams_developer_setup(&fixed, &CoreProfile { max_media_payload: Some(1005), ..p.clone() }, 1005));
+        // Not LE Audio, another profile's stream or no stream
+        assert!(!streams_developer_setup(&fixed, &CoreProfile { le_audio: true, ..limited.clone() }, 1005));
+        assert!(!streams_developer_setup(&fixed, &CoreProfile { name: "Other".into(), ..limited.clone() }, 1005));
+        assert!(!streams_developer_setup(&StreamStatus { state: StreamState::Idle, ..fixed }, &limited, 1005));
     }
 
     #[test]
@@ -9798,6 +9898,43 @@ mod tests {
         assert_eq!(volume_step(&unknown, 1).unwrap_err().code, "stream.volume_unknown");
         let connecting = StreamStatus { state: StreamState::Connecting, ..streaming };
         assert_eq!(volume_step(&connecting, 1).unwrap_err().code, "stream.volume_unknown");
+    }
+
+    /// The A2DP sink and the microphone tools of Measurements are refused
+    /// without their switch of Developer > Features, developer mode on or
+    /// not (Refs #671)
+    #[test]
+    fn tools_are_refused_without_their_feature() {
+        let dir = std::env::temp_dir().join(format!("bluecaster-state-feature-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = state_in(&dir);
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let refused = |m: Method| {
+            rt.block_on(state.handle(m)).err().map(|e| (e.code, e.message.key))
+                == Some(("developer.off".into(), "ipc.error.developer_only".into()))
+        };
+        let sink = || Method::SinkStart { output: String::new(), adapter: String::new(), codecs: None };
+        let monitor = || Method::MeasureMicMonitor { on: false, level_db: 0 };
+        let record = || Method::MeasureMicRecord { on: false };
+        let set = |debug_mode, measure| {
+            let mut s = state.service.settings();
+            s.debug_mode = debug_mode;
+            s.dev_features = ipc::DevFeatures { measure, ..Default::default() };
+            state.service.set_settings(s);
+        };
+        // Developer mode alone
+        set(true, false);
+        assert!(refused(sink()) && refused(monitor()) && refused(record()));
+        // The feature's switch alone
+        set(false, true);
+        assert!(refused(monitor()) && refused(record()));
+        // Both: Measurements answer, the sink (another feature) does not
+        set(true, true);
+        assert!(refused(sink()));
+        assert!(rt.block_on(state.handle(monitor())).is_ok());
+        assert!(rt.block_on(state.handle(record())).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The tools' profile.set_* save through profile.save once; the value

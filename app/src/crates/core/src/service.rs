@@ -1210,6 +1210,11 @@ impl Inner {
         self.settings.lock().unwrap_or_else(|e| e.into_inner()).debug_mode
     }
 
+    /// The TWS mixer is in force (developer mode, its feature on)
+    pub fn tws_mixer(&self) -> bool {
+        self.settings.lock().unwrap_or_else(|e| e.into_inner()).tws_mixer()
+    }
+
     /// The running stack has LE Audio
     pub fn le_active(&self) -> bool {
         self.le_active.load(Ordering::Acquire)
@@ -2336,7 +2341,6 @@ fn apply_dev_overrides(settings: &Settings) {
         interleaved: debug.le_interleaved,
     });
     bt_host::set_buffer_margin(debug.le_buffer_margin);
-    bt_host::set_short_prefill(debug.le_short_prefill);
     bt_host::set_buffer_trim(debug.le_buffer_trim);
     bt_host::set_send_lead(debug.le_send_lead);
     bt_host::set_realign_off(debug.le_realign_off);
@@ -2517,10 +2521,15 @@ impl Service {
         let media_keys = settings.media_keys;
         let afh = self.inner.opts.afh.clone().unwrap_or_else(|| afh_policy(&settings).to_owned());
         let old = std::mem::replace(&mut *self.inner.settings.lock().unwrap_or_else(|e| e.into_inner()), settings);
-        let (new_le, new_asha, sharing_changed) = {
+        let (new_le, new_asha, sharing_changed, sink_off) = {
             let s = self.inner.settings.lock().unwrap_or_else(|e| e.into_inner());
-            (s.le_audio(), s.hearing_aids(), old.shared_radio() != s.shared_radio())
+            (s.le_audio(), s.hearing_aids(), old.shared_radio() != s.shared_radio(), old.a2dp_sink() && !s.a2dp_sink())
         };
+        // The A2DP sink tool ends with developer mode or its feature
+        if sink_off && self.inner.sink.on() {
+            tracing::info!("A2DP sink turned off in the settings: the tool stops");
+            self.sink_stop();
+        }
         // The shared radio is a transport of its own: the stack starts anew
         // for the next connection
         if sharing_changed {
@@ -2686,7 +2695,8 @@ impl Service {
         self.inner.ensure_host()
     }
 
-    /// Turns the A2DP sink tool on (developer mode; [`crate::sink`]), or
+    /// Turns the A2DP sink tool on (developer mode with its feature on, which
+    /// the IPC checks; [`crate::sink`]), or
     /// plays to `output` from now on. It runs beside a stream to
     /// headphones, on the same stack; a new stack ends it.
     /// `place`: on a second adapter the tool runs in a process of its own

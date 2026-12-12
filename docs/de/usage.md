@@ -316,7 +316,7 @@ Adapter zeigt Ihre USB-Bluetooth-Adapter und richtet deren Treiber und Firmware 
 
 #### Adapter, die BlueCaster nicht verwenden kann {#unsupported-adapters}
 
-Ein Adapter, den BlueCaster nicht verwenden kann (einige Modelle von MediaTek und Qualcomm), behält seinen Treiber. Seine Schaltflächen für WinUSB und Firmware sind deaktiviert. Im Entwicklermodus können Sie ihm trotzdem WinUSB zuweisen und die Angaben des Chips für einen Bericht auslesen (siehe [Chip](advanced#developer-chip)).
+Ein Adapter, den BlueCaster nicht verwenden kann (einige Modelle von MediaTek und Qualcomm), behält seinen Treiber. Seine Schaltflächen für WinUSB und Firmware sind deaktiviert. Ist **Entwickler > Funktionen > Chip-Tools und nicht unterstützte Adapter** eingeschaltet, können Sie ihm trotzdem WinUSB zuweisen und die Angaben des Chips für einen Bericht auslesen (siehe [Chip](advanced#developer-chip)).
 
 #### Bluetooth und WLAN {#adapter-bluetooth-wifi}
 
@@ -662,6 +662,7 @@ aptX Adaptive ist mit echten Kopfhörern bei 48 kHz und 96 kHz bestätigt ([#86]
 - **Format**: 48 kHz Stereo, 24 Bit. Automatisch streamt 48 kHz.
 - **96 kHz**: nur in Hoch, wenn Sie es in den Einstellungen des Codecs wählen (CLI `--rate 96000`). Die Einstellungen bieten 96 kHz nur bei Kopfhörern an, die es aufführen (aptX Adaptive R2).
 - **Kopfhörer**: R1-Senken (z. B. B&W Px7 S2e) und R2-Senken.
+- **Kein Ton**: Wenn die Kopfhörer verbunden sind, aber stumm bleiben, schalten Sie in den Einstellungen des Codecs **Quellgesteuert** ein (siehe [Quellgesteuert](advanced#aptx-adaptive-source-timed)).
 
 | Qualität (**...** / `-q`) | R1-Senken | R2-Senken | Pakete |
 |:-------------------------|:----------|:----------|:-------|

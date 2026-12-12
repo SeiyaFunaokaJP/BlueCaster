@@ -298,6 +298,19 @@ pub(crate) fn queue_depth(iso_packets: u8, cis: usize) -> u8 {
     queue_depth_within(iso_packets, cis, depth_limit())
 }
 
+/// The unicast jitter buffer's prefill base: the SDU sets the CIS sender
+/// hands over ahead of real time ([`lead_sets`]), fewer when the controller
+/// queues fewer per CIS; 1 at least
+pub(crate) fn cis_prefill_base(iso_packets: u8, cis: usize) -> u8 {
+    prefill_base(queue_depth(iso_packets, cis), lead_sets())
+}
+
+/// [`cis_prefill_base`] of a controller queue of `depth` SDUs per CIS and a
+/// sender `lead` sets ahead
+fn prefill_base(depth: u8, lead: u64) -> u8 {
+    depth.max(1).min(u8::try_from(lead).unwrap_or(u8::MAX))
+}
+
 /// The most SDUs one of `cis` CIS may have queued in the controller: its
 /// share of the ISO buffers, at most [`MAX_CIS_QUEUE_DEPTH`] (on MediaTek's:
 /// [`MEDIATEK_QUEUE_DEPTH`] or the Debug setting); 0: not even one per CIS
@@ -3660,6 +3673,20 @@ mod tests {
         assert_eq!(depth_limit_for(true, 2), 2);
     }
 
+    /// Issue #828: a MediaTek controller queues 12 SDUs per CIS, the sender
+    /// hands over 2 ahead; the prefill held 100 ms more than it needed
+    #[test]
+    fn cis_prefill_follows_the_lead_not_the_controller_queue() {
+        assert_eq!(prefill_base(MEDIATEK_QUEUE_DEPTH, LEAD_SETS), 2);
+        assert_eq!(prefill_base(QUEUE_DEPTH, LEAD_SETS), QUEUE_DEPTH.min(2));
+        // Developer > Debug's "Frames sent ahead"
+        assert_eq!(prefill_base(MEDIATEK_QUEUE_DEPTH, 4), 4);
+        assert_eq!(prefill_base(MEDIATEK_QUEUE_DEPTH, 1), 1);
+        // Fewer ISO buffers than the lead, or none
+        assert_eq!(prefill_base(1, LEAD_SETS), 1);
+        assert_eq!(prefill_base(0, LEAD_SETS), 1);
+    }
+
     #[test]
     fn debug_depth_stays_within_the_controller_buffers() {
         // 24 buffers for 2 CIS: a limit of 6 is taken, 20 is cut to 12
@@ -3794,6 +3821,27 @@ mod tests {
             }
             assert!(minimum >= 15.0, "{drift} ppm drift, minimum delay {minimum}");
         }
+    }
+
+    #[test]
+    fn pacing_keeps_a_short_controller_delay_from_drifting_into_a_slip() {
+        // Issue #841 (Intel AX211, WF-1000XM6): both CIS completed 5-7 ms
+        // after the send, and that fell by about 1 ms a minute (14 ppm).
+        // Near 3 ms one CIS slipped a frame and the other only a minute
+        // or two later: the earbuds were a frame apart in between.
+        let mut pacing = Pacing::default();
+        let mut delay_ms: f64 = 6.0;
+        let mut minimum = delay_ms;
+        // Six hours of ten-second reports, the lead and BN 1 as floor
+        for step in 1..=2160 {
+            let ppm = pacing.update(Some(delay_ms.round() as u32), 10_000, 2);
+            delay_ms += (f64::from(ppm) - 14.0) * 0.01;
+            minimum = minimum.min(delay_ms);
+            if step > 12 {
+                assert!(delay_ms >= 14.0, "step {step}, delay {delay_ms}");
+            }
+        }
+        assert!(minimum >= 5.5, "minimum delay {minimum}");
     }
 
     #[test]

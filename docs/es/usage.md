@@ -316,7 +316,7 @@ Adaptador muestra sus adaptadores Bluetooth USB y configura su controlador y su 
 
 #### Adaptadores que BlueCaster no puede usar {#unsupported-adapters}
 
-Un adaptador que BlueCaster no puede usar (algunos modelos de MediaTek y Qualcomm) conserva su controlador. Sus botones de WinUSB y de firmware aparecen desactivados. El modo de desarrollador permite asignarle WinUSB de todos modos y leer los datos del chip para un informe (consulte [Chip](advanced#developer-chip)).
+Un adaptador que BlueCaster no puede usar (algunos modelos de MediaTek y Qualcomm) conserva su controlador. Sus botones de WinUSB y de firmware aparecen desactivados. Con **Desarrollador > Funciones > Herramientas del chip y adaptadores no compatibles** activado, puede asignarle WinUSB de todos modos y leer los datos del chip para un informe (consulte [Chip](advanced#developer-chip)).
 
 #### Bluetooth y Wi-Fi {#adapter-bluetooth-wifi}
 
@@ -662,6 +662,7 @@ aptX Adaptive está confirmado con auriculares reales a 48 kHz y a 96 kHz ([#86]
 - **Formato**: 48 kHz estéreo, 24 bits. Automático transmite a 48 kHz.
 - **96 kHz**: solo en Alta, si lo elige en los ajustes del códec (CLI `--rate 96000`). Los ajustes solo ofrecen 96 kHz para auriculares que lo anuncian (aptX Adaptive R2).
 - **Auriculares**: receptores R1 (p. ej. B&W Px7 S2e) y receptores R2.
+- **Sin sonido**: si los auriculares se conectan pero no suenan, active **Temporizado por la fuente** en los ajustes del códec (consulte [Temporizado por la fuente](advanced#aptx-adaptive-source-timed)).
 
 | Calidad (**...** / `-q`) | Receptores R1 | Receptores R2 | Paquetes |
 |:-------------------------|:--------------|:--------------|:---------|

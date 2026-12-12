@@ -316,7 +316,7 @@ BlueCaster 还会持续记录一些数据，这样即使问题只发生过一次
 
 #### BlueCaster 无法使用的适配器 {#unsupported-adapters}
 
-BlueCaster 无法使用的适配器（部分 MediaTek 和 Qualcomm 型号）会保留其驱动程序，其 WinUSB 和固件按钮处于禁用状态。在开发者模式下，仍可以为其分配 WinUSB，并读取芯片信息用于报告（请参阅[芯片](advanced#developer-chip)）。
+BlueCaster 无法使用的适配器（部分 MediaTek 和 Qualcomm 型号）会保留其驱动程序，其 WinUSB 和固件按钮处于禁用状态。开启**开发者 > 功能 > 芯片工具和不支持的适配器**后，仍可以为其分配 WinUSB，并读取芯片信息用于报告（请参阅[芯片](advanced#developer-chip)）。
 
 #### 蓝牙与 Wi-Fi {#adapter-bluetooth-wifi}
 
@@ -662,6 +662,7 @@ aptX Adaptive 已在 48 kHz 和 96 kHz 下用真实耳机确认（[#86](https://
 - **格式**：48 kHz 立体声，24-bit。“自动”以 48 kHz 串流。
 - **96 kHz**：仅限“高”音质，需在编解码器的设置中选择（CLI `--rate 96000`）。只有列出 96 kHz 的耳机（aptX Adaptive R2），设置中才会提供该选项。
 - **耳机**：R1 接收端（例如 B&W Px7 S2e）和 R2 接收端。
+- **没有声音**：如果耳机已连接但没有声音，请在编解码器的设置中打开 **源端定时**（请参阅[源端定时](advanced#aptx-adaptive-source-timed)）。
 
 | 音质（**...** / `-q`） | R1 接收端 | R2 接收端 | 数据包 |
 |:-------------------------|:---------|:---------|:--------|
