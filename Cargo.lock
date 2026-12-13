@@ -819,6 +819,7 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "tray-icon",
+ "ui-model",
  "ureq",
  "win-sys",
  "zeroize",
