@@ -218,6 +218,9 @@ pub struct CoreState {
     tray: Box<dyn Fn(TrayView) + Send + Sync>,
     quit: Box<dyn Fn() + Send + Sync>,
     balloon: Box<dyn Fn(BalloonRequest) + Send + Sync>,
+    /// Opens the window (false) or the tray window (true): the shortcut
+    /// keys' (set by the resident process)
+    open_ui: std::sync::OnceLock<Box<dyn Fn(bool) + Send + Sync>>,
 }
 
 pub fn msg(m: &bluecaster_core::Msg) -> Msg {
@@ -2694,6 +2697,55 @@ fn tool_headset_mic(p: &Profile, mode: ipc::HeadsetMicMode, developer: bool) -> 
     Ok(Some(Profile { headset_mic: wanted.as_str().into(), mic_muted: false, ..p.clone() }))
 }
 
+/// The shortcut key "low latency": `p` with its codec's low latency mode
+/// turned the other way (LE Audio's GMAP low latency, LHDC V5's, aptX
+/// Adaptive's Low Latency). None: its codec has none.
+fn low_latency_toggled(p: &Profile) -> Option<Profile> {
+    if p.le_audio {
+        return (!p.le_game && !p.hearing_aid).then(|| Profile { le_low_latency: !p.le_low_latency, ..p.clone() });
+    }
+    match ui_model::codecs::card_of(&p.codec, &p.quality) {
+        "lhdcv5" => Some(Profile { lhdcv5_low_latency: !p.lhdcv5_low_latency, ..p.clone() }),
+        "aptxad" => Some(ui_model::profile::with_codec(p, "aptxadll", None)),
+        "aptxadll" => Some(ui_model::profile::with_codec(p, "aptxad", None)),
+        _ => None,
+    }
+}
+
+/// The shortcut key "next codec": `p` with the codec after its own among
+/// Auto and the codecs its device offered (`offered`), round, as its card
+/// chooses it. None: an LE Audio profile, or nothing else to choose.
+fn next_codec(p: &Profile, offered: &[String]) -> Option<Profile> {
+    if p.le_audio {
+        return None;
+    }
+    let mut cards = vec!["auto".to_owned()];
+    for c in offered {
+        if !cards.contains(c) {
+            cards.push(c.clone());
+        }
+    }
+    if cards.len() < 2 {
+        return None;
+    }
+    let now = ui_model::codecs::card_of(&p.codec, &p.quality);
+    // aptX Adaptive LL is aptX Adaptive's for the order
+    let now = if now == "aptxadll" { "aptxad" } else { now };
+    let next = match cards.iter().position(|c| c == now) {
+        Some(i) => &cards[(i + 1) % cards.len()],
+        None => &cards[0],
+    };
+    Some(ui_model::profile::with_codec(p, next, None))
+}
+
+/// The shortcut key "LE Audio or Classic": the same device's profile on the
+/// other side (LE Audio for a classic one and back)
+fn le_other_side<'a>(profiles: &'a [Profile], p: &Profile) -> Option<&'a Profile> {
+    profiles.iter().find(|o| {
+        o.le_audio != p.le_audio && !o.hearing_aid && o.device_address.eq_ignore_ascii_case(&p.device_address)
+    })
+}
+
 /// profile.set_mic_muted: `p` muted or not (Home's microphone button); None:
 /// it is already
 fn tool_mic_muted(p: &Profile, muted: bool) -> Result<Option<Profile>, ErrorInfo> {
@@ -3254,6 +3306,7 @@ impl CoreState {
             tray,
             quit,
             balloon,
+            open_ui: std::sync::OnceLock::new(),
         });
         state.update_tray();
         // A read of the driver packages that ends later (the first after
@@ -5193,9 +5246,9 @@ impl CoreState {
         }
         let keys = self.service.settings().hotkeys.clone();
         let me = Arc::downgrade(self);
-        let on_press: crate::hotkeys::OnPress = Arc::new(move |action| {
+        let on_press: crate::hotkeys::OnPress = Arc::new(move |target| {
             if let Some(me) = me.upgrade() {
-                me.hotkey_pressed(action);
+                me.hotkey_pressed(target);
             }
         });
         let failed = crate::hotkeys::apply(&keys, &on_press);
@@ -5204,9 +5257,19 @@ impl CoreState {
         }
     }
 
+    /// What opens the window and the tray window for the shortcut keys
+    pub fn set_open_ui(&self, open: Box<dyn Fn(bool) + Send + Sync>) {
+        let _ = self.open_ui.set(open);
+    }
+
     /// A shortcut key was pressed (on the key's thread)
-    fn hotkey_pressed(self: &Arc<Self>, action: HotkeyAction) {
-        let name = action.as_str();
+    fn hotkey_pressed(self: &Arc<Self>, target: &crate::hotkeys::Target) {
+        use crate::hotkeys::Target;
+        let name = target.log_name();
+        let action = match target {
+            Target::Action(a) => *a,
+            Target::Device(address) => return self.hotkey_device(address),
+        };
         match action {
             HotkeyAction::Resync => {
                 if self.service.request_resync() {
@@ -5240,6 +5303,45 @@ impl CoreState {
                 Ok(_) => tracing::info!("shortcut key {name}: microphone muted or unmuted"),
                 Err(e) => tracing::info!("shortcut key {name}: {}", e.code),
             },
+            HotkeyAction::LowLatency => match self.save_tool_change(None, false, |p| Ok(low_latency_toggled(p))) {
+                Ok(Value::Null) => tracing::info!("shortcut key {name}: no low latency mode for this codec"),
+                Ok(_) => tracing::info!("shortcut key {name}: low latency turned on or off"),
+                Err(e) => tracing::info!("shortcut key {name}: {}", e.code),
+            },
+            HotkeyAction::NextCodec => {
+                let (_, s) = self.snapshot();
+                let offered = |p: &Profile| {
+                    s.devices
+                        .iter()
+                        .find(|d| !d.le_audio && d.address.eq_ignore_ascii_case(&p.device_address))
+                        .map(|d| d.codecs.clone())
+                        .unwrap_or_default()
+                };
+                match self.save_tool_change(None, false, |p| Ok(next_codec(p, &offered(p)))) {
+                    Ok(Value::Null) => tracing::info!("shortcut key {name}: no other codec"),
+                    Ok(_) => tracing::info!("shortcut key {name}: the next codec"),
+                    Err(e) => tracing::info!("shortcut key {name}: {}", e.code),
+                }
+            }
+            HotkeyAction::LeAudioSwitch => {
+                let (_, s) = self.snapshot();
+                let other = tool_profile(&s, None).ok().and_then(|p| le_other_side(&s.profiles, p));
+                let Some(other) = other else {
+                    tracing::info!("shortcut key {name}: the device has no other side");
+                    return;
+                };
+                tracing::info!(
+                    "shortcut key {name}: connecting over {}",
+                    if other.le_audio { "LE Audio" } else { "Classic" }
+                );
+                if let Err(e) = self.start_profile(&other.name) {
+                    tracing::warn!("shortcut key {name}: cannot connect: {}", e.code);
+                }
+            }
+            HotkeyAction::OpenWindow | HotkeyAction::OpenFlyout => match self.open_ui.get() {
+                Some(open) => open(action == HotkeyAction::OpenFlyout),
+                None => tracing::info!("shortcut key {name}: no window to open here"),
+            },
             HotkeyAction::NoiseCycle => match self.service.cycle_noise_control() {
                 Some(mode) => tracing::info!("shortcut key {name}: {mode:?}"),
                 None => tracing::info!("shortcut key {name}: no earbuds with noise control"),
@@ -5253,6 +5355,27 @@ impl CoreState {
                     tracing::info!("shortcut key {name}: the earbuds take no {mode:?} now");
                 }
             }
+        }
+    }
+
+    /// A saved device's shortcut key: disconnects the device while it is
+    /// connected, else connects it (its profile in the tray menu)
+    fn hotkey_device(self: &Arc<Self>, address: &str) {
+        let (_, s) = self.snapshot();
+        let connected = !matches!(s.stream.state, StreamState::Idle | StreamState::Error);
+        let now = s.stream.profile.as_ref().and_then(|n| s.profiles.iter().find(|p| p.name == *n));
+        if connected && now.is_some_and(|p| p.device_address.eq_ignore_ascii_case(address)) {
+            tracing::info!("shortcut key connect_device: disconnecting");
+            self.stop();
+            return;
+        }
+        let Some(profile) = tray_order(&s).into_iter().find(|p| p.device_address.eq_ignore_ascii_case(address)) else {
+            tracing::info!("shortcut key connect_device: the device is not saved");
+            return;
+        };
+        tracing::info!("shortcut key connect_device: connecting");
+        if let Err(e) = self.start_profile(&profile.name.clone()) {
+            tracing::warn!("shortcut key connect_device: cannot connect: {}", e.code);
         }
     }
 
@@ -8054,6 +8177,47 @@ mod tests {
         let made = le_side_profile(&list, &other);
         assert_eq!((made.name.as_str(), made.le_audio), ("Other LE Audio", true));
         assert_eq!(made.device_address, "AA:BB:CC:DD:EE:02");
+    }
+
+    #[test]
+    fn the_shortcut_keys_change_the_codec_as_its_card_does() {
+        let p = |codec: &str, quality: &str, le: bool| Profile {
+            codec: codec.into(),
+            quality: quality.into(),
+            le_audio: le,
+            ..to_ipc_profile(&CoreProfile { name: "Buds".into(), ..CoreProfile::default() }, 1000)
+        };
+        // Low latency: LE Audio's GMAP, LHDC V5's, aptX Adaptive's LL; none for SBC
+        assert!(low_latency_toggled(&p("auto", "hq", true)).unwrap().le_low_latency);
+        assert!(low_latency_toggled(&p("lhdcv5", "hq", false)).unwrap().lhdcv5_low_latency);
+        let ll = low_latency_toggled(&p("aptxad", "hq", false)).unwrap();
+        assert_eq!((ll.codec.as_str(), ll.quality.as_str()), ("aptxad", "ll"));
+        let back = low_latency_toggled(&ll).unwrap();
+        assert_eq!(back.codec, "aptxad");
+        assert_ne!(back.quality, "ll");
+        assert_eq!(low_latency_toggled(&p("sbc", "hq", false)), None);
+        // Next codec: Auto, then each codec offered, round
+        let offered = ["ldac".to_owned(), "aac".to_owned(), "sbc".to_owned()];
+        let next = |codec: &str| next_codec(&p(codec, "hq", false), &offered).map(|p| p.codec);
+        assert_eq!(next("auto").as_deref(), Some("ldac"));
+        assert_eq!(next("ldac").as_deref(), Some("aac"));
+        assert_eq!(next("sbc").as_deref(), Some("auto"));
+        // A codec no longer offered starts over
+        assert_eq!(next("aptx").as_deref(), Some("auto"));
+        assert_eq!(next_codec(&p("auto", "hq", false), &[]), None);
+        assert_eq!(next_codec(&p("auto", "hq", true), &offered), None);
+        // The other side: the same device over the other stack
+        let classic = Profile { device_address: "AA:BB:CC:DD:EE:01".into(), ..p("auto", "hq", false) };
+        let le = Profile {
+            name: "Buds LE Audio".into(),
+            device_address: "aa:bb:cc:dd:ee:01".into(),
+            ..p("auto", "hq", true)
+        };
+        let other = Profile { name: "Other".into(), device_address: "AA:BB:CC:DD:EE:02".into(), ..classic.clone() };
+        let list = [classic.clone(), le.clone(), other.clone()];
+        assert_eq!(le_other_side(&list, &classic).map(|p| p.name.as_str()), Some("Buds LE Audio"));
+        assert_eq!(le_other_side(&list, &le).map(|p| p.name.as_str()), Some("Buds"));
+        assert_eq!(le_other_side(&list, &other), None);
     }
 
     #[test]

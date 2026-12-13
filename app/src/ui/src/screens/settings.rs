@@ -120,6 +120,46 @@ impl Tab {
     }
 }
 
+/// The shortcut rows' labels: each action's, and the saved devices' rows
+/// with their names
+struct ShortcutRows {
+    /// A row per saved device, in the order the window lists them, then
+    /// one per shortcut left from a device no longer saved (named by its
+    /// address, so its key can be removed): its name in Settings.hotkeys,
+    /// its label
+    devices: Vec<(String, String)>,
+}
+
+impl ShortcutRows {
+    fn new(snap: &Snapshot) -> ShortcutRows {
+        let mut saved: Vec<&ipc::Profile> = Vec::new();
+        for p in &snap.profiles {
+            if !saved.iter().any(|o| o.device_address.eq_ignore_ascii_case(&p.device_address)) {
+                saved.push(p);
+            }
+        }
+        if snap.settings.device_order != "added" {
+            saved.sort_by_cached_key(|p| (p.device_name.to_lowercase(), p.device_address.to_uppercase()));
+        }
+        let mut devices: Vec<(String, String)> =
+            saved.iter().map(|p| (HotkeyAction::device_name(&p.device_address), p.device_name.clone())).collect();
+        for (name, key) in &snap.settings.hotkeys {
+            let Some(address) = HotkeyAction::device_of(name) else { continue };
+            if !key.is_empty() && !devices.iter().any(|(n, _)| n == name) {
+                devices.push((name.clone(), address.to_owned()));
+            }
+        }
+        ShortcutRows { devices }
+    }
+
+    fn label(&self, name: &str) -> String {
+        match HotkeyAction::from_name(name) {
+            Some(a) => shortcut_keys::action_label(a),
+            None => self.devices.iter().find(|(n, _)| n == name).map(|(_, l)| l.clone()).unwrap_or_default(),
+        }
+    }
+}
+
 /// Where the flyout opens from
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FlyoutFrom {
@@ -132,8 +172,9 @@ pub struct Settings {
     core: Entity<Core>,
     host: Entity<HostState>,
     tab: Tab,
-    /// Shortcut keys: the row that waits for a key press
-    recording: Option<HotkeyAction>,
+    /// Shortcut keys: the row that waits for a key press (its name in
+    /// Settings.hotkeys)
+    recording: Option<String>,
     /// Takes the key press while a row records
     key_focus: FocusHandle,
 }
@@ -188,7 +229,7 @@ impl Settings {
     /// A key pressed while a shortcut row records: Esc ends the recording, a
     /// shortcut is saved, any other key is ignored
     fn on_record_key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(action) = self.recording else { return };
+        let Some(name) = self.recording.clone() else { return };
         cx.stop_propagation();
         let k = &e.keystroke;
         let m = &k.modifiers;
@@ -202,7 +243,7 @@ impl Settings {
         cx.notify();
         app::save_settings(
             move |s| {
-                s.hotkeys.insert(action.as_str().to_owned(), spec);
+                s.hotkeys.insert(name, spec);
             },
             cx,
         );
@@ -212,36 +253,40 @@ impl Settings {
     /// that removes it, what keeps it from working
     fn shortcut_row(
         &self,
-        action: HotkeyAction,
+        name: String,
+        rows: &ShortcutRows,
         s: &CoreSettings,
         failed: &[String],
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let name = action.as_str();
-        let saved = s.hotkeys.get(name).filter(|k| !k.is_empty());
-        let recording = self.recording == Some(action);
+        let saved = s.hotkeys.get(&name).filter(|k| !k.is_empty());
+        let recording = self.recording.as_deref() == Some(name.as_str());
         let (label, kind) = match saved {
             _ if recording => (t("ui.settings.key_recording"), ButtonKind::Strong),
             Some(k) => (shortcut_keys::key_label(k), ButtonKind::Default),
             None => (t("ui.settings.key_set"), ButtonKind::Default),
         };
+        let clicked = name.clone();
         let record = ui::button(SharedString::from(format!("key-{name}")), label, kind).on_click(cx.listener(
             move |this, _, window, cx| {
-                this.recording = if this.recording == Some(action) { None } else { Some(action) };
+                let again = this.recording.as_deref() == Some(clicked.as_str());
+                this.recording = if again { None } else { Some(clicked.clone()) };
                 this.key_focus.focus(window, cx);
                 cx.notify();
             },
         ));
         let clear = saved.filter(|_| !recording).map(|_| {
+            let name = name.clone();
             ui::icon_button(
                 SharedString::from(format!("key-clear-{name}")),
                 IconName::Dismiss,
                 t("ui.settings.key_clear"),
             )
             .on_click(move |_, _, cx| {
+                let name = name.clone();
                 app::save_settings(
                     move |s| {
-                        s.hotkeys.remove(name);
+                        s.hotkeys.remove(&name);
                     },
                     cx,
                 );
@@ -249,20 +294,23 @@ impl Settings {
         });
         let hint = if recording {
             Some(t("ui.settings.key_recording_hint"))
-        } else if action == HotkeyAction::Resync {
-            Some(t("ui.settings.resync_key_hint"))
         } else {
-            None
+            match HotkeyAction::from_name(&name) {
+                Some(HotkeyAction::Resync) => Some(t("ui.settings.resync_key_hint")),
+                Some(HotkeyAction::NextCodec) => Some(t("ui.settings.key_next_codec_hint")),
+                Some(HotkeyAction::LowLatency) => Some(t("ui.settings.key_low_latency_hint")),
+                _ => None,
+            }
         };
         let error = if recording || saved.is_none() {
             None
-        } else if let Some(first) = shortcut_keys::earlier_with_same_key(&s.hotkeys, action) {
-            Some(t!("ui.settings.key_in_use_here", shortcut_keys::action_label(first)))
+        } else if let Some(first) = shortcut_keys::earlier_with_same_key(&s.hotkeys, &name) {
+            Some(t!("ui.settings.key_in_use_here", rows.label(&first)))
         } else {
-            failed.iter().any(|f| f == name).then(|| t("ui.settings.key_in_use"))
+            failed.contains(&name).then(|| t("ui.settings.key_in_use"))
         };
         ui::field(
-            shortcut_keys::action_label(action),
+            rows.label(&name),
             hint.map(SharedString::from),
             error.map(SharedString::from),
             // A row without the remove button keeps its room: the keys line up
@@ -440,24 +488,31 @@ impl Settings {
             .child(battery_low_choice(s, cx))
     }
 
-    /// Shortcut keys: a row per action, those of the earbuds' noise control
-    /// under a heading of their own
+    /// Shortcut keys: a row per action, then under headings of their own a
+    /// row per saved device and those of the earbuds' noise control
     fn shortcuts(&self, snap: &Snapshot, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (s, failed) = (&snap.settings, &snap.hotkeys_failed);
+        let rows = ShortcutRows::new(snap);
         let (noise, general): (Vec<HotkeyAction>, Vec<HotkeyAction>) = HotkeyAction::ALL
             .into_iter()
             .partition(|a| matches!(a, HotkeyAction::NoiseCycle) || a.noise_mode().is_some());
+        let heading = |key: &str| div().pt(theme::S2).font_weight(FontWeight::SEMIBOLD).child(t(key));
         let mut section = ui::section(t("ui.settings.shortcuts"), None, cx)
             .id("shortcut-keys")
             .track_focus(&self.key_focus)
             .on_key_down(cx.listener(Self::on_record_key));
         for a in general {
-            section = section.child(self.shortcut_row(a, s, failed, cx));
+            section = section.child(self.shortcut_row(a.as_str().to_owned(), &rows, s, failed, cx));
         }
-        section =
-            section.child(div().pt(theme::S2).font_weight(FontWeight::SEMIBOLD).child(t("ui.home.noise_control")));
+        if !rows.devices.is_empty() {
+            section = section.child(heading("ui.settings.key_devices"));
+            for (name, _) in &rows.devices {
+                section = section.child(self.shortcut_row(name.clone(), &rows, s, failed, cx));
+            }
+        }
+        section = section.child(heading("ui.home.noise_control"));
         for a in noise {
-            section = section.child(self.shortcut_row(a, s, failed, cx));
+            section = section.child(self.shortcut_row(a.as_str().to_owned(), &rows, s, failed, cx));
         }
         section
     }

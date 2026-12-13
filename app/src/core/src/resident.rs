@@ -32,6 +32,8 @@ enum UserEvent {
     Click,
     QuickSettingsOpened,
     Balloon(BalloonRequest),
+    /// A shortcut key: the window (false) or the tray window (true)
+    OpenUi(bool),
     Quit,
 }
 
@@ -661,6 +663,12 @@ pub fn run(args: &[String]) -> i32 {
             }),
         )
     };
+    {
+        let p = proxy.clone();
+        state.set_open_ui(Box::new(move |flyout| {
+            let _ = p.send_event(UserEvent::OpenUi(flyout));
+        }));
+    }
     // A missing Run value, v1's, or one naming a copy of the core that is gone
     state.refresh_autostart(replaces_v1);
     // Settings > Shortcut keys
@@ -793,6 +801,11 @@ pub fn run(args: &[String]) -> i32 {
             TaoEvent::UserEvent(UserEvent::Click) => {
                 win_sys::notify::allow_foreground_for_click();
                 launch_ui(state.tray_click_opens_flyout().then_some("--flyout"));
+            }
+            TaoEvent::UserEvent(UserEvent::OpenUi(flyout)) => {
+                // The key press lets this process bring a window forward
+                win_sys::notify::allow_foreground_for_click();
+                launch_ui(flyout.then_some("--flyout"));
             }
             TaoEvent::UserEvent(UserEvent::QuickSettingsOpened) => {
                 if state.flyout_with_quick_settings() {

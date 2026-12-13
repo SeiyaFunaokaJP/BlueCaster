@@ -2123,8 +2123,12 @@ pub enum Crossfeed {
     JanMeier,
 }
 
+/// The start of a device's shortcut name in Settings.hotkeys
+const DEVICE_HOTKEY: &str = "connect_device:";
+
 /// What a system-wide shortcut key does (Settings > Shortcut keys). Saved
-/// by [`HotkeyAction::as_str`] in Settings.hotkeys.
+/// by [`HotkeyAction::as_str`] in Settings.hotkeys; a saved device's own
+/// shortcut by [`HotkeyAction::device_name`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum HotkeyAction {
@@ -2136,6 +2140,18 @@ pub enum HotkeyAction {
     MicMute,
     /// Restarts the A2DP stream (stream.resync)
     Resync,
+    /// Turns the low latency mode of the device in use on or off: LE
+    /// Audio's GMAP low latency, LHDC V5's, aptX Adaptive's Low Latency
+    LowLatency,
+    /// The device in use plays with its next codec: Auto, then each codec
+    /// it offered, round
+    NextCodec,
+    /// The device in use connects over LE Audio, or back over Classic
+    LeAudioSwitch,
+    /// Opens the main window
+    OpenWindow,
+    /// Opens the tray window
+    OpenFlyout,
     /// The earbuds' next listening mode, in the order they offer them
     NoiseCycle,
     NoiseOff,
@@ -2146,11 +2162,16 @@ pub enum HotkeyAction {
 
 impl HotkeyAction {
     /// Every action, in the order Settings lists them
-    pub const ALL: [HotkeyAction; 9] = [
+    pub const ALL: [HotkeyAction; 14] = [
         HotkeyAction::ConnectToggle,
         HotkeyAction::NextDevice,
+        HotkeyAction::LeAudioSwitch,
+        HotkeyAction::NextCodec,
+        HotkeyAction::LowLatency,
         HotkeyAction::MicMute,
         HotkeyAction::Resync,
+        HotkeyAction::OpenWindow,
+        HotkeyAction::OpenFlyout,
         HotkeyAction::NoiseCycle,
         HotkeyAction::NoiseOff,
         HotkeyAction::NoiseCancellation,
@@ -2165,6 +2186,11 @@ impl HotkeyAction {
             HotkeyAction::NextDevice => "next_device",
             HotkeyAction::MicMute => "mic_mute",
             HotkeyAction::Resync => "resync",
+            HotkeyAction::LowLatency => "low_latency",
+            HotkeyAction::NextCodec => "next_codec",
+            HotkeyAction::LeAudioSwitch => "le_audio_switch",
+            HotkeyAction::OpenWindow => "open_window",
+            HotkeyAction::OpenFlyout => "open_flyout",
             HotkeyAction::NoiseCycle => "noise_cycle",
             HotkeyAction::NoiseOff => "noise_off",
             HotkeyAction::NoiseCancellation => "noise_cancellation",
@@ -2176,6 +2202,26 @@ impl HotkeyAction {
     /// None for a key this version does not know (a newer one wrote it)
     pub fn from_name(name: &str) -> Option<HotkeyAction> {
         HotkeyAction::ALL.into_iter().find(|a| a.as_str() == name)
+    }
+
+    /// Settings.hotkeys' name of the shortcut that connects or disconnects
+    /// the saved device `address`
+    pub fn device_name(address: &str) -> String {
+        format!("{DEVICE_HOTKEY}{}", address.to_ascii_uppercase())
+    }
+
+    /// The device address of a name [`HotkeyAction::device_name`] made
+    pub fn device_of(name: &str) -> Option<&str> {
+        name.strip_prefix(DEVICE_HOTKEY).filter(|a| !a.is_empty())
+    }
+
+    /// The names in Settings.hotkeys (`keys`) in the order they take a key
+    /// two of them share: every action of [`HotkeyAction::ALL`], then each
+    /// device's in the names' order. Other names are left out.
+    pub fn order(keys: &std::collections::BTreeMap<String, String>) -> Vec<String> {
+        let mut out: Vec<String> = HotkeyAction::ALL.iter().map(|a| a.as_str().to_owned()).collect();
+        out.extend(keys.keys().filter(|n| HotkeyAction::device_of(n).is_some()).cloned());
+        out
     }
 
     /// The listening mode the action sets, for the direct ones

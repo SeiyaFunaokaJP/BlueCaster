@@ -12,6 +12,11 @@ pub fn action_label(action: HotkeyAction) -> String {
         HotkeyAction::NextDevice => "ui.settings.key_next_device",
         HotkeyAction::MicMute => "ui.settings.key_mic_mute",
         HotkeyAction::Resync => "ui.settings.resync_key",
+        HotkeyAction::LowLatency => "ui.settings.key_low_latency",
+        HotkeyAction::NextCodec => "ui.settings.key_next_codec",
+        HotkeyAction::LeAudioSwitch => "ui.settings.key_le_audio_switch",
+        HotkeyAction::OpenWindow => "ui.settings.key_open_window",
+        HotkeyAction::OpenFlyout => "ui.settings.key_open_flyout",
         HotkeyAction::NoiseCycle => "ui.settings.key_noise_cycle",
         HotkeyAction::NoiseOff => "ui.home.noise_off",
         HotkeyAction::NoiseCancellation => "ui.home.noise_cancellation",
@@ -56,15 +61,12 @@ pub fn spec_of(k: &Keystroke) -> Option<String> {
     win_sys::hotkey::normalize(&spec.join("+"))
 }
 
-/// The action before `action` in [`HotkeyAction::ALL`] that has the same key
-/// in `keys` (Settings.hotkeys): that one keeps it
-pub fn earlier_with_same_key(
-    keys: &std::collections::BTreeMap<String, String>,
-    action: HotkeyAction,
-) -> Option<HotkeyAction> {
-    let norm = |a: HotkeyAction| keys.get(a.as_str()).and_then(|s| win_sys::hotkey::normalize(s));
-    let mine = norm(action)?;
-    HotkeyAction::ALL.into_iter().take_while(|&a| a != action).find(|&a| norm(a).as_deref() == Some(&mine))
+/// The shortcut before `name` in [`HotkeyAction::order`] that has the same
+/// key in `keys` (Settings.hotkeys): that one keeps it
+pub fn earlier_with_same_key(keys: &std::collections::BTreeMap<String, String>, name: &str) -> Option<String> {
+    let norm = |n: &str| keys.get(n).and_then(|s| win_sys::hotkey::normalize(s));
+    let mine = norm(name)?;
+    HotkeyAction::order(keys).into_iter().take_while(|n| n != name).find(|n| norm(n).as_deref() == Some(&mine))
 }
 
 #[cfg(test)]
@@ -98,8 +100,12 @@ mod tests {
             .iter()
             .map(|(a, k)| ((*a).to_owned(), (*k).to_owned()))
             .collect();
-        assert_eq!(earlier_with_same_key(&keys, HotkeyAction::NoiseOff), Some(HotkeyAction::NoiseCycle));
-        assert_eq!(earlier_with_same_key(&keys, HotkeyAction::NoiseCycle), None);
-        assert_eq!(earlier_with_same_key(&keys, HotkeyAction::MicMute), None);
+        assert_eq!(earlier_with_same_key(&keys, "noise_off").as_deref(), Some("noise_cycle"));
+        assert_eq!(earlier_with_same_key(&keys, "noise_cycle"), None);
+        assert_eq!(earlier_with_same_key(&keys, "mic_mute"), None);
+        // A device's shortcut comes after every action
+        let mut keys = keys;
+        keys.insert("connect_device:AA:BB:CC:DD:EE:01".into(), "ctrl+alt+r".into());
+        assert_eq!(earlier_with_same_key(&keys, "connect_device:AA:BB:CC:DD:EE:01").as_deref(), Some("resync"));
     }
 }

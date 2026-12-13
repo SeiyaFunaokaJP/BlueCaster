@@ -37,19 +37,19 @@ fn saved_keys(h: &Harness) -> Value {
     h.calls("settings.set").last().map(|p| p["settings"]["hotkeys"].clone()).expect("settings were saved")
 }
 
-fn recording(view: &Entity<Settings>, cx: &TestAppContext) -> Option<HotkeyAction> {
-    cx.read(|cx| view.read(cx).recording)
+fn recording(view: &Entity<Settings>, cx: &TestAppContext) -> Option<String> {
+    cx.read(|cx| view.read(cx).recording.clone())
 }
 
 #[gpui_kit::test]
 fn a_row_records_the_shortcut_pressed(cx: &mut TestAppContext) {
     let (mut h, w, view) = open(cx, json!({"resync": "ctrl+alt+r"}));
     click(&mut h, cx, w, "key-noise_cycle");
-    assert_eq!(recording(&view, cx), Some(HotkeyAction::NoiseCycle));
+    assert_eq!(recording(&view, cx), Some("noise_cycle".to_owned()));
     // No modifier, or a key a shortcut cannot end with: still waiting
     h.key(cx, w, "n");
     h.key(cx, w, "ctrl-tab");
-    assert_eq!(recording(&view, cx), Some(HotkeyAction::NoiseCycle));
+    assert_eq!(recording(&view, cx), Some("noise_cycle".to_owned()));
     assert!(h.calls("settings.set").is_empty());
     h.key(cx, w, "shift-alt-n");
     assert_eq!(recording(&view, cx), None);
@@ -80,7 +80,7 @@ fn the_remove_button_clears_the_row(cx: &mut TestAppContext) {
 fn another_tab_ends_the_recording(cx: &mut TestAppContext) {
     let (mut h, w, view) = open(cx, json!({}));
     click(&mut h, cx, w, "key-resync");
-    assert_eq!(recording(&view, cx), Some(HotkeyAction::Resync));
+    assert_eq!(recording(&view, cx), Some("resync".to_owned()));
     select(&mut h, cx, &view, Tab::General);
     assert_eq!(recording(&view, cx), None);
 }
@@ -104,4 +104,26 @@ fn the_update_notice_opens_the_updates_tab_of_a_new_settings(cx: &mut TestAppCon
     let (_, view) = h.open_sized(cx, (1000., 1400.), |window, cx| cx.new(|cx| Settings::new(window, cx)));
     h.settle(cx);
     assert_eq!(tab(&view, cx), Tab::Updates);
+}
+
+#[gpui_kit::test]
+fn a_saved_device_has_a_row_of_its_own(cx: &mut TestAppContext) {
+    let mut s = snapshot();
+    s["profiles"] = json!([
+        crate::testing::profile("Buds | Auto", "AA:BB:CC:DD:EE:01", "Buds", json!({})),
+        crate::testing::profile("Buds LE Audio", "aa:bb:cc:dd:ee:01", "Buds", json!({"le_audio": true})),
+    ]);
+    // A key left from a device no longer saved keeps a row, to remove it
+    s["settings"]["hotkeys"] = json!({"connect_device:AA:BB:CC:DD:EE:09": "ctrl+alt+9"});
+    let mut h = Harness::start(cx, s);
+    let (w, view) = h.open_sized(cx, (1000., 2400.), |window, cx| cx.new(|cx| Settings::new(window, cx)));
+    select(&mut h, cx, &view, Tab::Shortcuts);
+    click(&mut h, cx, w, "key-connect_device:AA:BB:CC:DD:EE:01");
+    h.key(cx, w, "ctrl-alt-1");
+    assert_eq!(
+        saved_keys(&h),
+        json!({"connect_device:AA:BB:CC:DD:EE:09": "ctrl+alt+9", "connect_device:AA:BB:CC:DD:EE:01": "ctrl+alt+1"})
+    );
+    click(&mut h, cx, w, "key-clear-connect_device:AA:BB:CC:DD:EE:09");
+    assert!(saved_keys(&h).get("connect_device:AA:BB:CC:DD:EE:09").is_none());
 }
