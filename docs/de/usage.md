@@ -530,6 +530,7 @@ Die Aufnahme von **Windows-Standard** kopiert den Ton, der Ton wird also auch au
 Mit einem virtuellen Gerät oder einem Soundgerät macht BlueCaster das ausgewählte Gerät während des Streamings zur Windows-Standardausgabe. So geben Apps darauf wieder, ohne dass Sie Windows-Einstellungen ändern müssen.
 
 - Endet das Streaming, stellt BlueCaster das vorherige Standardgerät wieder her.
+- Um Ihre eigene Standardausgabe zu behalten (etwa mit Voicemeeter), deaktivieren Sie **Standard** neben der Liste **Ausgabequelle**.
 - Das Standardkommunikationsgerät (von Telefonie-Apps verwendet) ändert BlueCaster nicht.
 - Manche Apps spielen weiter auf dem vorherigen Gerät, bis sie neu gestartet werden.
 - Wird BlueCaster unerwartet beendet, stellen Sie das Standardgerät in den Soundeinstellungen von Windows zurück.
@@ -931,6 +932,7 @@ Im Protokoll bedeutet `signaling connection failed (0x66)`, dass die Kopfhörer 
 
 #### Erneut verbinden {#reconnecting}
 
-- BlueCaster stellt eine abgebrochene Verbindung automatisch wieder her (bis zu 10 Versuche), auch nach dem Aufwachen des PCs aus dem Energiesparmodus.
+- BlueCaster stellt eine abgebrochene Verbindung automatisch wieder her, auch nach dem Aufwachen des PCs aus dem Energiesparmodus.
+- Sind die Kopfhörer außer Reichweite, versucht BlueCaster es etwa 9 Minuten lang. Danach verbinden sich die Kopfhörer wieder, wenn sie selbst eine Verbindung zum PC aufbauen.
 - BlueCaster stellt die Verbindung zu den Kopfhörern bei der Anmeldung an Windows wieder her, wenn sie beim Herunterfahren oder Neustart noch verbunden waren. Nach **Trennen** oder **Beenden** geschieht das nicht.
 - Schalten Sie **Audiogeräte > Automatisch wieder verbinden** aus, wenn Sie die Kopfhörer zwischen PC und Smartphone wechseln, indem Sie sie aus- und wieder einschalten. BlueCaster gibt dann nach einer abgebrochenen Verbindung den Adapter frei. Mit **Verbinden** auf Start verbinden Sie sie wieder.

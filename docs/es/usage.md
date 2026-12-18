@@ -530,6 +530,7 @@ Capturar **Predeterminado de Windows** copia el audio, así que el audio tambié
 Con un dispositivo virtual o un dispositivo de sonido, BlueCaster convierte el dispositivo seleccionado en la salida predeterminada de Windows durante la transmisión. Así, las aplicaciones reproducen en él sin cambiar la configuración de Windows.
 
 - Al detenerse la transmisión, BlueCaster vuelve al dispositivo predeterminado anterior.
+- Para mantener su propia salida predeterminada (por ejemplo, con Voicemeeter), desactive la casilla **Predeterminado** junto a la lista **Origen de salida**.
 - BlueCaster no cambia el dispositivo de comunicación predeterminado (el que usan las aplicaciones de llamadas).
 - Algunas aplicaciones siguen reproduciendo en el dispositivo anterior hasta que se reinician.
 - Si BlueCaster se cierra de forma inesperada, vuelva a cambiar el dispositivo predeterminado en la configuración de Sonido de Windows.
@@ -931,6 +932,7 @@ En el registro, `signaling connection failed (0x66)` significa que los auricular
 
 #### Reconexión {#reconnecting}
 
-- BlueCaster restablece automáticamente una conexión perdida, hasta 10 intentos, y también al reanudarse el PC tras la suspensión.
+- BlueCaster restablece automáticamente una conexión perdida, y también al reanudarse el PC tras la suspensión.
+- Si los auriculares quedan fuera de alcance, BlueCaster lo sigue intentando durante unos 9 minutos. Después, los auriculares se vuelven a conectar cuando ellos mismos se conectan al PC.
 - BlueCaster vuelve a conectar los auriculares al iniciar sesión en Windows si seguían conectados al apagar o reiniciar el PC. Esto no ocurre después de **Desconectar** o **Salir**.
 - Desactive **Dispositivos de audio > Reconectar automáticamente** si cambia los auriculares entre el PC y un teléfono apagándolos y encendiéndolos. BlueCaster libera entonces el adaptador tras una conexión perdida. Vuelva a conectar los auriculares con **Conectar** en Inicio.
