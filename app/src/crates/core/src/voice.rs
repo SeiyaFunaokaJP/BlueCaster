@@ -36,6 +36,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use audio_capture::{Capture, CaptureOptions, Running, Source};
+use bt_host::voice::NO_SCO_PATH;
 use bt_host::{BtHost, HostError, LinkStats, VoiceEvent, VoiceRx, VoiceTx};
 use voice_link::{
     MicDsp, MicTap, PcmConsumer, PcmProducer, UplinkConsumer, UplinkSink, UplinkStats, VoiceCodec, VoiceDecoder,
@@ -444,6 +445,12 @@ pub fn resolve_mic_output(spec: Option<&str>) -> Option<MicTarget> {
         None if !spec.is_empty() => Some(MicTarget::Device { id: spec.to_string(), name: spec.to_string() }),
         None => None,
     }
+}
+
+/// The message when the voice link fails: the adapter's when SCO cannot
+/// flow through it (`adapter`), the headphones' otherwise
+fn mic_failed(adapter: bool) -> Msg {
+    Msg::new(if adapter { "status.headset_mic_adapter_failed" } else { "status.headset_mic_failed" })
 }
 
 /// Why headset mode must not render to `target` while `source` is captured
@@ -1044,6 +1051,8 @@ pub(crate) struct HeadsetMode {
     /// Given up for this request (refused, failed): tried again on the next
     /// change only (not on Auto's own on and off)
     held_off: bool,
+    /// Headset mode waits for More headphones' TWS pair to go (logged once)
+    pair_held: bool,
     /// Auto: whether an application records
     auto: AutoWatch,
     /// Auto: the headphones closed the audio connection; opened again only
@@ -1068,6 +1077,7 @@ impl HeadsetMode {
             mic_output,
             voice_codec,
             held_off: false,
+            pair_held: false,
             auto: AutoWatch::default(),
             hung_up: false,
             slc_deadline: None,
@@ -1223,8 +1233,17 @@ impl HeadsetMode {
             }
         }
         self.poll_auto(inner.pc_link.remote_mic().wanted());
+        // More headphones' TWS pair: the voice link would take the stream's
+        // headphones off the pair (one mono side); headset mode waits
+        let paired = inner.multi_out.has_pair() && self.link.is_none() && self.wanted();
+        if paired != self.pair_held {
+            self.pair_held = paired;
+            if paired {
+                tracing::info!("voice: headset mode held off: a TWS pair of More headphones plays");
+            }
+        }
         match (self.wanted(), self.link.is_some()) {
-            (true, false) if !self.held_off => self.enter(inner, host, source, a2dp),
+            (true, false) if !self.held_off && !paired => self.enter(inner, host, source, a2dp),
             (false, true) => {
                 if self.link.as_ref().is_some_and(|l| l.target == MicTarget::Test) {
                     tracing::info!("voice: the microphone test ended, back to A2DP");
@@ -1372,7 +1391,7 @@ impl HeadsetMode {
                     if up { "stopped working" } else { "failed" }
                 );
                 self.held_off = true;
-                self.leave(up, inner, host, a2dp, Some(Msg::new("status.headset_mic_failed")))
+                self.leave(up, inner, host, a2dp, Some(mic_failed(status == NO_SCO_PATH)))
             }
         }
     }
@@ -1458,7 +1477,7 @@ impl HeadsetMode {
             Err(HostError::Settling) => return Ok(()),
             Err(e) => {
                 tracing::warn!("voice: the audio connection cannot be asked for: {e:?}");
-                return self.give_up(inner, Msg::new("status.headset_mic_failed"));
+                return self.give_up(inner, mic_failed(e == HostError::Refused(NO_SCO_PATH)));
             }
         }
         // Before A2DP is suspended: no output, or one that feeds the capture
@@ -1492,7 +1511,7 @@ impl HeadsetMode {
                 tracing::warn!("voice: the audio connection was refused: {e:?}, back to A2DP");
                 drop(link);
                 a2dp.resume()?;
-                self.give_up(inner, Msg::new("status.headset_mic_failed"))
+                self.give_up(inner, mic_failed(e == HostError::Refused(NO_SCO_PATH)))
             }
         }
     }

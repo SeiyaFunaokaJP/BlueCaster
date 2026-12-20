@@ -211,6 +211,13 @@ pub fn tool_switches() -> Vec<FeatureSwitch> {
             |s| s.dev_features.gaia,
             |s, v| s.dev_features.gaia = v,
         ),
+        switch(
+            "dev-feature-rate-test",
+            "ui.dev.rate_test",
+            Some("ui.dev.feature_rate_test_hint"),
+            |s| s.dev_features.rate_test,
+            |s, v| s.dev_features.rate_test = v,
+        ),
     ]
     .into_iter()
     .map(setting)
@@ -281,12 +288,24 @@ pub fn pairing_keys_switch() -> FeatureSwitch {
     ))
 }
 
+/// Keyboards and mice, while they are on: a Magic Keyboard shows in
+/// Windows as a USB keyboard
+pub fn virtual_keyboard_switch() -> FeatureSwitch {
+    setting(switch(
+        "hid-virtual-keyboard",
+        "ui.dev.hid_virtual_keyboard",
+        Some("ui.dev.hid_virtual_keyboard_hint"),
+        |s| s.dev_features.virtual_keyboard,
+        |s, v| s.dev_features.virtual_keyboard = v,
+    ))
+}
+
 /// Every switch of Developer, wherever it is
 pub fn every_switch() -> Vec<FeatureSwitch> {
     let mut all: Vec<FeatureSwitch> = feature_groups().into_iter().flat_map(|g| g.items).map(setting).collect();
     all.extend(tool_switches());
     all.extend(adapter_switches());
-    all.extend([developer_codecs_switch(), services_switch(), pairing_keys_switch()]);
+    all.extend([developer_codecs_switch(), services_switch(), pairing_keys_switch(), virtual_keyboard_switch()]);
     all
 }
 
@@ -348,6 +367,8 @@ pub enum Tool {
     PcLink,
     /// The headphones' equalizer and noise control over GAIA
     Gaia,
+    /// The stream steps through bit rates, the drops of each counted
+    RateTest,
 }
 
 /// The tools Developer > Tools offers, in their order: those turned on in
@@ -367,6 +388,7 @@ pub fn tools(s: &Settings) -> Vec<Tool> {
         (Tool::MoreHeadphones, f.multi_output),
         (Tool::PcLink, f.pc_link),
         (Tool::Gaia, f.gaia),
+        (Tool::RateTest, f.rate_test),
     ]
     .into_iter()
     .filter_map(|(t, on)| on.then_some(t))
@@ -736,7 +758,8 @@ mod tests {
                 Tool::Sink,
                 Tool::MoreHeadphones,
                 Tool::PcLink,
-                Tool::Gaia
+                Tool::Gaia,
+                Tool::RateTest
             ]
         );
         s.dev_features.developer_codecs = false;
@@ -746,6 +769,7 @@ mod tests {
         s.dev_features.multi_output = false;
         s.dev_features.pc_link = false;
         s.dev_features.gaia = false;
+        s.dev_features.rate_test = false;
         assert!(!developer_codecs(&s));
         assert_eq!(tools(&s), [Tool::Hid, Tool::Tws, Tool::Receiver, Tool::Chip]);
         // The PC audio link's tab comes with its switch alone

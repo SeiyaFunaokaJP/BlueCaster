@@ -251,7 +251,7 @@ impl Store {
                 snap.profiles = profiles;
                 snap.active_profile = active_profile;
             }
-            Event::Settings(v) => snap.settings = v,
+            Event::Settings(v) => snap.settings = *v,
             Event::Update(v) => snap.update = v,
             Event::Capture(v) => snap.capture = v,
             Event::V1Running(v) => snap.v1_running = v,
@@ -268,8 +268,10 @@ impl Store {
             Event::HidHealth(v) => snap.hid_health = v,
             Event::Sink(v) => snap.sink = v,
             Event::Outputs(v) => snap.outputs = v,
+            Event::OutputsChannel(v) => snap.outputs_channel = v,
             Event::PcLink(v) => snap.pc_link = v,
             Event::Gaia(v) => snap.gaia = v,
+            Event::RateTest(v) => snap.rate_test = v,
             Event::HotkeysFailed(v) => snap.hotkeys_failed = v,
             _ => return false,
         }

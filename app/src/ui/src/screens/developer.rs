@@ -52,6 +52,7 @@ use crate::screens::hid_host::{HidSection, hid_off_dialog_then};
 use crate::screens::measure::Measure;
 use crate::screens::more_headphones::MoreHeadphones;
 use crate::screens::pc_link::PcLink;
+use crate::screens::rate_test::RateTest;
 use crate::screens::receiver_test::ReceiverTest;
 use crate::screens::sink::Sink;
 use crate::screens::tws::Tws;
@@ -64,7 +65,8 @@ enum Tab {
     Features,
     /// The codec and media path's overrides, LE Audio's and the vendors'
     Stream,
-    /// The adapter's firmware, its radio and MediaTek's experiments
+    /// The adapter's firmware, its radio and MediaTek's experiments: the
+    /// Adapter page's Developer tab, and the search's results here
     Adapter,
     /// The Tools page: the switches that offer each tool, then the tools
     Tools,
@@ -85,6 +87,7 @@ enum StreamPart {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Num {
     QueueWait,
+    IdleSuspend,
     MtkPad,
     MtkCommand,
     MtkRegister,
@@ -101,8 +104,9 @@ enum Num {
 }
 
 impl Num {
-    const ALL: [Num; 14] = [
+    const ALL: [Num; 15] = [
         Num::QueueWait,
+        Num::IdleSuspend,
         Num::MtkPad,
         Num::MtkCommand,
         Num::MtkRegister,
@@ -122,6 +126,7 @@ impl Num {
     fn shown(self, s: &CoreSettings) -> String {
         let (o, d, l) = (&s.dev_overrides, &s.dev_debug, &s.dev_log);
         match self {
+            Num::IdleSuspend => zero_empty(o.idle_suspend_secs.into()),
             Num::QueueWait => zero_empty(o.queue_max_wait_ms.into()),
             Num::MtkPad => zero_empty(d.mtk_iso_pad.into()),
             Num::MtkCommand => d.mtk_command.clone(),
@@ -145,6 +150,7 @@ impl Num {
         let le = |max| le_number(text, max);
         match self {
             // The send queue limit too; empty = the default
+            Num::IdleSuspend => o.idle_suspend_secs = text.trim().parse().unwrap_or(0),
             Num::QueueWait => o.queue_max_wait_ms = commit_queue_wait(text),
             Num::MtkPad => d.mtk_iso_pad = commit_pad(text),
             Num::MtkCommand => d.mtk_command = hex_text(text),
@@ -166,6 +172,7 @@ impl Num {
 
     fn placeholder(self) -> Option<String> {
         match self {
+            Num::IdleSuspend => Some("0".into()),
             Num::QueueWait => Some(t("ui.dev.queue_wait_auto")),
             Num::MtkPad => Some("342".into()),
             Num::MtkQueue => Some("12".into()),
@@ -316,6 +323,8 @@ pub struct Developer {
     tab: Tab,
     /// The Tools page of the navigation: the tools alone
     tools_page: bool,
+    /// The Adapter page's Developer tab: the adapter's sections alone
+    adapter_page: bool,
     stream_part: StreamPart,
     /// What Tools shows: a tool (another one shows while it is turned off),
     /// or None: the switches that offer the tools
@@ -336,6 +345,7 @@ pub struct Developer {
     more_headphones: Option<Entity<MoreHeadphones>>,
     pc_link: Option<Entity<PcLink>>,
     gaia: Option<Entity<Gaia>>,
+    rate_test: Option<Entity<RateTest>>,
     keys_chosen: Option<String>,
     keys_busy: bool,
     keys_result: Option<KeysComparison>,
@@ -399,6 +409,7 @@ impl Developer {
             core,
             tab: Tab::Features,
             tools_page: false,
+            adapter_page: false,
             stream_part: StreamPart::Overrides,
             tool: Some(Tool::Hid),
             fields,
@@ -416,6 +427,7 @@ impl Developer {
             more_headphones: None,
             pc_link: None,
             gaia: None,
+            rate_test: None,
             keys_chosen: None,
             keys_busy: false,
             keys_result: None,
@@ -449,6 +461,7 @@ impl Developer {
                 "sink" => tool(Some(Tool::Sink)),
                 "more-headphones" => tool(Some(Tool::MoreHeadphones)),
                 "pc-link" => tool(Some(Tool::PcLink)),
+                "rate-test" => tool(Some(Tool::RateTest)),
                 _ => (Tab::Features, None),
             };
             if let Some(t) = tool {
@@ -499,6 +512,14 @@ impl Developer {
         this.tab = Tab::Tools;
         this.tools_page = true;
         this.sync_tool(window, cx);
+        this
+    }
+
+    /// The Adapter page's Developer tab (developer mode)
+    pub fn adapter_page(window: &mut Window, cx: &mut Context<Self>) -> Developer {
+        let mut this = Developer::new(window, cx);
+        this.tab = Tab::Adapter;
+        this.adapter_page = true;
         this
     }
 
@@ -553,6 +574,9 @@ impl Developer {
         }
         if wants(Tool::Gaia) != self.gaia.is_some() {
             self.gaia = wants(Tool::Gaia).then(|| cx.new(|cx| Gaia::new(window, cx)));
+        }
+        if wants(Tool::RateTest) != self.rate_test.is_some() {
+            self.rate_test = wants(Tool::RateTest).then(|| cx.new(|cx| RateTest::new(window, cx)));
         }
     }
 
@@ -698,6 +722,7 @@ impl Developer {
             Tool::MoreHeadphones => t("ui.dev.multi"),
             Tool::PcLink => t("ui.dev.pc_link"),
             Tool::Gaia => t("gaia.title"),
+            Tool::RateTest => t("ui.dev.rate_test"),
         };
         // The tools offered, then the switches that offer them
         let mut choices: Vec<Choice<Option<Tool>>> =
@@ -736,6 +761,7 @@ impl Developer {
             }
             Tool::PcLink => self.pc_link.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element()),
             Tool::Gaia => self.gaia.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element()),
+            Tool::RateTest => self.rate_test.clone().map_or_else(|| div().into_any_element(), |m| m.into_any_element()),
         };
         tab_panel().child(div().flex().child(pick)).child(part)
     }
@@ -1293,8 +1319,16 @@ fn override_sections(snap: &Snapshot) -> Vec<Section> {
                     |s| s.dev_overrides.rtp_marker,
                     |s, v| s.dev_overrides.rtp_marker = v,
                 ),
+                num(Num::IdleSuspend, "ui.dev.idle_suspend", Some("ui.dev.idle_suspend_hint")),
                 num(Num::QueueWait, "ui.dev.queue_wait", Some("ui.dev.queue_wait_hint")),
                 num(Num::ControllerMedia, "ui.dev.controller_media_max", Some("ui.dev.controller_media_max_hint")),
+                switch(
+                    "dev-media-flush-off",
+                    "ui.dev.media_flush_off",
+                    Some("ui.dev.media_flush_off_hint"),
+                    |s| s.dev_overrides.media_flush_off,
+                    |s, v| s.dev_overrides.media_flush_off = v,
+                ),
                 switch(
                     "dev-silence-behind",
                     "ui.dev.silence_behind",
@@ -1583,6 +1617,9 @@ impl Render for Developer {
         if self.tools_page {
             return ui::page("tools", t("ui.dev.tools")).child(self.tools_tab(&snap, cx)).into_any_element();
         }
+        if self.adapter_page {
+            return self.adapter_tab(&snap, cx).into_any_element();
+        }
         let search = div().max_w(px(360.)).child(
             Input::new(&self.search)
                 .prefix(icon(IconName::Search).text_color(cx.palette().text_3))
@@ -1595,8 +1632,10 @@ impl Render for Developer {
         if !words.is_empty() {
             return page.child(self.results(&words, &snap, cx)).into_any_element();
         }
-        let tabs = [Tab::Features, Tab::Stream, Tab::Adapter, Tab::Logging, Tab::Debug];
-        let icons = [IconName::Settings, IconName::Pulse, IconName::Bluetooth, IconName::Record, IconName::Layer];
+        // The adapter's sections are on the Adapter page's Developer tab;
+        // the search still finds them here
+        let tabs = [Tab::Features, Tab::Stream, Tab::Logging, Tab::Debug];
+        let icons = [IconName::Settings, IconName::Pulse, IconName::Record, IconName::Layer];
         let tabs = tabs.into_iter().zip(icons).map(|(tab, i)| Choice::new(tab, tab_name(tab)).icon(i)).collect();
         let panel: AnyElement = match self.tab {
             Tab::Features => self.features_tab(&snap, cx).into_any_element(),

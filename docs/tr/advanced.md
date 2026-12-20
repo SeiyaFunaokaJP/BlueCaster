@@ -37,7 +37,7 @@ Aşağıdakiler için ilgili ayarı da açmanız gerekir:
 
 ## Geliştirici {#developer}
 
-**Geliştirici** ekranı, cihazları test etmek ve sorun gidermek içindir. Ekrandaki bazı ayarlar yalnızca belirli cihazlarla çalışır. Ekranda beş sekme bulunur: **Özellikler**, **Akış**, **Bağdaştırıcılar**, **Günlük kaydı** ve **Hata ayıklama**.
+**Geliştirici** ekranı, cihazları test etmek ve sorun gidermek içindir. Ekrandaki bazı ayarlar yalnızca belirli cihazlarla çalışır. Ekranda dört sekme bulunur: **Özellikler**, **Akış**, **Günlük kaydı** ve **Hata ayıklama**. Bağdaştırıcı ayarları **Bağdaştırıcılar** sayfasındadır.
 
 Geliştirici modunda menüde **Araçlar** ekranı da görünür. Bu ekranda hangi araçların bulunacağını **Araçlar > Araçları seçin** bölümünden belirleyebilirsiniz.
 
@@ -105,12 +105,14 @@ Bu ayarların tümü varsayılan olarak kapalıdır ve bir sonraki akış başla
 - Technics, Edifier, Audio-Technica, UGREEN ve Cambridge Audio: LDAC'ı seçtiğinizde BlueCaster kulaklığın LDAC ayarını açar. Audio-Technica'da yalnızca bazı modeller desteklenir. Bu henüz gerçek kulaklıklarla denenmediği için yalnızca geliştirici modunda çalışır.
 - FiiO alıcıları (BTR serisi): LDAC, aptX, aptX HD veya AAC'yi seçtiğinizde alıcı bu codec'i sunmuyorsa BlueCaster codec'i alıcıda açar. FiiO Control, işaretlenmemiş her codec'i kapatır. BlueCaster hiçbir codec'i kapatmaz. Codec yine de görünmezse BlueCaster önceki codec listesini geri yükler. Yalnızca BlueCaster'ın tanıdığı modeller değiştirilir. Bu henüz gerçek alıcılarla denenmediği için yalnızca geliştirici modunda çalışır.
 - SoundPEATS, QCY ve Moondrop: LDAC'ı seçtiğinizde BlueCaster kulak içi kulaklığın LDAC ayarını açar. BlueCaster bu kulak içi kulaklıkları üreticisine göre tanıyamaz, bu nedenle **Otomatik** bunu hiçbir zaman kullanmaz. Bunun yerine o üretici için **Her zaman**'ı seçin. BlueCaster bu durumda yalnızca o üreticinin kulaklıkları gibi yanıt veren kulak içi kulaklıkları değiştirir, diğer cihazlara dokunmaz. SoundPEATS kulak içi kulaklıklarda Multipoint açıkken hiçbir şey değiştirilmez. QCY için LE Audio veya işitme cihazları açık olmalıdır, çünkü BlueCaster QCY kulak içi kulaklıklarını Bluetooth LE üzerinden bulur. Bu henüz gerçek kulak içi kulaklıklarla denenmediği için yalnızca geliştirici modunda çalışır.
-- SoundPEATS, EarFun, UGREEN, 1MORE ve Moondrop: Gürültü denetimi için **Otomatik** ayarı bu kulak içi kulaklıkları verdikleri yanıttan tanıyabilir. Gürültü denetimi görünmezse üretici için **Her zaman**'ı seçin, ardından kulak içi kulaklığı yeniden bağlayın.
+- SoundPEATS, EarFun, UGREEN, 1MORE, Moondrop, Technics, Shokz, Baseus ve Haylou: Gürültü denetimi için **Otomatik** ayarı bu kulak içi kulaklıkları verdikleri yanıttan tanıyabilir. Gürültü denetimi görünmezse üretici için **Her zaman**'ı seçin, ardından kulak içi kulaklığı yeniden bağlayın.
 - Birden fazla üretici için **Her zaman**'ı seçerseniz BlueCaster gürültü denetimi için bu üreticileri sırayla dener. Kulak içi kulaklığın kendi bildirdiği üretici önce denenir.
 - Değişiklikler bir sonraki akış başladığında etkinleşir. Değiştirilmiş bir ayar olduğu sürece bunu bildiren bir başlık görünür; **Tümünü kapat** ayarları sıfırlar.
 - Geliştirici modu kapalıyken bu ayarlar kullanılmaz.
 
 ### Bağdaştırıcılar {#developer-adapters}
+
+Bu ayarlar **Bağdaştırıcılar** sayfasının **Geliştirici** sekmesindedir.
 
 - **Wi-Fi kanallarından kaçınma için birleşik mod** (bkz. [Birleşik mod](#afh-blend)).
 - **RTL8761B dışındaki Realtek yongalarında bağdaştırıcı sürücüsündeki üretici yazılımını kullan**.
@@ -241,12 +243,23 @@ LHDC V5 ayarlarındaki **Hi-Res'i yeniden iste**, cihazın bildirdiklerini ve Bl
 
 ### Windows varsayılan cihazları {#developer-default-devices}
 
-Geliştirici modu, **Ses cihazları** ekranında, geliştirici modu dışında her zaman açık olan iki anahtarı gösterir:
+Geliştirici modunda **Ses cihazları** ekranı, **Giriş kaynağı** altında **Bağlıyken Windows varsayılan girişi yap** anahtarını gösterir. Bu anahtar, cihaz bağlıyken kablonun kayıt tarafını (*CABLE Output*) Windows'un varsayılan mikrofonu yapar. Geliştirici modu dışında anahtar her zaman açıktır.
 
-- Sanal bir cihaz veya ses cihazı için **Bağlıyken Windows varsayılan çıkışı yap** (bkz. [Bağlıyken Windows varsayılan çıkışı](usage#default-output-while-connected)). Windows'ta varsayılan cihazı değiştirmek için genel bir API yoktur. BlueCaster, diğer ses değiştirme araçları gibi belgelenmemiş IPolicyConfig arabirimini kullanır (Windows 10 ve 11).
-- **Giriş kaynağı** altında **Bağlıyken Windows varsayılan girişi yap**: Cihaz bağlıyken kablonun kayıt tarafını (*CABLE Output*) Windows'un varsayılan mikrofonu yapar.
+Çıkış için olan eşdeğer anahtar her modda görünür (bkz. [Bağlıyken Windows varsayılan çıkışı](usage#default-output-while-connected)).
+
+Windows'ta varsayılan cihazı değiştirmek için genel bir API yoktur. BlueCaster, diğer ses değiştirme araçları gibi belgelenmemiş IPolicyConfig arabirimini kullanır (Windows 10 ve 11).
 
 Mikrofonun **Açık** modu, mikrofonu açık tutar. Bu durumda bir çıkış cihazını kaydeden uygulama (örneğin OBS'nin ses çıkışı yakalaması) mikrofonun sesini oradan alabilir. **Otomatik**, bir ses kartını kimin dinlediğini anlayamaz. Geliştirici modu kapalıyken **Açık** olarak ayarlanmış bir cihaz **Otomatik** gibi davranır.
+
+### Menzil dışındayken yeniden bağlan {#away-reconnect}
+
+Geliştirici modunda, menzil dışına çıkan kulaklığa BlueCaster'ın ne sıklıkla yeniden bağlanmayı deneyeceğini seçebilirsiniz. Bu ayar, **Ses cihazları > Tüm ses cihazları** bölümündeki **Geliştirici** sekmesindedir. Geliştirici modu dışında BlueCaster yaklaşık 9 dakika boyunca, giderek seyrekleşen aralıklarla dener.
+
+- **Sınırlı**: BlueCaster, **Deneme aralığı** arayla **Deneme sayısı** kadar dener.
+- **Sınırsız**: BlueCaster, **Otomatik olarak yeniden bağlan** açık olduğu sürece **Deneme aralığı** arayla denemeye devam eder.
+- **Kapalı**: BlueCaster yalnızca üç hızlı deneme yapar. Bundan sonra kulaklık, bilgisayara kendisi bağlandığında yeniden bağlanır.
+
+Her deneme, kulaklığı bu arada geçtiği telefondan geri alabilir.
 
 ### Kaynak listelerinde tüm ses cihazları {#every-audio-device}
 
@@ -366,7 +379,7 @@ Geliştirici modunda cihaz kartı ayrıca **Bildirilen üretici** satırını g�
 
 ### Birleşik mod {#afh-blend}
 
-**Geliştirici > Bağdaştırıcılar > Wi-Fi kanallarından kaçınma için birleşik mod** açıkken **Wi-Fi kanallarından kaçın** ayrıca **Hafif**, **Orta** veya **Güçlü** düzeyleriyle **Birleşik** seçeneğini sunar. Birleşik mod, Otomatik'in kaçındığı kanallara ek olarak iki sinyalin parazite işaret ettiği Bluetooth kanallarından da kaçınır:
+**Bağdaştırıcılar > Geliştirici > Wi-Fi kanallarından kaçınma için birleşik mod** açıkken **Wi-Fi kanallarından kaçın** ayrıca **Hafif**, **Orta** veya **Güçlü** düzeyleriyle **Birleşik** seçeneğini sunar. Birleşik mod, Otomatik'in kaçındığı kanallara ek olarak iki sinyalin parazite işaret ettiği Bluetooth kanallarından da kaçınır:
 
 - 11 MHz içinde duyulan Wi-Fi ağları: -90 dBm'den itibaren hesaba katılır, -50 dBm'de tam ağırlık taşır.
 - Bağdaştırıcının kendisinin, kanalı son kanal haritalarının dışında ne sıklıkla bıraktığı.
