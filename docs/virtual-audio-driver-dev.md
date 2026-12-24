@@ -21,9 +21,9 @@ Status:
   exclusive mode, the samples arrive unchanged in all 12 formats. The
   [driver's README](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/develop-v3.x/drivers/bluecaster-audio/README.md#test-results)
   lists the test results.
-- **Long event-driven runs often lose audio in the VM**, which stands still for
-  up to 15 ms at times. A long run on a real PC has to show that the driver has
-  no part in this.
+- **Long event-driven runs often lose audio in the VM.** The VM stands still for
+  10 ms or more several times a minute, also without the driver. A long run on a
+  real PC has to show that nothing else loses audio.
 - **The samples in shared mode are not compared yet.** That needs someone signed
   in to the VM.
 - **Windows 10, ARM64 and real PCs are untested.** Statements below about

@@ -177,6 +177,7 @@ see [Not tested](#not-tested).
 | The same with a 3 ms period, event-driven | 2.6 to 6 ms |
 | Private device and microphone at the same time, timer-driven, 20 s | All frames identical at both ends |
 | Recording at 44.1 kHz while 48 kHz plays | A new recording is refused. One that runs already gets silence, and `status` shows both rates |
+| Record silence, event-driven | 15 s keep pace with the PC's clock. In 20 minutes, 1.07 s was missing, see [Lost audio in the VM](#lost-audio-in-the-vm) |
 | Shared mode, playing and recording, all rate settings | Runs without a glitch. The samples are not compared |
 
 ### Several cables
@@ -225,11 +226,21 @@ Event-driven runs of 20 s or more often lost audio in the VM. No sample
 ever had a wrong value. Some arrived too late, and the recording had silence or
 a jump there.
 
-The VM itself stands still at times. `audio-check stalls 40` measures this
-without any audio. In 40 s, all four processors stopped together 3 to 11 times
-for 5 ms or more, and for 15 ms at most. An event-driven program has 10 ms to deliver
-its next packet, so it can come too late. This can explain the losses, but we have
-not proven that it causes all of them. A long run on a real PC has to show that.
+The VM itself stands still at times. `audio-check stalls` measures this without
+any audio. Each time, all four processors stop together.
+
+| `stalls` | 10 ms or more | Longest |
+|---|---|---|
+| 60 s, driver not loaded, two runs | 4 and 7 times | 17 ms |
+| 70 s, while recording silence | 11 times | 85 ms; the recording lost 12 packets |
+| 70 s, while recording silence, second run | 6 times | 29 ms; the recording lost 4 packets |
+
+An event-driven program has 10 ms for each packet, so it loses audio when the VM
+stops for longer. The stops also happen without the driver. We have not proven
+that they cause every loss. A long run on a real PC has to show that.
+
+Windows does not tell a recording program about such a loss: the recording is
+just shorter.
 
 ### Not tested
 
