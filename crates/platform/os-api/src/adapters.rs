@@ -32,6 +32,11 @@ pub trait Adapters: Send + Sync {
         drop(callback);
         Ok(None)
     }
+    /// The Bluetooth controllers the system's own driver runs and lets a
+    /// program have (Linux); none on a system that lets no program have one
+    fn system_controllers(&self) -> Vec<SystemController> {
+        Vec::new()
+    }
 }
 
 /// What [`Adapters::watch_adapters`] calls
@@ -61,4 +66,16 @@ impl std::fmt::Debug for AdapterEvent {
             .field("bound", &self.bound)
             .finish_non_exhaustive()
     }
+}
+
+/// One of [`Adapters::system_controllers`]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SystemController {
+    /// The system's name for it, "hci0"
+    pub id: String,
+    /// The same adapter's [`UsbDevice::instance_id`] in
+    /// [`Adapters::usb_devices`]; None: not a USB one
+    pub usb_instance_id: Option<String>,
+    /// Turned off by the system's wireless switch (airplane mode)
+    pub blocked: bool,
 }
