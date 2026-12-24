@@ -179,9 +179,9 @@ function), as WinUSB does on these adapters.
 
 | Object | Holds |
 |---|---|
-| `WDFDEVICE` + `DeviceContext` | USB device object; spin lock; `ops` wait lock; passive queue; `gone` flag; power `generation`; `open` flag; start-time facts (`Info`: speed, device descriptor, configuration descriptors in device-owned `WDFMEMORY`); interface table (`Locked`: per interface its `WDFUSBINTERFACE`, number, current alt, pipes of the current setting, `changing` flag; the open file); in-flight transfer counters per interface |
+| `WDFDEVICE` + `DeviceContext` | USB device object; spin lock; `ops` wait lock; passive queue; `gone` flag; power `generation`; `open` flag; start-time facts (`Info`: speed, device descriptor, configuration descriptors in device-owned `WDFMEMORY`); interface table (`Locked`: per interface its `WDFUSBINTERFACE`, number, current alt, pipes of the current setting, `changing` flag; the open file); in-flight transfer counters per interface; `GET_STATS` counters |
 | `WDFFILEOBJECT` + `FileContext` | generation at open; behind the device lock: claimed-interface bitmap, `closed` flag, stream table (up to 8), last stream number |
-| Stream (`WDFOBJECT` + `StreamContext`, parent = file) | interface index, `WDFUSBPIPE` and USBD pipe handle, pipe facts for `check`, packets / packet length / slot length, slot count, in-flight counter, per slot: preallocated isochronous URB (`WDFMEMORY`, child of the stream) and a busy flag |
+| Stream (`WDFOBJECT` + `StreamContext`, parent = file) | interface index, `WDFUSBPIPE` and USBD pipe handle, pipe facts for `check`, packets / packet length / slot length, slot count, in-flight counter, the frame the next transfer should start in, per slot: preallocated isochronous URB (`WDFMEMORY`, child of the stream) and a busy flag |
 | `WDFREQUEST` + `RequestContext` | kind, device, interface index, URB, stream and slot, partial MDL and results address (isochronous IN), lengths, send time and timeout |
 | Default queue | parallel, not power managed |
 | Passive queue | sequential, `WdfExecutionLevelPassive`, not power managed |
@@ -203,6 +203,7 @@ up (else `CANCELLED`). Input lengths must equal the structure's
 |---|---|---|---|
 | `GET_VERSION` | default | no input; output ≥ 24 | nothing: `VersionInfo::current(<crate version>)` |
 | `GET_DEVICE_INFO` | default | no input; output ≥ 24 | nothing: cached speed and device descriptor |
+| `GET_STATS` (protocol 1.2) | default | `check::stats`: no input; output ≥ 384 | nothing: `DriverStats`, the counters since device add; sets the longest completion back to 0 |
 | `GET_CONFIG_DESCRIPTOR` | default | `ConfigRequest`; `check::config_buffer`; index read at start | nothing: cached descriptor, cut to the output |
 | `GET_ALT_SETTING` | default | interface claimed | nothing: current alt from the table |
 | `QUERY_PIPES` | default | interface claimed; setting exists; output ≥ n × 12 | nothing: parsed from the cached descriptor (any setting) |
@@ -221,6 +222,18 @@ up (else `CANCELLED`). Input lengths must equal the structure's
 The driver never forwards a URB or SETUP packet bytes it did not check, and
 never trusts a length or offset from the app or the device: lengths come
 from the I/O manager, results are clamped to the buffers.
+
+### Counters
+
+`driver_logic::stats` holds the counters `GET_STATS` returns. The completion
+routines add to them with relaxed atomics, without a lock, just before they
+complete the request. Each transfer costs a few atomic additions and two
+clock reads. A request that the driver refused or could not send is not
+counted. The counters belong to the device object: they survive a close and
+a sleep, and start at 0 after a replug or `CYCLE_PORT`.
+
+`isoch_gaps` compares each URB's `StartFrame` with the frame after the
+stream's previous transfer. It has not been checked on hardware.
 
 ### Statuses
 

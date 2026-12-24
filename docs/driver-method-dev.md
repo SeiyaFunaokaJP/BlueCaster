@@ -123,6 +123,7 @@ of `driver-proto` (its crate docs hold the full table):
 | `LinkPipe::clear_halt` | `RESET_PIPE` |
 | `IsochInStream::submit` / `IsochOutStream::submit` | `ISOCH_READ` / `ISOCH_WRITE` (`ISOCH_CONTINUE`) |
 | `IsochInStream::abort` / `IsochOutStream::abort` | `ABORT_PIPE` + `CancelIoEx` |
+| (the link itself, for the log) | `GET_STATS` on a 1.2 driver |
 | (not used yet) | `CYCLE_PORT` |
 
 Errors keep WinUSB's Win32 codes (`driver_proto::status`), so the transport
@@ -208,6 +209,11 @@ Protocol 1.1 adds `CAP_READ_TIME`, which is optional. The app opens a 1.0
 driver as before and only goes without the read timing below. A 1.1 driver
 behaves like 1.0 for an app that never sets `PIPE_READ_TIME`.
 
+Protocol 1.2 adds `CAP_STATS` and its IOCTL `GET_STATS`, also optional. With
+a 1.1 or 1.0 driver, the app never sends `GET_STATS`, and the log has no
+driver counters. The answer has a fixed size of 384 bytes. Reserved fields
+are 0, so a later minor version can use them.
+
 ## Timing
 
 What the driver method adds over WinUSB to keep delay low:
@@ -224,9 +230,22 @@ What the driver method adds over WinUSB to keep delay low:
   line in the log shows the result as "driver: event reads picked up <= x
   ms (avg, pipe thread, reads), ACL reads <= y ms". The line contains
   only numbers. WinUSB and 1.0 drivers show nothing there.
+- **Driver counters** (protocol 1.2). The driver counts how its USB transfers
+  end, separately for control, bulk and interrupt in and out, and
+  isochronous in and out. It also counts failed isochronous packets, gaps in
+  isochronous streams, opens and power changes, and keeps the longest time a
+  completion routine took. The stream health line adds the sums of the
+  interval as "driver counted: ...". When the adapter is closed, a debug line
+  lists every counter since the open. WinUSB and older drivers show neither.
 
-The scenarios in `usb_link/scenarios.rs` run the driver link on a 1.1 and
-on a 1.0 driver.
+A gap is an isochronous transfer that did not start in the frame right after
+the previous one. The driver takes the start frame from the finished URB
+(`StartFrame`). If the USB stack reports 0 there, or the endpoint is polled
+less often than once per frame, no gaps are counted. Whether the USB stack
+fills in the field on a real adapter is not verified yet.
+
+The scenarios in `usb_link/scenarios.rs` run the driver link on a 1.2, a
+1.1 and a 1.0 driver.
 
 Measured on 2026-12-22 in the test VM with Driver Verifier on (full-speed
 adapter, 4 virtual CPUs). The `driver_link_timing` example of
@@ -249,13 +268,13 @@ and not kept: it gave no gain, and its maximum under load was worse.
 | Part | State |
 |---|---|
 | `driver-proto` (layouts, checks, handshake) | Unit tests |
-| `driver-logic` (status mapping, descriptors, pipe lookup, isochronous layout, slots, power state) | Unit tests |
+| `driver-logic` (status mapping, descriptors, pipe lookup, isochronous layout, slots, power state, counters) | Unit tests |
 | Driver link against an in-memory driver | Unit tests (`usb_link/scenarios.rs`, both links) |
 | Link choice, health rules, messages | Unit tests (`adapter.rs`, `adapter_health.rs`) |
 | Shared radio on either link, its adapter list | Unit tests (`usb_link/scenarios.rs`, `adapter.rs`, `ui-model` `shared_radio.rs`) |
 | WinUSB path unchanged | Unit tests and the full emulator run |
 | `win-sys` port (real IOCTLs) | Compiles only |
-| The driver (`drivers/bluecaster-usb`) | Builds; bring-up steps 1 to 5 passed in a VM (the `driver_bringup` example in win-sys). Protocol 1.1 (`PIPE_READ_TIME`): 89 of 89 checks in the VM on 2026-12-22, with and without Driver Verifier |
+| The driver (`drivers/bluecaster-usb`) | Builds; bring-up steps 1 to 5 passed in a VM (the `driver_bringup` example in win-sys). Protocol 1.1 (`PIPE_READ_TIME`): 89 of 89 checks in the VM on 2026-12-22, with and without Driver Verifier. Protocol 1.2 (`GET_STATS`): builds, has not run on an adapter yet |
 | Driver link timing on the driver | In the VM: the `driver_link_timing` example of hci-transport (see [Timing](#timing)) |
 | The service on a real adapter on the driver | In the VM: open, chip setup, `HCI ready`, close and reopen (service stop and restart, `adapter.restart`), with and without Driver Verifier |
 | A core that is not the service | In the VM: refused with `error.own_driver_needs_service` |
