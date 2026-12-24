@@ -7,7 +7,7 @@ use std::sync::mpsc::Sender;
 
 use audio_driver_proto::{FLAG_END, FLAG_PROTECTED};
 
-use crate::reader::{Packet, Recorder};
+use crate::reader::{Device, Packet, Recorder};
 use crate::wasapi::{self, Capture, Format, Options, Render, now};
 use crate::{Outcome, at};
 
@@ -16,6 +16,53 @@ use crate::{Outcome, at};
 fn pattern(n: u32, bits: u32) -> [i32; 2] {
     let scrambled = (n ^ 0x5A5A_5A5A).wrapping_mul(0x9E37_79B1);
     [(n + 1) << (32 - bits), scrambled].map(|v| v.cast_signed() >> (32 - bits))
+}
+
+/// Frames that are not the ones expected, by what they are instead. Late
+/// programs cause silence and audio from another place. A changed frame would
+/// be a bug.
+#[derive(Default)]
+struct Differences {
+    silent: usize,
+    /// Frames from another place of the pattern
+    moved: usize,
+    changed: usize,
+    /// How often the place changed
+    jumps: usize,
+    /// How far from its place the audio is now, in frames
+    offset: i64,
+}
+
+impl Differences {
+    /// Judges what came in place of frame `n` of the pattern.
+    fn add(&mut self, got: [i32; 2], n: u32, bits: u32) {
+        // The first channel counts, modulo the sample's range
+        let ahead = got[0].cast_unsigned().wrapping_sub(1).wrapping_sub(n) << (32 - bits);
+        let offset = i64::from(ahead.cast_signed() >> (32 - bits));
+        let from = u32::try_from(i64::from(n) + offset);
+        if from.is_ok_and(|from| pattern(from, bits) == got) {
+            if offset != self.offset {
+                self.jumps += 1;
+                self.offset = offset;
+            }
+            self.moved += usize::from(offset != 0);
+        } else if got == [0; 2] {
+            self.silent += 1;
+        } else {
+            self.changed += 1;
+        }
+    }
+
+    fn total(&self) -> usize {
+        self.silent + self.moved + self.changed
+    }
+}
+
+impl std::fmt::Display for Differences {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { silent, moved, changed, jumps, .. } = self;
+        write!(f, "{} differ ({silent} silent, {moved} moved in {jumps} jumps, {changed} changed)", self.total())
+    }
 }
 
 /// Writes a sample of `valid` bits in the client's format
@@ -72,6 +119,9 @@ pub fn compare(options: &Options, seconds: u32, headroom: u32, pause: bool) -> O
 /// The cable: what another app records from the microphone, in the same mode
 /// and format
 pub fn through_the_cable(options: &Options, seconds: u32, headroom: u32) -> Outcome {
+    // The driver's own counters, where this process may ask for them
+    let counters = || Device::open().and_then(|d| d.status()).ok();
+    let before = counters();
     let stop = Arc::new(AtomicBool::new(false));
     let (started, ready) = std::sync::mpsc::channel();
     let (on_stop, on_options) = (stop.clone(), *options);
@@ -83,6 +133,10 @@ pub fn through_the_cable(options: &Options, seconds: u32, headroom: u32) -> Outc
     };
     stop.store(true, Ordering::Release);
     let recorded = thread.join().map_err(|_| "the recording thread panicked")??;
+    if let (Some(before), Some(after)) = (before, counters()) {
+        let (missed, lost) = (after.missed - before.missed, after.lost - before.lost);
+        println!("the driver counted {missed} frames written too late and {lost} lost");
+    }
     examine_recording(&recorded, &played?, &options.format)
 }
 
@@ -125,7 +179,8 @@ fn examine_recording(recorded: &Recorded, played: &Played, format: &Format) -> O
     let before = frames[..first].iter().filter(|f| **f != [0; 2]).count();
     let pattern = &frames[first..];
     let compared = pattern.len().min(played.total as usize);
-    let wrong = (0..compared).filter(|&n| pattern[n] != want(n as u32)).count();
+    let mut wrong = Differences::default();
+    (0..compared).for_each(|n| wrong.add(pattern[n], n as u32, played.bits));
     if let Some(n) = (0..compared).find(|&n| pattern[n] != want(n as u32)) {
         println!("first difference: frame {n} is {:X?}, not {:X?}", pattern[n], want(n as u32));
     }
@@ -138,11 +193,11 @@ fn examine_recording(recorded: &Recorded, played: &Played, format: &Format) -> O
     });
     println!("write to recording: {} (median / 99 % / largest)", spread(delay.collect()));
     println!("breaks Windows reported: {}", recorded.breaks);
-    println!("compared {compared} of {} frames: {wrong} differ", played.total);
+    println!("compared {compared} of {} frames: {wrong}", played.total);
     if before > 0 {
         println!("{before} frames of something else came first");
     }
-    if compared < played.total as usize || wrong > 0 || before > 0 || recorded.breaks > 0 {
+    if compared < played.total as usize || wrong.total() > 0 || before > 0 || recorded.breaks > 0 {
         return Err("not bit-perfect".into());
     }
     println!("PASS: bit-perfect");
@@ -240,7 +295,7 @@ fn examine(packets: &[Packet], writes: &[(u32, u64)], total: u32, valid: u16, bi
     let (mut expected, mut gaps, mut ended) = (first.header.position, 0, false);
     // The pattern's next frame; None until its first frame appeared
     let mut n: Option<u32> = None;
-    let (mut wrong, mut largest, mut skipped) = (0u32, 0, 0u32);
+    let (mut wrong, mut skipped) = (Differences::default(), 0u32);
     let mut wake = Vec::new();
     let mut delay = Vec::new();
     let mut writes = writes.iter().peekable();
@@ -285,15 +340,10 @@ fn examine(packets: &[Packet], writes: &[(u32, u64)], total: u32, valid: u16, bi
             if let Some(w) = writes.next_if(|w| w.0 == at) {
                 delay.push(packet.arrived.saturating_sub(w.1));
             }
-            if got != want(at) {
-                if wrong == 0 {
-                    println!("first difference: frame {at} is {got:X?}, not {:X?} (read at {})", want(at), h.position);
-                }
-                wrong += 1;
-                for (g, w) in got.iter().zip(want(at)) {
-                    largest = largest.max(g.abs_diff(w));
-                }
+            if got != want(at) && wrong.total() == 0 {
+                println!("first difference: frame {at} is {got:X?}, not {:X?} (read at {})", want(at), h.position);
             }
+            wrong.add(got.map(|v| v >> shift), at, bits);
             n = Some(at + 1);
         }
     }
@@ -301,11 +351,11 @@ fn examine(packets: &[Packet], writes: &[(u32, u64)], total: u32, valid: u16, bi
     println!("driver to reader: {} (median / 99 % / largest)", spread(wake));
     println!("write to reader: {} (median / 99 % / largest)", spread(delay));
     let compared = n.unwrap_or(0);
-    println!("compared {compared} of {total} frames: {wrong} differ, by at most {largest} steps");
+    println!("compared {compared} of {total} frames: {wrong}");
     if skipped > 0 {
         println!("{skipped} frames of something else came first");
     }
-    if compared < total || wrong > 0 || gaps > 0 || skipped > 0 || !ended {
+    if compared < total || wrong.total() > 0 || gaps > 0 || skipped > 0 || !ended {
         return Err("not bit-perfect".into());
     }
     println!("PASS: bit-perfect");
@@ -328,6 +378,25 @@ mod tests {
                 put(right, samples[1], valid, &format);
                 assert_eq!(get(&frame, container, valid), samples);
             }
+        }
+    }
+
+    #[test]
+    fn differences_are_told_apart() {
+        for bits in [14, 16, 22, 24, 32] {
+            let mut d = Differences::default();
+            for n in 100_000..100_010 {
+                d.add(pattern(n, bits), n, bits);
+            }
+            assert_eq!(d.total(), 0);
+            // A period dropped, one played twice, a gap and a flipped bit
+            d.add(pattern(100_490, bits), 100_010, bits);
+            d.add(pattern(100_491, bits), 100_011, bits);
+            d.add(pattern(99_532, bits), 100_012, bits);
+            d.add([0; 2], 100_013, bits);
+            let [left, right] = pattern(100_014, bits);
+            d.add([left, right ^ 1], 100_014, bits);
+            assert_eq!((d.moved, d.jumps, d.silent, d.changed), (3, 2, 1, 1), "{bits} bits");
         }
     }
 
