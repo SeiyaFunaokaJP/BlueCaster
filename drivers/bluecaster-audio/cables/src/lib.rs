@@ -14,15 +14,11 @@ mod windows_devices;
 
 use std::fmt;
 
-pub use audio_driver_proto::cable::RATES;
 use audio_driver_proto::cable::{self, InstanceId};
+pub use audio_driver_proto::cable::{MAX_NAME, RATES};
 pub use audio_driver_proto::{Format, Status};
 
 use windows_devices::WindowsDevices;
-
-/// Longest name of a cable, in UTF-16 units: device names in Windows' own
-/// lists are cut not far beyond that
-pub const MAX_NAME: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cable {
