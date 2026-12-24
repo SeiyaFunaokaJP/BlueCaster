@@ -358,7 +358,14 @@ impl Devices for WindowsDevices {
     }
 
     fn reinstall(&self, id: &str) -> Result<Applied, Error> {
-        Entry::open(id)?.install()
+        let mut entry = Entry::open(id)?;
+        let applied = entry.install()?;
+        // The driver only runs again after the restart, and the installation
+        // has cleared the name. The new rate counts, whatever happens here.
+        if let Some(name) = entry.set.name(&entry.data).filter(|_| applied == Applied::AfterRestart) {
+            let _ = entry.set_property(SPDRP_FRIENDLYNAME, &wide(&name));
+        }
+        Ok(applied)
     }
 
     fn restart(&self, id: &str) -> Result<Applied, Error> {
