@@ -118,7 +118,10 @@ pub fn compare(options: &Options, seconds: u32, headroom: u32, pause: bool) -> O
 
 /// The cable: what another app records from the microphone, in the same mode
 /// and format
-pub fn through_the_cable(options: &Options, seconds: u32, headroom: u32) -> Outcome {
+///
+/// `reader`: another program reads the private device meanwhile.
+pub fn through_the_cable(options: &Options, seconds: u32, headroom: u32, reader: bool) -> Outcome {
+    let reader = reader.then(|| Recorder::start(16)).transpose()?;
     // The driver's own counters, where this process may ask for them
     let counters = || Device::open().and_then(|d| d.status()).ok();
     let before = counters();
@@ -137,7 +140,52 @@ pub fn through_the_cable(options: &Options, seconds: u32, headroom: u32) -> Outc
         let (missed, lost) = (after.missed - before.missed, after.lost - before.lost);
         println!("the driver counted {missed} frames written too late and {lost} lost");
     }
-    examine_recording(&recorded, &played?, &options.format)
+    let played = played?;
+    let read = reader
+        .map_or(Ok(()), |reader| examine(&reader.finish()?, &played.writes, played.total, played.valid, played.bits));
+    examine_recording(&recorded, &played, &options.format).and(read)
+}
+
+/// Records without playing anything: how loud it is, and whether the
+/// recording keeps the pace of the PC's clock
+pub fn record_only(options: &Options, seconds: u64) -> Outcome {
+    let stream = at("opening the recording", Capture::open(&wasapi::microphone()?, options))?;
+    at("start of the recording", stream.start())?;
+    let (begin, mut frames, mut breaks, mut loud) = (now(), 0, 0, 0u64);
+    let (mut first, mut last) = (None, (0, 0));
+    let mut wakes = Vec::new();
+    while now() < begin + seconds * 10_000_000 {
+        if !stream.wait() {
+            return Err("no event for the recording for a second".into());
+        }
+        let time = now();
+        wakes.push(time);
+        let read = stream.read(|audio, lost| {
+            breaks += usize::from(lost && frames > 0);
+            frames += (audio.len() / options.format.block()) as u64;
+            loud += audio.chunks_exact(options.format.block()).filter(|f| f.iter().any(|&b| b != 0)).count() as u64;
+        });
+        at("reading the recording", read)?;
+        if frames > last.1 {
+            last = (time, frames);
+            first = first.or(Some(last));
+        }
+    }
+    let first = first.ok_or("nothing was recorded")?;
+    let (took, recorded) =
+        ((last.0 - first.0) as f64 / 1e7, (last.1 - first.1) as f64 / f64::from(options.format.rate));
+    println!("recorded {recorded:.4} s of audio in {took:.4} s, {:+.1} ms off", (recorded - took) * 1000.0);
+    // A program that comes a whole period late has lost a packet
+    println!("wake-ups: {}, {}", wakes.len(), crate::gaps(&wakes));
+    let mean = (took * 1e7 / wakes.len() as f64) as u64;
+    let late: Vec<u64> = wakes.windows(2).map(|w| w[1] - w[0]).filter(|gap| *gap > mean * 3 / 2).collect();
+    println!("late wake-ups: {}, {:.1} ms in all", late.len(), late.iter().map(|g| g - mean).sum::<u64>() as f64 / 1e4);
+    println!("frames that are not silent: {loud} of {frames}; breaks Windows reported: {breaks}");
+    if (recorded - took).abs() > 0.05 || breaks > 0 {
+        return Err("the recording does not keep its pace".into());
+    }
+    println!("PASS");
+    Ok(())
 }
 
 /// What the microphone delivered

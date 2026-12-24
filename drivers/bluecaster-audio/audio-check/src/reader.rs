@@ -44,18 +44,17 @@ impl Drop for Device {
 
 /// AUDIO_CHECK_CABLE chooses the cable by its number; without it, the one
 /// with the lowest number is used
-fn path() -> std::result::Result<Vec<u16>, String> {
-    let number = match std::env::var("AUDIO_CHECK_CABLE") {
-        Ok(text) => Some(text.parse().map_err(|_| "AUDIO_CHECK_CABLE is not a number")?),
-        Err(_) => None,
-    };
-    audio_cables::private_device::path(number).map_err(|e| e.to_string())
+pub fn wanted_cable() -> std::result::Result<Option<u32>, String> {
+    match std::env::var("AUDIO_CHECK_CABLE") {
+        Ok(text) => text.parse().map(Some).map_err(|_| "AUDIO_CHECK_CABLE is not a number".into()),
+        Err(_) => Ok(None),
+    }
 }
 
 impl Device {
     /// Opens the device and checks the protocol
     pub fn open() -> std::result::Result<Self, String> {
-        let path = path()?;
+        let path = audio_cables::private_device::path(wanted_cable()?).map_err(|e| e.to_string())?;
         // SAFETY: the path ends with a zero.
         let handle = unsafe {
             CreateFileW(
