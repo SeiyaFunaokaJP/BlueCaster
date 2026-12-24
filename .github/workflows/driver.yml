@@ -11,8 +11,10 @@ on:
   pull_request:
     paths: &paths
       - "drivers/**"
-      # The contract with the app: the driver builds it by path
+      # The contract with the app and the logic without WDK calls: the driver
+      # builds both by path
       - "crates/transport/driver-proto/**"
+      - "crates/transport/driver-logic/**"
       # What the driver's build takes from the repository
       - ".cargo/config.toml"
       - "rust-toolchain.toml"
@@ -122,11 +124,11 @@ jobs:
           key: ${{ matrix.arch }}-wdk-${{ env.WDK_VERSION }}-llvm-${{ env.LLVM_VERSION }}
       - name: cargo-wdk
         run: cargo install --locked cargo-wdk --version ${{ env.CARGO_WDK_VERSION }}
-      - name: driver-proto in Cargo.lock
-        # driver-proto has the app's version, and a version bump does not
-        # touch the driver's Cargo.lock. Only this entry may move: everything
-        # else is held by --locked below
-        run: cargo update driver-proto
+      - name: driver-proto and driver-logic in Cargo.lock
+        # They have the app's version, and a version bump does not touch the
+        # driver's Cargo.lock. Only these entries may move: everything else is
+        # held by --locked below
+        run: cargo update driver-proto driver-logic
       - name: Build and package
         # Also stampinf, Inf2Cat and InfVerif /u (universal driver)
         run: cargo wdk build --profile release --sign-mode off --locked --target-arch ${{ matrix.wdk-arch }}
