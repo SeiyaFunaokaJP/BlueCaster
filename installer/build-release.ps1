@@ -396,13 +396,14 @@ if ($doPackage) {
         New-Item -ItemType Directory $driverDir | Out-Null
         Copy-Item -LiteralPath $driverPackage.Files $driverDir
         # The driver is a workspace of its own, so rust-crates.txt does not
-        # cover it. Its lock file names driver-proto's version, which follows
-        # the release's: brought up to date for this command only.
+        # cover it. Its lock file names the versions of driver-proto and
+        # driver-logic, which follow the release's: brought up to date for
+        # this command only.
         $driverToml = Join-Path $repo 'drivers/bluecaster-usb/Cargo.toml'
         $driverLock = Join-Path $repo 'drivers/bluecaster-usb/Cargo.lock'
         $savedLock = [IO.File]::ReadAllBytes($driverLock)
         try {
-            Invoke-Checked 'cargo update' { cargo update --quiet --manifest-path $driverToml driver-proto }
+            Invoke-Checked 'cargo update' { cargo update --quiet --manifest-path $driverToml driver-proto driver-logic }
             Invoke-Checked 'cargo about (driver)' {
                 cargo about generate --locked --fail --manifest-path $driverToml `
                     -c (Join-Path $repo 'about.toml') --target $triple `

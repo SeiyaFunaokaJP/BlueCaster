@@ -242,6 +242,9 @@ package is missing.
   The `release` workflow does not pass it yet. Build a release with the driver on the release machine.
 - After one release has shipped the driver, ship it in every later release too. Setup and the service
   update do not delete the folder of an earlier version.
+- Use the same signed package for every release until the driver changes. Adapters on the BlueCaster driver
+  are offered an update when `DriverVer` is newer, and a rebuild alone can change it (see "Building" in
+  [drivers/bluecaster-usb/README.md](../drivers/bluecaster-usb/README.md#building)).
 - The checks do not look for a revoked certificate and do not load the driver.
 - `pwsh installer/test-driver-package.ps1` tests the checks. It uses a driver from the PC's driver
   store that carries the same Microsoft signature.
