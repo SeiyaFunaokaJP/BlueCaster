@@ -263,7 +263,9 @@ pub mod ioctl {
     /// in [`IsochStream`] (only `stream` read): cancels and frees it
     pub const ISOCH_UNREGISTER: u32 = rw(0x80F, METHOD_BUFFERED);
     /// in [`IsochTransfer`], data: [`IsochPacket`] per packet, then the
-    /// packets' bytes ([`isoch_read_len`])
+    /// packets' bytes ([`isoch_read_len`]). Succeeds as long as the
+    /// transfer ran, also when every packet failed: each result has its
+    /// packet's status.
     pub const ISOCH_READ: u32 = rw(0x810, METHOD_OUT_DIRECT);
     /// in [`IsochTransfer`], data to send (up to the stream's slot length)
     pub const ISOCH_WRITE: u32 = rw(0x811, METHOD_IN_DIRECT);
@@ -878,7 +880,8 @@ pub mod status {
     /// an alternate setting change racing a transfer, a second stream on
     /// one pipe): 170, ERROR_BUSY
     pub const DEVICE_BUSY: u32 = 0x8000_0011;
-    /// Another USB error (CRC, babble, ...): 57, ERROR_ADAP_HDW_ERR
+    /// Another USB error (CRC, babble, an isochronous write without one
+    /// packet sent, ...): 57, ERROR_ADAP_HDW_ERR
     pub const ADAPTER_HARDWARE_ERROR: u32 = 0xC000_00C2;
     /// No memory for the request, or [`crate::MAX_ISOCH_STREAMS`] streams
     /// registered already: 1450

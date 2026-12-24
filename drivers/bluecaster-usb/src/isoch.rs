@@ -40,7 +40,7 @@ use core::ptr::null_mut;
 use core::sync::atomic::Ordering;
 
 use driver_logic::flight::{Busy, InFlight};
-use driver_logic::isoch::{Layout, Shape, next_stream, packet_result, urb_len};
+use driver_logic::isoch::{Layout, Shape, next_stream, packet_result, read_end, urb_len};
 use driver_proto::check::IsochPipe;
 use driver_proto::{IsochPacket, IsochRegister, IsochStream, IsochTransfer, MAX_ISOCH_SLOTS, Wire};
 use wdk_sys::{
@@ -546,15 +546,20 @@ unsafe extern "C" fn completed(
     // SAFETY: the slot's URB (its memory referenced by this transfer); the
     // USB stack is done with it.
     let usbd = unsafe { (*rctx.urb).__bindgen_anon_1.UrbIsochronousTransfer.Hdr.Status };
-    let st = transfer::finish_status(ctx, rctx, nt, usbd);
+    let mut st = transfer::finish_status(ctx, rctx, nt, usbd);
 
     let mut information = 0;
     if rctx.kind == Kind::IsochIn {
+        let urb = rctx.urb;
+        // SAFETY: the URB holds rctx.packets descriptors.
+        let statuses = (0..rctx.packets).map(|i| unsafe { (*packet(urb, i)).Status });
+        let end = read_end(st, usbd, statuses);
+        st = end.status;
         if !rctx.results.is_null() {
             for i in 0..rctx.packets {
                 // SAFETY: the URB holds rctx.packets descriptors.
                 let d = unsafe { &*packet(rctx.urb, i) };
-                let result = packet_result(i, rctx.packet_len, d.Length, d.Status);
+                let result = packet_result(i, rctx.packet_len, d.Length, d.Status, end.failed);
                 // SAFETY: results points at the output buffer's system
                 // address, which holds rctx.packets results first
                 // (isoch_read_len, checked at submit).

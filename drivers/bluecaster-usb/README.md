@@ -231,8 +231,16 @@ from the I/O manager, results are clamped to the buffers.
 transfer's own timeout ran out); `USBD_STATUS_TIMEOUT` becomes
 `IO_TIMEOUT`; device gone and stopped targets become `DEVICE_NOT_CONNECTED`;
 a transfer refused by a pipe that a setting change is replacing becomes
-`CANCELLED`; anything else is `ADAPTER_HARDWARE_ERROR`. Isochronous IN results carry each
-packet's raw USBD status, as WinUSB's packet descriptors do.
+`CANCELLED`; no memory in the USB stack becomes `INSUFFICIENT_RESOURCES`.
+Bus errors, requests the USB stack did not take and statuses `usb.h` does
+not list become `ADAPTER_HARDWARE_ERROR`. `status::outcome` names every
+status a transfer can end with.
+
+Isochronous IN results carry each packet's raw USBD status, as WinUSB's
+packet descriptors do. A read that lost every packet succeeds like a read
+that lost some, with every packet marked as failed (open point 10). A write
+has no packet results, so a write that lost every packet fails with
+`ADAPTER_HARDWARE_ERROR`.
 
 ### Isochronous streams
 
@@ -318,23 +326,33 @@ rest need a high-speed adapter, a physical PC or the app.
    on a physical PC.
 9. **Interfaces**: at most 16, claims by table index below 32; at most 4
    configurations are read at start.
-10. **Isochronous transfers that end with Win32 57.** In the bring-up, an
-    isochronous write ended by a setting change or a close sometimes
-    completed with `ADAPTER_HARDWARE_ERROR` (Win32 57). The app has not
-    seen this. On 2026-12-21, with Driver Verifier on, six real voice links
-    closed: four by `stream.stop` and two by ending the microphone test.
-    The core logged how each pending transfer ended. All 47 pending reads
-    and all 28 pending writes ended with `CANCELLED` (Win32 995).
-    While a link runs, a few isochronous reads fail with Win32 57. In 4 of
-    the 6 links, 1 to 5 reads failed in some 10 s windows. Writes never
-    failed. The driver maps any USBD status it does not know to 57. The most
-    likely cause is a read whose packets all came too late
-    (`USBD_STATUS_ISOCH_REQUEST_FAILED`), but this is not confirmed. For the
-    first failed reads in each window, the core now logs each packet's USBD
-    status ("packet statuses"). No voice link has run with that logging
-    yet. Once the status is known, decide whether such a read should
-    succeed with its failed packets marked, like a read with only some late
-    packets.
+10. **Isochronous reads that lose every packet: changed, not yet seen on
+    hardware.** On 2026-12-21, with Driver Verifier on, six real voice links
+    ran in the VM. In 4 of them, 1 to 5 reads failed with Win32 57 in some
+    10 s windows. Writes never failed. The driver gave 57 for any USBD
+    status it did not know, so the log does not show which status it was.
+    - **Most likely cause.** Microsoft's documentation of
+      `_URB_ISOCH_TRANSFER` says the USB stack reports success unless every
+      packet failed or the request was malformed. If every packet failed,
+      the URB ends with `USBD_STATUS_ISOCH_REQUEST_FAILED`, or with
+      `USBD_STATUS_ISO_NOT_ACCESSED_LATE` when all of them were too late.
+    - **The change.** Such a read now succeeds, and every packet carries its
+      failure status. The app already handles a read with some failed
+      packets this way. Cancelled reads, a removed adapter and requests the
+      USB stack did not take still fail.
+    - **Still to check.** This follows the documentation, not a captured
+      status. `driver_bringup sco` now reads after pauses, which should make
+      every packet late, and prints each packet status. Also run voice
+      links and look for "every packet failed" in the log. If reads still
+      fail with 57, the cause is another one.
+    - **WinUSB.** Its documentation does not say how `WinUsb_ReadIsochPipe`
+      reports a read that lost every packet. The app handles both an error
+      and a success with failed packets.
+
+    In the first bring-up, an isochronous write ended by a setting change or
+    a close sometimes completed with 57 too. The app has not seen this: when
+    the six voice links closed, all 47 pending reads and all 28 pending
+    writes ended with `CANCELLED` (Win32 995).
 11. **`CYCLE_PORT`** returns as soon as the hub has the request, and the
     removal follows later. In the VM, the old handle failed with
     `DEVICE_NOT_CONNECTED` 20 to 240 ms later. Transfers pending at the
