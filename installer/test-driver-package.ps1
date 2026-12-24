@@ -127,3 +127,5 @@ try {
     if (Test-Path $root) { Remove-Item -Recurse -Force $root }
 }
 if ($failed) { throw "$failed failed" }
+# Else signtool's exit code of the last refused package is this script's
+exit 0
