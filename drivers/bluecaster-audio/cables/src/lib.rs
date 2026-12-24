@@ -100,6 +100,10 @@ trait Devices {
     fn set_rate(&self, id: &str, rate: Option<u32>) -> Result<(), Error>;
     /// Stops and starts one device, so that the driver reads its settings
     fn restart(&self, id: &str) -> Result<Applied, Error>;
+    /// Installs the driver on one device again, so that Windows also asks
+    /// which formats its ends have: it does so only for new endpoints, and
+    /// a restart keeps the old ones
+    fn reinstall(&self, id: &str) -> Result<Applied, Error>;
 }
 
 /// A device of the driver
@@ -181,14 +185,15 @@ impl Cables<'_> {
     }
 
     /// Limits both ends of a cable to one sample rate, or offers all of them
-    /// again. Interrupts the audio of this cable for a moment.
+    /// again. Interrupts the audio of this cable for a moment. The cable gets
+    /// new endpoints: apps in which it was chosen have to choose it again.
     pub fn set_rate(&self, number: u32, rate: Option<u32>) -> Result<Applied, Error> {
         if let Some(rate) = rate.filter(|&r| !cable::offers(r)) {
             return Err(Error::BadRate(rate));
         }
         let id = self.id(number)?;
         self.0.set_rate(&id, rate)?;
-        self.0.restart(&id)
+        self.0.reinstall(&id)
     }
 
     /// What plays, what records, and whether audio got lost
@@ -225,6 +230,7 @@ mod tests {
     struct Fake {
         devices: RefCell<Vec<Device>>,
         restarted: RefCell<Vec<String>>,
+        reinstalled: RefCell<Vec<String>>,
         /// IDs another program takes just before we do
         taken: RefCell<Vec<String>>,
         /// Devices that only go with a restart of Windows
@@ -275,6 +281,11 @@ mod tests {
             self.restarted.borrow_mut().push(id.into());
             Ok(Applied::Now)
         }
+
+        fn reinstall(&self, id: &str) -> Result<Applied, Error> {
+            self.reinstalled.borrow_mut().push(id.into());
+            Ok(Applied::Now)
+        }
     }
 
     fn names(cables: &Cables) -> Vec<(u32, String)> {
@@ -300,7 +311,9 @@ mod tests {
         }
         assert_eq!(cables.rename(2, "Chat"), Ok(Applied::Now));
         assert_eq!(cables.set_rate(3, Some(96_000)), Ok(Applied::Now));
-        assert_eq!(*fake.restarted.borrow(), [r"ROOT\BLUECASTERAUDIO\0002", r"ROOT\BLUECASTERAUDIO\0003"]);
+        assert_eq!(*fake.restarted.borrow(), [r"ROOT\BLUECASTERAUDIO\0002"]);
+        // A restart would leave the endpoints with a rate the cable does not have
+        assert_eq!(*fake.reinstalled.borrow(), [r"ROOT\BLUECASTERAUDIO\0003"]);
         assert_eq!(cables.remove(2), Ok(Applied::Now));
         assert_eq!(names(&cables), [(1, "BlueCaster Cable 1".into()), (3, "Music".into())]);
         assert_eq!(cables.list().unwrap()[1].rate, Some(96_000));
@@ -329,7 +342,7 @@ mod tests {
         assert_eq!(cables.set_rate(1, Some(22_050)), Err(Error::BadRate(22_050)));
         assert_eq!(cables.rename(7, "x"), Err(Error::NoSuchCable(7)));
         assert_eq!(cables.remove(7), Err(Error::NoSuchCable(7)));
-        assert!(fake.restarted.borrow().is_empty());
+        assert!(fake.restarted.borrow().is_empty() && fake.reinstalled.borrow().is_empty());
         assert_eq!(cables.list().unwrap().len(), 1);
     }
 

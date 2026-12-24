@@ -228,10 +228,9 @@ impl Entry {
             .map_err(failed("saving the name"))
     }
 
-    /// Names a new device and installs the driver on it. The driver tells
-    /// Windows the name: one set here would be gone after the installation.
-    fn install(&self, name: &str) -> Result<Applied, Error> {
-        self.save_name(name)?;
+    /// Installs the driver from the driver store, also if the device has it
+    /// already
+    fn install(&self) -> Result<Applied, Error> {
         let mut restart = BOOL::default();
         // This device only, from the driver store: the other cables play on
         // SAFETY: the device belongs to the set.
@@ -300,7 +299,9 @@ impl Devices for WindowsDevices {
         unsafe { SetupDiCallClassInstaller(DIF_REGISTERDEVICE, entry.set.0, Some(&entry.data)) }
             .map_err(failed("registering the cable"))?;
         // From here on the device stays unless it is removed again
-        let result = entry.install(name);
+        // The driver tells Windows the name: one set here would be gone after
+        // the installation
+        let result = entry.save_name(name).and_then(|()| entry.install());
         if result.is_err() {
             let _ = entry.remove();
         }
@@ -354,6 +355,10 @@ impl Devices for WindowsDevices {
             }
         };
         written.ok().map_err(failed("saving the sample rate"))
+    }
+
+    fn reinstall(&self, id: &str) -> Result<Applied, Error> {
+        Entry::open(id)?.install()
     }
 
     fn restart(&self, id: &str) -> Result<Applied, Error> {
