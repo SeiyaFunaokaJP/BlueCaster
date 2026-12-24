@@ -208,6 +208,7 @@ Every other crate takes what it needs from the operating system through a hook o
 | `crates/transport` | `hci-transport` | HCI over USB ("H2") with `nusb` (WinUSB, IOKit on macOS, usbfs on Linux), and H4 over TCP to a virtual controller (`tools/emu`) |
 | `crates/transport` | `bt-chips` | Controller bring-up before HCI init: the chip loaders (`bringup`), firmware lookup, the chip probe and chip scripts, chip detection |
 | `crates/transport` | `driver-proto` | The messages between the app and BlueCaster's own USB driver |
+| `crates/transport` | `driver-logic` | What BlueCaster's own USB driver decides without calling Windows, so it can be tested without the driver kit. Only the driver uses it |
 | `crates/transport` | `driver-info` | What Windows says about a USB adapter and its driver, as plain data: the device with its IDs and status, driver package INFs, packages that a tool such as Zadig generated, the installed driver. `win-sys` reads it; `bt-chips` and the core use it |
 | `crates/platform` | `win-sys` | Win32 APIs without a Rust library: MMCSS, the default audio device (IPolicyConfig), the WLAN API (AFH), power notifications, the Run key, media keys, the pipe's DACL, elevation, the WinUSB driver assignment (SetupAPI), and Windows' own Bluetooth (its radios, paired devices and link keys) |
 | `crates/platform` | `os-api` | What the core needs from Windows, as one trait per role (encrypted files, USB adapters, Windows' own Bluetooth, Wi-Fi, power, system information, the process, input, names), and their data types |
