@@ -1,0 +1,71 @@
+name: driver
+on:
+  push:
+    branches: [ci/driver-build]
+permissions:
+  contents: read
+jobs:
+  probe:
+    name: Probe ${{ matrix.arch }} llvm ${{ matrix.llvm }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        llvm: [image, 17.0.6]
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: What the image has
+        run: |
+          $k = "${env:ProgramFiles(x86)}\Windows Kits\10"
+          foreach ($d in 'Include','Lib','bin','Tools','build','Include\wdf\kmdf') { "== $d"; Get-ChildItem "$k\$d" -ErrorAction SilentlyContinue | % Name }
+          "== km"; Get-ChildItem "$k\Include\*\km\wdm.h","$k\Lib\*\km\*\ntoskrnl.lib" -ErrorAction SilentlyContinue | % FullName
+          "== tools"; Get-ChildItem $k -Recurse -Include infverif.exe,stampinf.exe,Inf2Cat.exe -ErrorAction SilentlyContinue | % FullName
+          "== clang"; Get-Command clang,nuget,winget -ErrorAction SilentlyContinue | % Source; clang --version
+          Get-ChildItem Env: | ? Name -match 'LLVM|CLANG|WDK|KIT' | Format-Table -AutoSize | Out-String
+          & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+      - name: LLVM 17.0.6
+        if: matrix.llvm != 'image'
+        run: |
+          $exe = "$env:RUNNER_TEMP\llvm.exe"
+          curl.exe -fsSL -o $exe https://github.com/llvm/llvm-project/releases/download/llvmorg-17.0.6/LLVM-17.0.6-win64.exe
+          if ((Get-FileHash $exe).Hash -ne '89DC351AF8E8FA1CAFC6B48411E608AA9457C930A10F984AAD5D21AB020165B2') { throw 'hash' }
+          7z x $exe -oC:\llvm17 bin\libclang.dll bin\clang.exe lib\clang -y | Select-Object -Last 5
+          "LIBCLANG_PATH=C:\llvm17\bin" >> $env:GITHUB_ENV
+          "C:\llvm17\bin" >> $env:GITHUB_PATH
+      - name: WDK
+        run: |
+          foreach ($a in 'x64','ARM64') { nuget install "Microsoft.Windows.WDK.$a" -Version 10.0.26100.6584 -OutputDirectory C:\wdk -Verbosity quiet; if ($LASTEXITCODE) { throw 'nuget' } }
+          Get-ChildItem C:\wdk | % Name
+          "{0:N0} MB" -f ((Get-ChildItem C:\wdk -Recurse -File | Measure-Object Length -Sum).Sum/1MB)
+          $t = if ('${{ matrix.arch }}' -eq 'arm64') { 'ARM64' } else { 'x64' }
+          $sdk = Get-ChildItem C:\wdk -Directory | ? Name -match '^Microsoft\.Windows\.SDK\.CPP\.10\.' 
+          $h = 'C:\wdk\Microsoft.Windows.WDK.x64.10.0.26100.6584\c'
+          @("Version_Number=10.0.26100.0", "WindowsSdkBinPath=$($sdk.FullName)\c\bin", "WDKContentRoot=C:\wdk\Microsoft.Windows.WDK.$t.10.0.26100.6584\c\",
+            "WDKBinRoot=$h\bin\10.0.26100.0", "WDKToolRoot=$h\tools\10.0.26100.0", "NugetPackagesRoot=C:\wdk", "FullVersionNumber=10.0.26100.6584") | % { $_; $_ >> $env:GITHUB_ENV }
+          Get-ChildItem $h -Recurse -Include infverif.exe,stampinf.exe,Inf2Cat.exe | % FullName
+      - name: Rust
+        run: rustup toolchain install
+      - name: cargo-wdk
+        run: cargo install --locked cargo-wdk --version 0.2.0
+      - name: Build
+        working-directory: drivers/bluecaster-usb
+        run: |
+          cargo update driver-proto
+          cargo wdk build --profile release --sign-mode off --locked --target-arch ${{ matrix.arch }} -v
+      - name: Clippy
+        if: ${{ !cancelled() }}
+        working-directory: drivers/bluecaster-usb
+        run: cargo clippy --release --all-targets --locked --target ${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}-pc-windows-msvc -- -D warnings
+      - name: Package
+        if: ${{ !cancelled() }}
+        working-directory: drivers/bluecaster-usb
+        run: |
+          Get-ChildItem target -Recurse -Filter bluecasterusb.* | % FullName
+          $inf = (Get-ChildItem target -Recurse -Filter bluecasterusb.inf | Select-Object -First 1).FullName
+          Get-Content $inf | Select-String DriverVer,NTAMD64,NTARM64
+          foreach ($m in 'u','w','h') { & "$env:WDKToolRoot\x64\infverif.exe" /v /$m $inf; "rc $LASTEXITCODE" }
