@@ -4,6 +4,7 @@
 
 mod compare;
 mod reader;
+mod stalls;
 mod wasapi;
 
 use std::process::ExitCode;
@@ -26,6 +27,7 @@ audio-check misuse
 audio-check abandon
 audio-check meter <seconds>
 audio-check cycle <times>
+audio-check stalls <seconds>
 With several cables, AUDIO_CHECK_CABLE is the number of the one to test.
 AUDIO_CHECK_DEVICE is a part of another device's name, to test that one";
 
@@ -56,6 +58,7 @@ fn main() -> ExitCode {
         ["misuse"] => reader::misuse(),
         ["abandon"] => reader::abandon(),
         ["meter", seconds] => meter(seconds.parse().map_err(|_| USAGE)?),
+        ["stalls", seconds] => stalls::stalls(seconds.parse().map_err(|_| USAGE)?),
         ["cycle", times] => cycle(times.parse().map_err(|_| USAGE)?),
         _ => Err(USAGE.into()),
     });
