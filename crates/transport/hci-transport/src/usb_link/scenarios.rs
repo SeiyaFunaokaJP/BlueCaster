@@ -1,7 +1,7 @@
 //! The transport's scenarios, run the same on both links: the WinUSB-style
 //! fake link ([`super::fake`]) and the driver link over the in-memory
-//! driver ([`super::fake_driver`]), the latter also on a driver of protocol
-//! 1.0. Both write one log of what the adapter was asked, so each scenario
+//! driver ([`super::fake_driver`]), the latter also on drivers of protocol
+//! 1.1 and 1.0. Both write one log of what the adapter was asked, so each scenario
 //! expects the same entries from either link.
 
 use std::sync::{Arc, Condvar, Mutex};
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use bt_hci::consts::{HCI_ACL_DATA_PACKET, HCI_COMMAND_DATA_PACKET, HCI_EVENT_PACKET};
 use bt_hci::{HciBackend, Upstream, UpstreamTap};
 
-use super::driver::{DriverLink, ReadTiming, take_read_timing};
+use super::driver::{DriverLink, DriverStats, ReadTiming, take_driver_stats, take_read_timing};
 use super::fake::{FakeLink, FakeSpec, FakeState};
 use super::fake_driver::FakeDriverPort;
 use super::{LinkMethod, Unavailable, UsbLink};
@@ -57,8 +57,33 @@ impl Harness for Driver {
     }
 }
 
-/// The driver link on a driver of protocol 1.0: no read completion times,
-/// and a read that lost every packet fails with 57
+/// An in-memory driver of protocol 1.`minor` with `capabilities`
+fn older_driver(specs: Vec<FakeSpec>, minor: u16, capabilities: u64) -> (DriverLink<FakeDriverPort>, Arc<FakeState>) {
+    let mut port = FakeDriverPort::new(specs);
+    port.version.protocol_minor = minor;
+    port.version.capabilities = capabilities;
+    let state = port.state.clone();
+    // A read that lost every packet failed with 57 then
+    *state.all_failed_error.lock().unwrap() = Some(driver_proto::status::win32::ADAP_HDW_ERR);
+    (DriverLink::with_port(port), state)
+}
+
+const CAPABILITIES_1_0: u64 = driver_proto::CAP_ISOCH | driver_proto::CAP_CONTROL_RAW | driver_proto::CAP_CYCLE_PORT;
+
+/// The driver link on a driver of protocol 1.1: no counters
+struct Driver11;
+
+impl Harness for Driver11 {
+    type L = DriverLink<FakeDriverPort>;
+    const DRIVER: &'static str = driver_proto::SERVICE_NAME;
+    const METHOD: LinkMethod = LinkMethod::Driver;
+    fn make(specs: Vec<FakeSpec>) -> (DriverLink<FakeDriverPort>, Arc<FakeState>) {
+        older_driver(specs, 1, CAPABILITIES_1_0 | driver_proto::CAP_READ_TIME)
+    }
+}
+
+/// The driver link on a driver of protocol 1.0: no read completion times
+/// either
 struct Driver10;
 
 impl Harness for Driver10 {
@@ -66,12 +91,7 @@ impl Harness for Driver10 {
     const DRIVER: &'static str = driver_proto::SERVICE_NAME;
     const METHOD: LinkMethod = LinkMethod::Driver;
     fn make(specs: Vec<FakeSpec>) -> (DriverLink<FakeDriverPort>, Arc<FakeState>) {
-        let mut port = FakeDriverPort::new(specs);
-        port.version.protocol_minor = 0;
-        port.version.capabilities &= !driver_proto::CAP_READ_TIME;
-        let state = port.state.clone();
-        *state.all_failed_error.lock().unwrap() = Some(driver_proto::status::win32::ADAP_HDW_ERR);
-        (DriverLink::with_port(port), state)
+        older_driver(specs, 0, CAPABILITIES_1_0)
     }
 }
 
@@ -142,6 +162,12 @@ macro_rules! on_both_links {
             fn driver_link() {
                 let _one = super::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
                 super::$name::<super::Driver>();
+            }
+
+            #[test]
+            fn driver_link_protocol_1_1() {
+                let _one = super::ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+                super::$name::<super::Driver11>();
             }
 
             #[test]
@@ -528,6 +554,58 @@ fn reads_through_the_driver_tell_how_late_they_were_picked_up() {
     assert!(acl.expect("timed ACL reads").reads >= 1);
     // A 1.0 driver has no completion times: nothing counted, nothing broken
     assert_eq!(read_timing_of_one_event_and_acl_read::<Driver10>(), (None, None));
+}
+
+/// A command, an ACL packet each way and voice reads through `H`; what the
+/// driver counted while the adapter was open, and at its close
+fn driver_counters_of_a_session<H: Harness>() -> (Option<DriverStats>, Option<DriverStats>) {
+    let _ = take_driver_stats();
+    let (mut usb, state, received) = opened::<H>(adapter::<H>(0x0A12, 0x0001, false), true);
+    assert!(usb.send(HCI_COMMAND_DATA_PACKET, &[0x01, 0x10, 0x00]));
+    wait_logged(&state, "command [01, 10, 00]");
+    let acl = vec![0x01, 0x20, 0x04, 0x00, 1, 2, 3, 4];
+    state.push_in(0x82, &acl);
+    assert!(received.wait_for((HCI_ACL_DATA_PACKET, acl.clone())));
+    assert!(usb.send(HCI_ACL_DATA_PACKET, &acl));
+    wait_logged(&state, "out 0x02 [01, 20, 04, 00, 01, 02, 03, 04]");
+    usb.set_sco_config(0x0060, 1);
+    state.push_isoch(0x83, vec![Err(-5); 3]);
+    state.push_isoch(0x83, in_packets(&sco_packet(1)));
+    assert!(received.wait_for((bt_hci::consts::HCI_SCO_DATA_PACKET, sco_packet(1))));
+    let open = take_driver_stats();
+    usb.set_sco_config(0x0060, 0);
+    usb.close();
+    (open, take_driver_stats())
+}
+
+#[test]
+fn the_drivers_counters_come_in_while_open_and_at_the_close() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let (open, closed) = driver_counters_of_a_session::<Driver>();
+    let open = open.expect("a 1.2 driver counts");
+    assert_eq!((open.control.completed, open.control.bytes), (1, 3), "{open:?}");
+    assert_eq!((open.pipe_in.completed, open.pipe_in.bytes), (1, 8), "{open:?}");
+    assert_eq!((open.pipe_out.completed, open.pipe_out.bytes), (1, 8), "{open:?}");
+    assert_eq!((open.isoch_in.completed, open.isoch_in.bytes), (2, 51), "{open:?}");
+    assert_eq!((open.isoch_in_packets_failed, open.isoch_reads_lost), (3, 1), "{open:?}");
+    // The open itself came before the first answer
+    assert_eq!((open.opens, open.completion_max), (0, 1), "{open:?}");
+    // Then the HCI Reset on close with its event, and the cancelled reads;
+    // what was taken before is not counted again
+    let closed = closed.expect("counted at the close");
+    assert_eq!(
+        (closed.control.completed, closed.pipe_out.completed, closed.isoch_in.completed),
+        (1, 0, 0),
+        "{closed:?}"
+    );
+    assert!(closed.pipe_in.completed >= 1 && closed.pipe_in.cancelled > 0, "{closed:?}");
+    assert!(closed.isoch_in.cancelled > 0, "{closed:?}");
+    // Nothing open and nothing left
+    assert_eq!(take_driver_stats(), None);
+    // Drivers without counters, and WinUSB: nothing, and no request for them
+    assert_eq!(driver_counters_of_a_session::<Driver11>(), (None, None));
+    assert_eq!(driver_counters_of_a_session::<Driver10>(), (None, None));
+    assert_eq!(driver_counters_of_a_session::<Fake>(), (None, None));
 }
 
 /// WinUSB does not document what a read that lost every packet ends with:

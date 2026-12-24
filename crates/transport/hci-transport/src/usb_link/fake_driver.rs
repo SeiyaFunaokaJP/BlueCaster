@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use driver_logic::isoch::{ReadEnd, packet_result, read_end};
+use driver_logic::stats::{Kind, Stats};
 use driver_logic::status::{self, usbd};
 use driver_proto::status::win32;
 use driver_proto::{
@@ -31,13 +32,18 @@ pub(crate) struct FakeDriverPort {
     /// What [`DriverPort::may_open`] answers; Some(false) refuses opens too,
     /// with the error the device's security gives
     pub(crate) may_open: Option<bool>,
+    /// The driver's counters: they outlive each open
+    stats: Arc<Stats>,
 }
 
 impl FakeDriverPort {
     /// Adapters whose `driver` is the device's service (the driver's own:
     /// [`driver_proto::SERVICE_NAME`])
     pub(crate) fn new(specs: Vec<FakeSpec>) -> FakeDriverPort {
+        let stats = Arc::new(Stats::default());
+        stats.d0_entry();
         FakeDriverPort {
+            stats,
             state: Arc::default(),
             specs: specs.into_iter().map(Arc::new).collect(),
             version: VersionInfo::current([0, 1, 0, 0]),
@@ -83,7 +89,8 @@ impl DriverPort for FakeDriverPort {
         let index: usize = path.rsplit('#').next().and_then(|i| i.parse().ok()).ok_or(win32::FILE_NOT_FOUND)?;
         let spec = self.specs.get(index).ok_or(win32::FILE_NOT_FOUND)?.clone();
         self.state.note(format!("open {:04X}:{:04X}", spec.vid, spec.pid));
-        Ok(FakeFile::new(spec, self.state.clone(), self.version))
+        self.stats.opened();
+        Ok(FakeFile::new(spec, self.state.clone(), self.version, self.stats.clone()))
     }
 }
 
@@ -169,16 +176,17 @@ pub(crate) struct FakeFile {
     version: VersionInfo,
     file: Mutex<FileState>,
     waiting: Arc<Mutex<Waiting>>,
+    stats: Arc<Stats>,
 }
 
 impl FakeFile {
-    fn new(spec: Arc<FakeSpec>, state: Arc<FakeState>, version: VersionInfo) -> FakeFile {
+    fn new(spec: Arc<FakeSpec>, state: Arc<FakeState>, version: VersionInfo, stats: Arc<Stats>) -> FakeFile {
         let waiting: Arc<Mutex<Waiting>> = Arc::default();
         // The "device": answers pending reads, oldest first, with what the
         // test pushed
-        let (weak, fake) = (Arc::downgrade(&waiting), state.clone());
-        std::thread::spawn(move || answer_reads(&weak, &fake));
-        FakeFile { spec, state, version, file: Mutex::default(), waiting }
+        let (weak, fake, counted) = (Arc::downgrade(&waiting), state.clone(), stats.clone());
+        std::thread::spawn(move || answer_reads(&weak, &fake, &counted));
+        FakeFile { spec, state, version, file: Mutex::default(), waiting, stats }
     }
 
     fn config(&self) -> ConfigurationDescriptor<'_> {
@@ -281,7 +289,16 @@ impl FakeFile {
                     .collect();
                 put(buffer, &entries)
             }
-            ioctl::CONTROL_IN | ioctl::CONTROL_OUT => self.control(code == ioctl::CONTROL_IN, input, buffer),
+            ioctl::CONTROL_IN | ioctl::CONTROL_OUT => {
+                let result = self.control(code == ioctl::CONTROL_IN, input, buffer);
+                // A stall was sent too; what the checks refuse was not
+                match result {
+                    Ok(n) => self.stats.transfer(Kind::Control, status::SUCCESS, n as usize, 1),
+                    Err(win32::GEN_FAILURE) => self.stats.transfer(Kind::Control, status::UNSUCCESSFUL, 0, 1),
+                    Err(_) => {}
+                }
+                result
+            }
             ioctl::WRITE_PIPE => {
                 let r = PipeRequest::decode(input).ok_or(bad)?;
                 let n = check::pipe_transfer(false, buffer.len(), r.flags).map_err(|_| bad)?;
@@ -290,14 +307,17 @@ impl FakeFile {
                     _ => return Err(bad),
                 }
                 self.state.note(format!("out 0x{:02x} {:02x?}", r.pipe, &buffer[..n]));
+                self.stats.transfer(Kind::PipeOut, status::SUCCESS, n, 1);
                 Ok(n as u32)
             }
             ioctl::ABORT_PIPE => {
                 let r = PipeRequest::decode(input).ok_or(bad)?;
                 let mut w = self.waiting.lock().unwrap();
-                let isoch = w.isoch.remove(&r.pipe).unwrap_or_default().into_iter().map(|(c, ..)| c);
-                let reads = w.reads.remove(&r.pipe).unwrap_or_default().into_iter().map(|(c, ..)| c);
-                for cell in reads.chain(isoch) {
+                let isoch_kind = if r.pipe & 0x80 != 0 { Kind::IsochIn } else { Kind::IsochOut };
+                let isoch = w.isoch.remove(&r.pipe).unwrap_or_default().into_iter().map(|(c, ..)| (c, isoch_kind));
+                let reads = w.reads.remove(&r.pipe).unwrap_or_default().into_iter().map(|(c, ..)| (c, Kind::PipeIn));
+                for (cell, kind) in reads.chain(isoch) {
+                    self.stats.transfer(kind, status::CANCELLED, 0, 1);
                     cell.finish(Err(win32::OPERATION_ABORTED));
                 }
                 Ok(0)
@@ -339,6 +359,13 @@ impl FakeFile {
                 self.file.lock().unwrap().streams.remove(&r.stream).map(|_| 0).ok_or(bad)
             }
             ioctl::CYCLE_PORT => Ok(0),
+            ioctl::GET_STATS if self.version.capabilities & driver_proto::CAP_STATS != 0 => {
+                check::stats(input.len(), buffer.len()).map_err(|e| match e {
+                    check::Invalid::BufferTooSmall => win32::INSUFFICIENT_BUFFER,
+                    _ => bad,
+                })?;
+                put(buffer, &self.stats.answer().to_bytes())
+            }
             _ => Err(win32::INVALID_FUNCTION),
         }
     }
@@ -418,7 +445,7 @@ fn put(buffer: &mut [u8], answer: &[u8]) -> Result<u32, Win32Error> {
 }
 
 /// Pending reads get the data the test pushed, in order
-fn answer_reads(waiting: &Weak<Mutex<Waiting>>, state: &FakeState) {
+fn answer_reads(waiting: &Weak<Mutex<Waiting>>, state: &FakeState, stats: &Stats) {
     while let Some(waiting) = waiting.upgrade() {
         {
             let mut w = waiting.lock().unwrap();
@@ -440,6 +467,7 @@ fn answer_reads(waiting: &Weak<Mutex<Waiting>>, state: &FakeState) {
                         }
                         n
                     };
+                    stats.transfer(Kind::PipeIn, status::SUCCESS, n, 1);
                     cell.finish(Ok(n as u32));
                 }
             }
@@ -450,7 +478,11 @@ fn answer_reads(waiting: &Weak<Mutex<Waiting>>, state: &FakeState) {
                 }
                 if let Some(received) = state.take_isoch(*address) {
                     let (cell, packets, packet_len) = cells.remove(0);
+                    let received_failed = received.iter().filter(|p| p.is_err()).count() as u32;
+                    let received_bytes = received.iter().flatten().map(Vec::len).sum();
                     let end = end_isoch_read(&mut cell.buffer.lock().unwrap(), packets, packet_len, received);
+                    stats.packets(true, end.status, received_failed, packets);
+                    stats.transfer(Kind::IsochIn, end.status, received_bytes, 1);
                     let all_failed_error = *state.all_failed_error.lock().unwrap();
                     cell.finish(match (end, all_failed_error) {
                         (ReadEnd { failed: Some(_), .. }, Some(e)) => Err(e),
