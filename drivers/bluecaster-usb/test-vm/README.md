@@ -197,6 +197,10 @@ the repository's `target\release`. Commands in the guest:
 With a protocol 1.1 driver, `hci` also checks reads that carry their
 completion time (`PIPE_READ_TIME`).
 
+`sco` also reads after pauses of 5 to 300 ms, so that some reads lose every
+packet. These reads must succeed. The line shows how many reads lost every
+packet and with which USBD statuses. If none did, the check proves nothing.
+
 `driver_link_timing.exe` (`cargo build --release -p hci-transport
 --example driver_link_timing`, `examples\driver_link_timing.exe` in
 `AppFiles`) opens the adapter through the app's driver link and measures

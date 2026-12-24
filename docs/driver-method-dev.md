@@ -128,6 +128,13 @@ of `driver-proto` (its crate docs hold the full table):
 Errors keep WinUSB's Win32 codes (`driver_proto::status`), so the transport
 reads a stall, a cancel or a gone adapter the same way on both links.
 
+An `ISOCH_READ` that lost every packet succeeds, and each packet carries its
+USBD status. This is a behaviour fix within protocol 1.1, without a
+capability bit: the layout is unchanged, and the app already had to handle
+failed packets in a successful read. An older driver fails such a read with
+Win32 57 instead. The transport treats both the same: it drops the SCO
+packet that was cut short and continues with the next read.
+
 The scenarios in `usb_link/scenarios.rs` run the same on the WinUSB-style
 fake link and on the driver link over an in-memory driver. Both must
 produce the same log of requests to the adapter. One scenario opens the
@@ -255,7 +262,7 @@ and not kept: it gave no gain, and its maximum under load was worse.
 | Realtek firmware download over the driver | In the VM, with Driver Verifier on: after the adapter lost power, the service downloaded the patch in 0.45 s and the firmware started |
 | Binding through the service (`adapter.assign`, `adapter.restore_driver`) | In the VM: `adapter.restore_driver` put the adapter back on the vendor's driver, and `adapter.assign` bound the adapter to the driver again. Each needed the user to confirm the elevation prompt |
 | Streaming to headphones | In the VM, with Sony headphones using an existing pairing: LDAC 990 kbps from the test tone and from system audio, stop and start, service stop while streaming, no USB errors. The tone run also passed with Driver Verifier on |
-| SCO voice (mSBC) | In the VM: a 38 s voice link through the microphone test, no failed isochronous packets, then back to A2DP. With Driver Verifier on: ten voice links of up to 38 s, six of them ended by a stream stop. Writes never failed. At each close, every pending transfer ended with `CANCELLED`. There was no Verifier stop. A few reads fail while a link runs (driver README, open point 10) |
+| SCO voice (mSBC) | In the VM: a 38 s voice link through the microphone test, no failed isochronous packets, then back to A2DP. With Driver Verifier on: ten voice links of up to 38 s, six of them ended by a stream stop. Writes never failed. At each close, every pending transfer ended with `CANCELLED`. There was no Verifier stop. A few reads failed while a link ran. The driver has since changed how it reports such reads, which has not run on hardware yet (driver README, open point 10) |
 | Adapter lost while open | In the VM, by accident: the host lost the adapter's hub. With Driver Verifier on, the driver unloaded with no Verifier stop. After the replug, the service opened the adapter again at its next 5-minute check |
 
 ## Once driver signing is available

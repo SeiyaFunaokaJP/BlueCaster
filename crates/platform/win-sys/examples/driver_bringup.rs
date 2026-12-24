@@ -857,6 +857,45 @@ fn stream(r: &mut Report, dev: &Device, s: &Streams, rounds: u32, label: &str) {
     );
 }
 
+/// Reads that come too late: after a pause the USB stack still continues
+/// from the frame behind the last transfer, so some or all of a read's
+/// packets lie in the past (Microsoft's docs on isochronous transfers).
+/// Such a read succeeds with its packets marked (driver README, open point
+/// 10).
+fn late_reads(r: &mut Report, dev: &Device, s: &Streams) {
+    let (_, read_len) = isoch_read_len(s.packets, s.in_len).unwrap_or((0, 0));
+    let (mut reads, mut lost, mut errors) = (0u32, 0u32, Vec::new());
+    let mut packet_errors = std::collections::BTreeMap::<u32, u32>::new();
+    // Below 1024 frames, after which the stack starts the stream anew
+    for pause_ms in [5, 20, 50, 100, 300] {
+        std::thread::sleep(Duration::from_millis(pause_ms));
+        for _ in 0..3 {
+            let mut io = dev.start(ioctl::ISOCH_READ, &isoch_req(s.sin, 0, ISOCH_CONTINUE), vec![0; read_len]);
+            let st = io.finish(WAIT);
+            reads += 1;
+            if !st.ok() {
+                errors.push(st.to_string());
+            }
+            // Also after an error: the driver fills in the packet results
+            let (_, whole) = io.take_whole();
+            let failed: Vec<u32> =
+                isoch_read_packets(&whole, s.packets).filter_map(|p| p.err()).map(|e| e as u32).collect();
+            lost += u32::from(failed.len() == s.packets as usize);
+            failed.iter().for_each(|e| *packet_errors.entry(*e).or_default() += 1);
+        }
+    }
+    r.check(
+        "ISOCH_READ after a pause succeeds, also without one good packet",
+        errors.is_empty(),
+        format_args!(
+            "{reads} reads, {lost} without one good packet, packet statuses {packet_errors:08X?}, errors {errors:?}"
+        ),
+    );
+    if lost == 0 {
+        r.note("no read lost every packet: this run says nothing about open point 10");
+    }
+}
+
 fn sco(r: &mut Report, path: &str, l: &Layout) {
     println!("== 4. interface 1: SCO streams");
     if l.sco_alts < 2 {
@@ -942,6 +981,7 @@ fn sco(r: &mut Report, path: &str, l: &Layout) {
     );
     let Some(s2) = register(r, &dev, 2) else { return };
     stream(r, &dev, &s2, 10, "alt 2, 10 rounds");
+    late_reads(r, &dev, &s2);
 
     // Unregister with a read pending
     let (_, read_len2) = isoch_read_len(s2.packets, s2.in_len).unwrap_or((0, 0));

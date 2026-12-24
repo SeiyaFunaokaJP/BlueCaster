@@ -8,6 +8,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
+use driver_logic::isoch::{ReadEnd, packet_result, read_end};
+use driver_logic::status::{self, usbd};
 use driver_proto::status::win32;
 use driver_proto::{
     ConfigRequest, ControlRequest, DeviceInfo, InterfaceRequest, IsochRegister, IsochStream, IsochTransfer, PipeEntry,
@@ -17,7 +19,7 @@ use nusb::descriptors::{ConfigurationDescriptor, TransferType};
 use win_sys::usb_isoch::Event;
 
 use super::driver::{DriverPort, PortDevice, PortFile, PortIo};
-use super::fake::{EVENT_IN, FakeSpec, FakeState, HCI_RESET};
+use super::fake::{EVENT_IN, FakeSpec, FakeState, HCI_RESET, IsochTransferIn};
 use super::{WaitHandle, Win32Error};
 
 /// What the fake driver's GET_VERSION answers, and whether it is installed
@@ -446,10 +448,15 @@ fn answer_reads(waiting: &Weak<Mutex<Waiting>>, state: &FakeState) {
                 if address & 0x80 == 0 || cells.is_empty() {
                     continue;
                 }
-                if let Some(data) = state.take_in(*address, Duration::ZERO) {
+                if let Some(received) = state.take_isoch(*address) {
                     let (cell, packets, packet_len) = cells.remove(0);
-                    fill_isoch_read(&mut cell.buffer.lock().unwrap(), packets, packet_len, &data);
-                    cell.finish(Ok(0));
+                    let end = end_isoch_read(&mut cell.buffer.lock().unwrap(), packets, packet_len, received);
+                    let all_failed_error = *state.all_failed_error.lock().unwrap();
+                    cell.finish(match (end, all_failed_error) {
+                        (ReadEnd { failed: Some(_), .. }, Some(e)) => Err(e),
+                        (ReadEnd { status: status::SUCCESS, .. }, _) => Ok(0),
+                        (end, _) => panic!("a read the tests do not play: {end:?}"),
+                    });
                 }
             }
         }
@@ -458,19 +465,27 @@ fn answer_reads(waiting: &Weak<Mutex<Waiting>>, state: &FakeState) {
     }
 }
 
-/// An ISOCH_READ answer: `data` cut into the transfer's packets, the rest
-/// of the packets empty
-fn fill_isoch_read(buffer: &mut [u8], packets: u32, packet_len: u32, data: &[u8]) {
+/// Ends an ISOCH_READ as the driver does: `received` as the USB stack's
+/// packet descriptors (packets left out are empty), with the URB status
+/// Microsoft documents for them, through the driver's own logic
+fn end_isoch_read(buffer: &mut [u8], packets: u32, packet_len: u32, mut received: IsochTransferIn) -> ReadEnd {
     let (results, _) = driver_proto::isoch_read_len(packets, packet_len).expect("sizes");
-    let mut chunks = data.chunks(packet_len as usize);
-    for i in 0..packets as usize {
-        let offset = i * packet_len as usize;
-        let chunk = chunks.next().unwrap_or(&[]);
-        buffer[results + offset..results + offset + chunk.len()].copy_from_slice(chunk);
-        let result =
-            driver_proto::IsochPacket { offset: offset as u32, length: chunk.len() as u32, status: 0, reserved: 0 };
+    received.resize(packets as usize, Ok(Vec::new()));
+    let (nt, urb) = if received.iter().all(Result::is_err) {
+        (status::UNSUCCESSFUL, usbd::ISOCH_REQUEST_FAILED)
+    } else {
+        (status::SUCCESS, usbd::SUCCESS)
+    };
+    let statuses = received.iter().map(|p| p.as_ref().err().copied().unwrap_or(usbd::SUCCESS));
+    let end = read_end(status::transfer(nt, urb, false), urb, statuses.clone());
+    for (i, (packet, status)) in received.iter().zip(statuses).enumerate() {
+        let data = packet.as_deref().unwrap_or(&[]);
+        let result = packet_result(i as u32, packet_len, data.len() as u32, status, end.failed);
         result.encode_into(&mut buffer[i * driver_proto::IsochPacket::SIZE..]);
+        let at = results + result.offset as usize;
+        buffer[at..at + data.len()].copy_from_slice(data);
     }
+    end
 }
 
 impl PortFile for FakeFile {

@@ -11,7 +11,10 @@
 //!   [`LinkPipe::poll_next_complete`] waiter (nusb completes on its own
 //!   threads the same way)
 //! - isochronous streams: registered with the driver once, each slot one
-//!   overlapped IOCTL whose event is the slot's wait handle
+//!   overlapped IOCTL whose event is the slot's wait handle. A read that
+//!   lost every packet succeeds, with each packet's USBD status in
+//!   [`IsochInStream::packets`]; a driver built before 2026-12-24 fails it
+//!   with error 57 instead (same protocol: the transport handles both).
 //!
 //! Errors keep WinUSB's codes (driver_proto::status), so the transport
 //! reads a stall, a cancel or a gone adapter the same on both links.

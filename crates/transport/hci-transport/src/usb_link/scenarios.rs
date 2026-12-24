@@ -57,7 +57,8 @@ impl Harness for Driver {
     }
 }
 
-/// The driver link on a driver of protocol 1.0: no read completion times
+/// The driver link on a driver of protocol 1.0: no read completion times,
+/// and a read that lost every packet fails with 57
 struct Driver10;
 
 impl Harness for Driver10 {
@@ -69,6 +70,7 @@ impl Harness for Driver10 {
         port.version.protocol_minor = 0;
         port.version.capabilities &= !driver_proto::CAP_READ_TIME;
         let state = port.state.clone();
+        *state.all_failed_error.lock().unwrap() = Some(driver_proto::status::win32::ADAP_HDW_ERR);
         (DriverLink::with_port(port), state)
     }
 }
@@ -156,6 +158,8 @@ on_both_links!(
     mediatek_adapter_keeps_running_pipes_and_takes_interface_2,
     command_out_event_and_acl_in,
     sco_alt_setting_follows_the_links,
+    lost_packets_leave_a_gap_in_sco_audio,
+    a_read_that_lost_every_packet_names_each_status,
     adapter_on_another_driver_is_not_opened,
     idle_adapter_is_probed,
     idle_adapter_tells_its_address,
@@ -236,6 +240,90 @@ fn sco_alt_setting_follows_the_links<H: Harness>() {
     assert!(!usb.sco_ready());
     assert_eq!(state.log()[before + 3..], strings(&["alt 1=0"]));
     usb.close();
+}
+
+/// A SCO packet of `value`s: handle 1, 48 bytes, which fill one read
+/// (three isochronous packets of 17 bytes)
+fn sco_packet(value: u8) -> Vec<u8> {
+    let mut sco = vec![0x01, 0x00, 48];
+    sco.extend([value; 48]);
+    sco
+}
+
+fn in_packets(data: &[u8]) -> super::fake::IsochTransferIn {
+    data.chunks(17).map(|c| Ok(c.to_vec())).collect()
+}
+
+fn lost_packets_leave_a_gap_in_sco_audio<H: Harness>() {
+    let (usb, state, received) = opened::<H>(adapter::<H>(0x0A12, 0x0001, false), true);
+    lost_packets_leave_a_gap_in(usb, state, received);
+}
+
+/// Reads that lost some or all of their packets: what they cut short is
+/// dropped, and the audio after them comes in whole
+fn lost_packets_leave_a_gap_in<L: UsbLink>(mut usb: UsbTransport<L>, state: Arc<FakeState>, received: Arc<Received>) {
+    let (late, no_hw) = (0xC004_0000_u32 as i32, 0xC002_0000_u32 as i32);
+    let sco = |value| (bt_hci::consts::HCI_SCO_DATA_PACKET, sco_packet(value));
+    usb.set_sco_config(0x0060, 1);
+    assert!(usb.sco_ready());
+    state.push_isoch(0x83, in_packets(&sco_packet(1)));
+    assert!(received.wait_for(sco(1)));
+    // The start of a packet, then a read without one good packet
+    state.push_isoch(0x83, in_packets(&sco_packet(2)[..34]));
+    state.push_isoch(0x83, vec![Err(no_hw), Err(no_hw), Err(late)]);
+    state.push_isoch(0x83, in_packets(&sco_packet(3)));
+    assert!(received.wait_for(sco(3)));
+    // Several in a row, then one read that lost only its first packet
+    for _ in 0..10 {
+        state.push_isoch(0x83, vec![Err(late); 3]);
+    }
+    state.push_isoch(0x83, vec![Err(late), Ok(Vec::new()), Ok(Vec::new())]);
+    state.push_isoch(0x83, in_packets(&sco_packet(4)));
+    assert!(received.wait_for(sco(4)));
+    assert!(usb.sco_ready());
+    usb.set_sco_config(0x0060, 0);
+    usb.close();
+    let audio: Vec<_> = received
+        .packets
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|p| p.0 == bt_hci::consts::HCI_SCO_DATA_PACKET)
+        .cloned()
+        .collect();
+    assert_eq!(audio, [sco(1), sco(3), sco(4)]);
+}
+
+/// The stream itself: such a read succeeds and names each packet's status
+fn a_read_that_lost_every_packet_names_each_status<H: Harness>() {
+    use super::{IsochInStream, LinkDevice, LinkInterface};
+    let (link, state) = H::make(vec![adapter::<H>(0x0A12, 0x0001, false)]);
+    let expected = match *state.all_failed_error.lock().unwrap() {
+        Some(e) => Err(e),
+        None => Ok(()),
+    };
+    let device = link.open(&link.list().unwrap()[0]).unwrap();
+    let interface = device.claim_interface(1).unwrap();
+    interface.set_alt_setting(2).unwrap();
+    let mut stream = interface.isoch_in(0x83, 2, 3, 17).unwrap();
+    let (late, no_hw) = (0xC004_0000_u32 as i32, 0xC002_0000_u32 as i32);
+    state.push_isoch(0x83, vec![Err(no_hw), Err(late), Err(late)]);
+    state.push_isoch(0x83, vec![Err(late), Ok(vec![7; 17]), Ok(Vec::new())]);
+    stream.submit(0, false).unwrap();
+    stream.submit(1, true).unwrap();
+    let mut read = |slot| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(r) = stream.complete(slot) {
+                let packets = stream.packets(slot).into_iter().map(|p| p.map(<[u8]>::to_vec)).collect::<Vec<_>>();
+                return (r, packets);
+            }
+            assert!(Instant::now() < deadline, "read {slot} did not complete");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    assert_eq!(read(0), (expected, vec![Err(no_hw), Err(late), Err(late)]));
+    assert_eq!(read(1), (Ok(()), vec![Err(late), Ok(vec![7; 17]), Ok(Vec::new())]));
 }
 
 fn adapter_on_another_driver_is_not_opened<H: Harness>() {
@@ -442,17 +530,12 @@ fn reads_through_the_driver_tell_how_late_they_were_picked_up() {
     assert_eq!(read_timing_of_one_event_and_acl_read::<Driver10>(), (None, None));
 }
 
+/// WinUSB does not document what a read that lost every packet ends with:
+/// an error works like the success of the other scenario
 #[test]
-fn sco_audio_comes_in_through_the_driver() {
+fn winusb_style_error_for_a_read_that_lost_every_packet() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    let (mut usb, state, received) = opened::<Driver>(adapter::<Driver>(0x0A12, 0x0001, false), true);
-    usb.set_sco_config(0x0060, 1);
-    assert!(usb.sco_ready());
-    // One SCO packet (handle 1, 48 bytes) fills one read: 3 packets of 17
-    let mut sco = vec![0x01, 0x00, 48];
-    sco.extend((0..48).map(|i| i as u8));
-    state.push_in(0x83, &sco);
-    assert!(received.wait_for((bt_hci::consts::HCI_SCO_DATA_PACKET, sco)));
-    usb.set_sco_config(0x0060, 0);
-    usb.close();
+    let (usb, state, received) = opened::<Fake>(adapter::<Fake>(0x0A12, 0x0001, false), true);
+    *state.all_failed_error.lock().unwrap() = Some(driver_proto::status::win32::GEN_FAILURE);
+    lost_packets_leave_a_gap_in(usb, state, received);
 }
