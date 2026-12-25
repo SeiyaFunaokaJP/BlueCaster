@@ -308,16 +308,16 @@ impl Recorded {
     /// How late the program was when packets were missing
     fn explain_skips(&self, begin: u64) {
         let missing: i64 = self.skips.iter().map(|s| s.2).sum();
-        println!("missing by Windows' count: {missing} frames in {} places", self.skips.len());
+        println!("missing according to Windows: {missing} frames in {} places", self.skips.len());
         for &(at, gap, frames) in self.skips.iter().take(40) {
             println!(
-                "missing at {:.3} s: {frames} frames; the program read {:.1} ms after its last read",
+                "missing at {:.3} s: {frames} frames; {:.1} ms passed since the previous read",
                 at.saturating_sub(begin) as f64 / 1e7,
                 gap as f64 / 1e4
             );
         }
         let gaps = self.arrivals.windows(2).map(|w| w[1].1 - w[0].1).collect();
-        println!("from one read to the next: {} (median / 99 % / largest)", spread(gaps));
+        println!("time between reads: {} (median / 99 % / largest)", spread(gaps));
     }
 }
 

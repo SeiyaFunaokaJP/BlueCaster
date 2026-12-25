@@ -201,10 +201,10 @@ three-hour run in the VM, with the host 67 % busy on average. The recording lost
 packets of 10 ms in 19 places. The driver's counters stayed at zero, because the
 driver cannot see such a loss.
 
-The test tool now shows this directly. Windows skips exactly the missing packets, each
-time after a late read by the recording program. Windows keeps only two packets, so
-short periods leave the program less time. With a 3 ms period, 10 of 59 runs of 20 s
-lost 1 to 4 packets in the VM.
+The test tool now shows this kind of loss directly. Windows skips exactly the
+missing packets, each time after the recording program reads late. Windows keeps
+only two packets, so the program has less time with a short period. With a 3 ms
+period, 10 of 59 runs of 20 s lost 1 to 4 packets in the VM.
 
 `audio-cable status` shows how long a cable has waited.
 

@@ -186,7 +186,7 @@ see [Not tested](#not-tested).
 | The same with 48 kHz, 24-bit, event-driven, 60 s | All frames identical in 5 runs of 5 |
 | The same for one hour | All 172,800,000 frames identical. The cable waited 14.0 s. The host was mostly idle |
 | Three hours, 48 kHz, 16-bit, event-driven, host 67 % busy on average ‡ | **Failed:** the recording lost 30 packets of 10 ms in 19 places. The cable waited 181 s |
-| The same with the newest version, host mostly idle | **Not finished:** the test stopped after two hours, probably because the whole VM stood still. See [Lost audio in the VM](#lost-audio-in-the-vm) |
+| The same with the newest version, host mostly idle | **Not finished:** the test stopped after two hours, probably because the whole VM stalled. See [Lost audio in the VM](#lost-audio-in-the-vm) |
 | 3 ms period, event-driven, 20 s | **Loses packets at times:** all frames identical in 49 runs of 59. Each of the others lost 1 to 4 packets, mostly on a busy host |
 | 3 ms period, timer-driven, 20 s | All frames identical in 5 runs of 5 |
 | Start and stop playing 50 times during one recording, 10 ms period | All frames identical, in two event-driven runs and one timer-driven run |
@@ -249,20 +249,20 @@ explains why. Before the cable could wait, event-driven runs of 20 s or more oft
 lost audio in the VM. No sample ever had a wrong value. Some samples arrived too
 late, and the recording had silence or a jump there.
 
-**Where the packets go missing:** `loop` now records which packets Windows skipped.
-In every run that lost audio, Windows skipped exactly the missing frames. Just before
-each gap, the recording program had read more than 5 ms after its previous read. The
+**Where the packets go missing:** `loop` now shows which packets Windows skipped. In
+every run that lost audio, Windows skipped exactly the missing frames. Just before
+each gap, more than 5 ms had passed between two reads by the recording program. The
 driver counted no late or lost frames.
 
-**The newest version does not lose more than the one before it.** We ran both in turn
-with a 3 ms period, 20 times each. The older version lost packets in 3 runs, and the
-newest in none. The host was busier during the runs of the older version, so this does
-not prove that the newest version is better.
+**The newest version does not lose more audio than the previous one.** We alternated
+between the two versions with a 3 ms period, 20 times each. The older version lost
+packets in 3 runs, and the newest in none. The host was busier during the older
+version's runs, so this does not prove that the newest version is better.
 
 **The three-hour test of the newest version stopped after two hours.** The recording
 got no event for a second. Someone had connected to the host by Remote Desktop a few
 seconds earlier. Pausing the VM for 3 s stops the test with the same message, so the
-whole VM probably stood still. Afterwards, the cable worked again without a restart.
+whole VM probably stalled. Afterwards, the cable worked again without a restart.
 
 The VM itself stalls at times. `audio-check stalls` measures this without
 any audio. Each time, all four processors stop together.
