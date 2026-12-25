@@ -4,8 +4,8 @@
 
 use bluecaster_emu_headset::codecs::Codec;
 use bluecaster_emu_headset::description::{
-    Airpods, AirpodsModel, Description, DeviceId, Earfun, Huawei, LeKeyAnswer, LeKeys, LowEnergy, Maker, Nothing, Oppo,
-    Sony, Soundcore, SoundcoreModel, Vivo,
+    Airpods, AirpodsModel, Button, Buttons, Description, DeviceId, Earfun, EndsLink, HandsFree, Huawei, LeKeyAnswer,
+    LeKeys, LowEnergy, Maker, Nothing, Oppo, Sony, Soundcore, SoundcoreModel, Vivo,
 };
 
 /// The options with their values, which follow until the next option
@@ -150,6 +150,8 @@ fn maker_option(maker: &mut Maker, option: &str, values: &[&str]) -> Result<bool
         (Maker::Sony(m), "--sony-silent", []) => &mut m.silent,
         (Maker::Sony(m), "--sony-no-ldac", []) => &mut m.no_ldac,
         (Maker::Sony(m), "--sony-restart", []) => &mut m.restarts,
+        (Maker::Sony(m), "--sony-nc", []) => &mut m.noise_control,
+        (Maker::Sony(m), "--sony-eq", []) => &mut m.equalizer,
         (Maker::Nothing(m), "--nothing-silent", []) => &mut m.silent,
         (Maker::Nothing(m), "--nothing-no-codec", []) => &mut m.no_codec,
         (Maker::Nothing(m), "--nothing-restart", []) => &mut m.restarts,
@@ -160,9 +162,57 @@ fn maker_option(maker: &mut Maker, option: &str, values: &[&str]) -> Result<bool
         (Maker::Earfun(m), "--earfun-silent", []) => &mut m.silent,
         (Maker::Earfun(m), "--earfun-no-ldac", []) => &mut m.no_ldac,
         (Maker::Earfun(m), "--earfun-restart", []) => &mut m.restarts,
+        (Maker::Earfun(m), "--earfun-nc", []) => &mut m.noise_control,
         (Maker::Airpods(m), "--airpods-opens", []) => &mut m.opens_channel,
         (Maker::Airpods(m), "--airpods-silent-connect", []) => &mut m.silent_connect,
         (Maker::Airpods(m), "--airpods-no-adaptive", []) => &mut m.refuses_adaptive,
+        _ => return Ok(false),
+    };
+    *flag = true;
+    Ok(true)
+}
+
+fn seconds(text: &str) -> Result<Option<f32>, String> {
+    text.parse().map(Some).map_err(|_| format!("{text}: not a time in seconds"))
+}
+
+/// What the headphones and the PC's adapter do with links; false: there is no
+/// such option
+fn link_option(d: &mut Description, option: &str, values: &[&str]) -> Result<bool, String> {
+    let (links, pc) = (&mut d.links, &mut d.pc);
+    let flag = match (option, values) {
+        ("--turn-off-after", [s]) => return seconds(s).map(|s| links.turns_off_after = s).map(|()| true),
+        ("--pages-first", [s]) => return seconds(s).map(|s| links.pages_first = s).map(|()| true),
+        ("--pages-after-disconnect", [s]) => {
+            return seconds(s).map(|s| links.pages_after_disconnect = s).map(|()| true);
+        }
+        ("--opens-a2dp-during-sdp", [s]) => return seconds(s).map(|s| links.opens_a2dp_during_sdp = s).map(|()| true),
+        ("--refuses-a2dp-then-opens", [s]) => {
+            return seconds(s).map(|s| links.refuses_a2dp_then_opens = s).map(|()| true);
+        }
+        ("--hangs-after-suspend", [s]) => return seconds(s).map(|s| links.hangs_after_suspend = s).map(|()| true),
+        ("--encryption-collision", [s]) => return seconds(s).map(|s| pc.encryption_collides = s).map(|()| true),
+        ("--disconnect-delay", [s]) => return seconds(s).map(|s| pc.disconnects_late = s).map(|()| true),
+        ("--encryption-change-delay", [s]) => return seconds(s).map(|s| pc.encryption_told_late = s).map(|()| true),
+        ("--ends-link-on-a2dp-close" | "--ends-link-on-reopen" | "--ends-link-after-reopen", []) => {
+            links.ends_link = Some(match option {
+                "--ends-link-on-a2dp-close" => EndsLink::Replaced,
+                "--ends-link-on-reopen" => EndsLink::Reopening,
+                _ => EndsLink::Reopened,
+            });
+            return Ok(true);
+        }
+        ("--opens-a2dp", []) => &mut links.opens_a2dp,
+        ("--opens-stream", []) => &mut links.opens_stream,
+        ("--opens-stream-on-discover", []) => &mut links.opens_stream_on_discover,
+        ("--rfcomm-on-encryption", []) => &mut links.opens_rfcomm_on_encryption,
+        ("--l2cap-after-encryption", []) => &mut links.ignores_channels_until_encrypted,
+        ("--leave-channel-unconfigured", []) => &mut links.leaves_first_channel_unconfigured,
+        ("--stray-reject", []) => &mut links.stray_reject,
+        ("--auth-collision", []) => &mut pc.authentication_collides,
+        ("--role-switch-silent", []) => &mut pc.role_switch_silent,
+        ("--silent-remote-version", []) => &mut pc.remote_version_silent,
+        ("--crossed-page", []) => &mut pc.pages_cross,
         _ => return Ok(false),
     };
     *flag = true;
@@ -192,9 +242,25 @@ pub fn describe(args: &[String]) -> Result<Description, String> {
         match (*option, &values[..], &mut d.le_keys) {
             ("--huawei" | "--oppo" | "--vivo" | "--sony" | "--nothing" | "--soundcore", [_], _) => {}
             ("--earfun" | "--airpods", [_], _) | ("--ctkd", [], _) => {}
-            // How much the Python program tells, and that BlueCaster's adapter
-            // has LE, which it always has here
-            ("--log-level", [_], _) | ("--dual-mode", [], _) => {}
+            // How much the Python program tells; that BlueCaster's adapter has
+            // LE and both have Secure Simple Pairing, as always here; and the
+            // address, which the adapter has
+            ("--log-level" | "--sink-address", [_], _) | ("--dual-mode" | "--ssp-host", [], _) => {}
+            ("--delay-report", [ms], _) => d.delay_report = Some(ms.parse().map_err(|_| format!("{ms}: no delay"))?),
+            ("--no-eir-name", [], _) => d.hides_name = true,
+            ("--le-audio-adv", [], _) => d.advertises_le_audio = true,
+            ("--echo", [], _) => d.echo = true,
+            ("--tozo", [], _) => d.low_energy = Some(LowEnergy::Tozo),
+            ("--hfp", [], _) => _ = d.hands_free.get_or_insert_default(),
+            ("--hfp-early-at", [], _) => d.hands_free = Some(HandsFree { early: true }),
+            ("--avrcp-keys", [presses], _) => {
+                let button = d.buttons.map_or(Button::FastForward, |b| b.button);
+                d.buttons = Some(Buttons { button, presses: number(presses)? });
+            }
+            ("--avrcp-key", ["PLAY"], _) => {
+                let presses = d.buttons.map_or(0, |b| b.presses);
+                d.buttons = Some(Buttons { button: Button::Play, presses });
+            }
             ("--name", [name], _) => d.name = name.to_string(),
             ("--codecs", names, _) => d.codecs = Some(codecs(names)?),
             ("--in-use", names, _) => d.in_use = codecs(names)?,
@@ -217,10 +283,11 @@ pub fn describe(args: &[String]) -> Result<Description, String> {
             ("--le-audio-gatt", ["no-ascs"], _) => d.low_energy = Some(LowEnergy::Battery),
             ("--le-drop-first", [reason], _) => d.drops_first_le_link = Some(small(hex(reason)?)?),
             (option, values, _) => {
-                let known = match &mut d.maker {
-                    Some(maker) => maker_option(maker, option, values)?,
-                    None => false,
-                };
+                let known = link_option(&mut d, option, values)?
+                    || match &mut d.maker {
+                        Some(maker) => maker_option(maker, option, values)?,
+                        None => false,
+                    };
                 if !known {
                     return Err(format!("{option} {values:?}: not an option of these headphones"));
                 }
@@ -235,6 +302,7 @@ mod tests {
     use super::*;
     use crate::suites::codec_table::ROWS;
     use crate::suites::codecs::strings;
+    use crate::suites::link_table;
 
     fn of(text: &str) -> Result<Description, String> {
         describe(&text.split_whitespace().map(String::from).collect::<Vec<_>>())
@@ -242,12 +310,13 @@ mod tests {
 
     #[test]
     fn every_case_has_its_headphones() {
-        for row in ROWS {
-            let args = strings(row.sink);
-            let described = describe(&args).unwrap_or_else(|e| panic!("{}: {e}", row.name));
+        let link = link_table::ROWS.iter().map(|row| (row.name, strings(&[row.sink])));
+        for (name, args) in ROWS.iter().map(|row| (row.name, strings(row.sink))).chain(link) {
+            let described = describe(&args).unwrap_or_else(|e| panic!("{name}: {e}"));
             // Nothing got lost: other options, other headphones
-            let telling = args.iter().any(|a| a.starts_with("--") && a != "--log-level" && a != "--dual-mode");
-            assert_eq!(telling, described != Description::default(), "{}", row.name);
+            const TELL_NOTHING: [&str; 4] = ["--log-level", "--dual-mode", "--sink-address", "--ssp-host"];
+            let telling = args.iter().any(|a| a.starts_with("--") && !TELL_NOTHING.contains(&a.as_str()));
+            assert_eq!(telling, described != Description::default(), "{name}");
         }
     }
 

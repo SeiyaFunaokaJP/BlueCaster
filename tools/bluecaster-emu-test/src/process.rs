@@ -153,6 +153,11 @@ impl Programs {
         Ok(crate::text_of(&output.stdout))
     }
 
+    /// What runs now, also what the started programs started: name and number
+    pub fn running(&self) -> Vec<String> {
+        self.group.left()
+    }
+
     /// Once every program of the case was stopped: ends what they left
     /// behind, and says what that was
     pub fn end(&self) -> Vec<String> {

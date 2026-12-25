@@ -1,4 +1,5 @@
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -127,4 +128,35 @@ pub fn terminate(child: &mut Child) {
 /// A file of the pairing folder; empty if there is none
 pub fn read_secret(path: &Path) -> Result<Vec<u8>, String> {
     Ok(std::fs::read(path).unwrap_or_default())
+}
+
+/// The core's Unix domain socket
+pub struct Connection(UnixStream);
+
+impl Connection {
+    /// `folder`: the core's XDG_RUNTIME_DIR
+    pub fn open(instance: &str, folder: &Path) -> io::Result<Connection> {
+        let stream = UnixStream::connect(folder.join("bluecaster").join(format!("core-{instance}.sock")))?;
+        Ok(Connection(stream))
+    }
+
+    pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.0.set_nonblocking(false)?;
+        self.0.write_all(bytes)
+    }
+
+    /// What has arrived, maybe nothing
+    pub fn read_waiting(&mut self) -> io::Result<Vec<u8>> {
+        self.0.set_nonblocking(true)?;
+        let mut bytes = vec![0; 65536];
+        match self.0.read(&mut bytes) {
+            Ok(0) => Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(count) => {
+                bytes.truncate(count);
+                Ok(bytes)
+            }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(Vec::new()),
+            Err(e) => Err(e),
+        }
+    }
 }

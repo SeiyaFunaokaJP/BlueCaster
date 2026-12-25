@@ -1,5 +1,6 @@
 use std::ffi::c_void;
-use std::io;
+use std::fs::File;
+use std::io::{self, Read, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 use std::os::windows::process::CommandExt;
 use std::path::Path;
@@ -59,6 +60,14 @@ unsafe extern "system" {
     fn OpenProcess(access: u32, inherit: i32, id: u32) -> RawHandle;
     fn TerminateProcess(process: RawHandle, exit_code: u32) -> i32;
     fn QueryFullProcessImageNameW(process: RawHandle, flags: u32, name: *mut u16, size: *mut u32) -> i32;
+    fn PeekNamedPipe(
+        pipe: RawHandle,
+        buffer: *mut c_void,
+        size: u32,
+        read: *mut u32,
+        available: *mut u32,
+        left: *mut u32,
+    ) -> i32;
     fn LocalFree(memory: *mut c_void) -> *mut c_void;
 }
 
@@ -217,4 +226,48 @@ pub fn read_secret(path: &Path) -> Result<Vec<u8>, String> {
     // SAFETY: allocated by CryptUnprotectData for the caller to free, once
     unsafe { LocalFree(out.data.cast()) };
     Ok(plain)
+}
+
+/// The core's named pipe
+pub struct Connection(File);
+
+/// The user's security identifier, which is in the name of the pipe
+fn user_sid() -> io::Result<String> {
+    let mut command = Command::new("whoami");
+    command.args(["/user", "/fo", "csv", "/nh"]).creation_flags(CREATE_NO_WINDOW);
+    let text = String::from_utf8_lossy(&command.output()?.stdout).into_owned();
+    let sid = text.trim().rsplit(',').next().map(|s| s.trim_matches('"').to_string());
+    sid.filter(|s| s.starts_with("S-")).ok_or_else(|| io::Error::other("whoami names no user"))
+}
+
+impl Connection {
+    pub fn open(instance: &str, _folder: &Path) -> io::Result<Connection> {
+        let path = format!(r"\\.\pipe\bluecaster-{}-{instance}", user_sid()?);
+        Ok(Connection(File::options().read(true).write(true).open(path)?))
+    }
+
+    pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.0.write_all(bytes)
+    }
+
+    /// What has arrived, maybe nothing: a read that waits would hold up a
+    /// write on the same handle
+    pub fn read_waiting(&mut self) -> io::Result<Vec<u8>> {
+        let mut available = 0;
+        // SAFETY: the handle is open, `available` can be written, and the
+        // other pointers may be null
+        check(unsafe {
+            PeekNamedPipe(
+                self.0.as_raw_handle(),
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null_mut(),
+                &mut available,
+                std::ptr::null_mut(),
+            )
+        })?;
+        let mut bytes = vec![0; available as usize];
+        self.0.read_exact(&mut bytes)?;
+        Ok(bytes)
+    }
 }

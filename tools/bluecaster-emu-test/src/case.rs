@@ -9,9 +9,12 @@ use std::time::Duration;
 
 use bluecaster_emu_headset::description::Description;
 
+use crate::clients;
 use crate::hid::HidCase;
 use crate::pairing::Look;
 use crate::peer::cases::PeerCase;
+use crate::sink::SinkCase;
+use crate::suites::multi_table::Row;
 use crate::tone::EqPoint;
 
 /// How often a log must have a text
@@ -31,6 +34,27 @@ pub struct LogCheck {
     pub count: Count,
 }
 
+/// A pattern a log must have, or must not have. In it `.` is any character,
+/// also the end of a line. If it has a group `this`, only matches with that
+/// group count
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PatternCheck {
+    pub file: &'static str,
+    pub pattern: &'static str,
+    pub present: bool,
+}
+
+/// Emulated headphones and the adapters of a case
+#[derive(Debug, Clone)]
+pub struct Headset {
+    pub what: Description,
+    pub address: &'static str,
+    /// More options of `bluecaster-emu` for BlueCaster's adapter
+    pub adapter: &'static str,
+    /// The same for the headphones' adapter
+    pub own_adapter: &'static str,
+}
+
 #[derive(Debug, Clone)]
 pub enum Counterpart {
     /// `bluecaster-emu` with an adapter for each address (and its options
@@ -39,7 +63,7 @@ pub enum Counterpart {
     /// `bluecaster-emu-headset`: emulated headphones that are and do this, on
     /// an adapter in reach of BlueCaster's. Log `sink.log`, capture
     /// `sink.pklg`
-    Headset(Box<Description>),
+    Headset(Box<Headset>),
     /// `tools/emu/emu_sink.py` with these options: the same, but it brings the
     /// adapters itself
     PythonSink(Vec<String>),
@@ -84,6 +108,10 @@ pub struct Core {
     pub config: &'static str,
     /// An instance of its own, for its agent's pipe
     pub own_instance: bool,
+    /// It logs all it does
+    pub debug_log: bool,
+    /// Another program, connected to its IPC while it runs
+    pub client: Option<clients::Kind>,
     pub until: Until,
     pub after: After,
     pub exit: ExitCheck,
@@ -111,11 +139,58 @@ pub struct StreamCheck {
     pub may_lose_s: f64,
     /// The headphones say what they counted, which must be what they captured
     pub counted: bool,
+    /// Endpoints of BlueCaster that other devices configured: its capture has
+    /// them as streams without packets, after its own
+    pub configured_by_others: usize,
+    /// How long the core ran, if not `--duration`
+    pub seconds: Option<u32>,
+    pub heard: Heard,
+}
+
+impl StreamCheck {
+    /// One stream of the test tone in this configuration
+    pub fn of(config: &'static str) -> StreamCheck {
+        StreamCheck {
+            config,
+            streams: 1,
+            decoded: true,
+            eq: &[],
+            may_lose_s: 0.0,
+            counted: true,
+            configured_by_others: 0,
+            seconds: None,
+            heard: Heard::InTheMiddle,
+        }
+    }
+}
+
+/// Where a stream must have the test tone
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Heard {
+    InTheMiddle,
+    /// From its start to its end
+    Throughout,
+    /// Without a gap for as long as it was sent, in seconds; silence before
+    /// and after that
+    While(f64),
+    Unchecked,
+}
+
+/// The headphones are listed once, with their name and as an audio device
+#[derive(Debug, Clone, Copy)]
+pub struct ScanCheck {
+    /// Where the name comes from: the inquiry, or a question after it
+    pub name_asked_for: bool,
+    /// Also once as an LE Audio device
+    pub le_audio: bool,
 }
 
 #[derive(Debug, Clone)]
 pub enum Check {
     Log(LogCheck),
+    Pattern(PatternCheck),
+    /// What a scan found, and when
+    Scan(ScanCheck),
     /// The core stopped with an error of this pattern and never streamed
     Refused(&'static str),
     /// The LE keys BlueCaster keeps are the headphones'
@@ -152,6 +227,10 @@ pub enum Steps {
     Peer(PeerCase),
     /// A keyboard and mouse against BlueCaster's own support for them
     Hid(HidCase),
+    /// Several headphones at once (`crate::multi`)
+    Multi(&'static Row),
+    /// BlueCaster's A2DP sink tool (`crate::sink`)
+    Sink(SinkCase),
 }
 
 #[derive(Debug, Clone)]

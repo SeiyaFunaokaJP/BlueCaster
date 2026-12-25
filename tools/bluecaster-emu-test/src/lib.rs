@@ -11,21 +11,31 @@
 //! - [`report`], [`wav`], [`tone`], [`pklg`], [`pairing`]: reading what a case
 //!   leaves
 //! - [`headphones`]: describes the emulated headphones of a case
+//! - [`ipc`]: a client of the core's IPC, and [`clients`]: what one does in a
+//!   case
+//! - [`multi`]: several headphones at once, [`mod@sink`]: BlueCaster's A2DP sink
+//!   tool; [`replay`] and [`sound`] are theirs
 //! - [`peer`]: a client of the debug peer, and its scenarios
 //! - [`hid`]: BlueCaster's keyboards and mice against that peer
 
 pub mod args;
 pub mod case;
 pub mod checks;
+pub mod clients;
 pub mod headphones;
 pub mod hid;
+pub mod ipc;
+pub mod multi;
 mod os;
 pub mod pairing;
 pub mod peer;
 pub mod pklg;
 pub mod process;
+pub mod replay;
 pub mod report;
 pub mod runner;
+pub mod sink;
+pub mod sound;
 pub mod stage;
 pub mod suites;
 pub mod tone;

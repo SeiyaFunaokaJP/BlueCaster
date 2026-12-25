@@ -10,11 +10,14 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use bluecaster_emu_headset::description::Description;
 use bluecaster_emu_test::args::{self, Options, Request};
 use bluecaster_emu_test::case::{Case, Check, Counterpart, Plan, Steps, Until};
 use bluecaster_emu_test::process::{Command, Exit, Programs};
 use bluecaster_emu_test::runner::{self, Console};
+use bluecaster_emu_test::sink::SinkCase;
 use bluecaster_emu_test::stage::{self, Outcome, Stage};
+use bluecaster_emu_test::suites::multi_table::{ROWS, Row};
 use bluecaster_emu_test::{checks, pklg, read_text, suites};
 
 const TOTALS: &str = "sink: totals: codec SBC, 48 kHz, stereo, 200 packets, 0 lost, 0 errors, 0 late";
@@ -67,7 +70,7 @@ fn find(options: &Options, name: &str) -> Case {
 fn plan(case: &mut Case) -> &mut Plan {
     match &mut case.steps {
         Steps::Plan(plan) => plan,
-        Steps::Peer(_) | Steps::Hid(_) => panic!("{}: has no plan", case.name),
+        _ => panic!("{}: has no plan", case.name),
     }
 }
 
@@ -350,6 +353,46 @@ fn with_the_real_programs() {
     let failures = run(&quiet);
     println!("another level: {failures:#?}");
     assert!(failures.len() == 1 && failures[0].starts_with("test tone not found: 1000 Hz amp 0.4"), "{failures:?}");
+
+    // Headphones that do not do what a case is about
+    if !options.python_headset {
+        let headset = |case: &mut Case, change: fn(&mut Description)| {
+            let Counterpart::Headset(headset) = &mut plan(case).counterpart else { panic!("no headphones") };
+            change(&mut headset.what);
+        };
+        let mut straight = find(&options, "link/crossed-page");
+        assert_eq!(run(&straight), Vec::<String>::new());
+        headset(&mut straight, |what| what.pc.pages_cross = false);
+        let failures = run(&straight);
+        println!("no crossed page: {failures:#?}");
+        assert!(!failures.is_empty() && failures.iter().all(|f| f.ends_with(" missing")), "{failures:?}");
+        let mut silent = find(&options, "link/avrcp-keys");
+        headset(&mut silent, |what| what.buttons = None);
+        let failures = run(&silent);
+        println!("no button pressed: {failures:#?}");
+        assert!(failures.iter().any(|f| f.starts_with("0 media_button events")), "{failures:?}");
+        let mut hidden = find(&options, "scan/eir");
+        headset(&mut hidden, |what| what.hides_name = true);
+        let failures = run(&hidden);
+        println!("no name in the inquiry: {failures:#?}");
+        assert_eq!(failures, ["named never (at most 3 s)"]);
+    }
+
+    // The second headphones do not report the delay that the case is about
+    let row = |name: &str| ROWS.iter().find(|r| r.name == name).expect("a case");
+    let mut unaligned = find(&options, "multi-align");
+    unaligned.steps = Steps::Multi(Box::leak(Box::new(Row { second_delay: Some(150.0), ..*row("multi-align") })));
+    let failures = run(&unaligned);
+    println!("no delay between the headphones: {failures:#?}");
+    assert!(failures.iter().any(|f| f.starts_with("second: the tone starts after 0.0")), "{failures:?}");
+    assert!(failures.iter().any(|f| f.starts_with("second: the tone arrived 0.0")), "{failures:?}");
+
+    // The phone plays another codec than the case says
+    let mut other = find(&options, "sink-sbc");
+    other.steps = Steps::Sink(SinkCase::Codec { source: "aac", said: "SBC, ", lead_byte: false });
+    let failures = run(&other);
+    println!("another codec from the phone: {failures:#?}");
+    assert!(failures.len() == 1 && failures[0].starts_with("codec \"AAC, "), "{failures:?}");
 
     // A core that does not start to stream
     let mut early = find(&options, "b2b-sbc");
