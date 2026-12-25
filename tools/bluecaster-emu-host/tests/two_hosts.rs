@@ -6,8 +6,8 @@ use bluecaster_emu_host::gatt_server::{Characteristic, Service, property};
 use bluecaster_emu_host::keys::KeyStore;
 use bluecaster_emu_host::sdp::{self, Element, Record, attribute, uuid};
 use bluecaster_emu_host::{
-    Address, Advertising, Config, Event, Failure, Host, Identity, IoCapability, LeChannelLimits, LeKeys, OwnAddress,
-    PairingRules, Reply, Ticket, Uuid, data,
+    Address, Advertising, Config, Event, Failure, Host, Identity, IoCapability, IsoDirection, KeyRefusal,
+    LeChannelLimits, LeKeys, OwnAddress, PairingRules, Reply, Ticket, Uuid, data,
 };
 use bt_virtual_controller::{BdAddr, Config as ControllerConfig, ControllerId, LeConfig, Link};
 
@@ -32,7 +32,7 @@ impl Two {
         let mut link = Link::new();
         let ids = [A, B].map(|address| {
             // Small buffers: every longer frame is cut and put together
-            let le = LeConfig { buffers: Some((27, 3)), ..LeConfig::default() };
+            let le = LeConfig { buffers: Some((27, 3)), iso_buffers: Some((960, 24)), ..LeConfig::default() };
             let config = ControllerConfig {
                 secure_connections: true,
                 le: Some(le),
@@ -631,5 +631,59 @@ fn le_parameters_are_known() {
     for (host, link) in [(0, link), (1, other)] {
         let known = two.hosts[host].le_parameters(link).unwrap();
         assert_eq!((known.interval, known.latency, known.timeout), (16, 10, 100));
+    }
+}
+
+#[test]
+fn a_stream_is_asked_for_and_carries_data() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    two.hosts.iter_mut().for_each(Host::take_streams);
+    let (link, _) = two.connect_le(OwnAddress::Public);
+    let mut command = |opcode: u16, parameters: &[u8]| {
+        let command = [&opcode.to_le_bytes()[..], &[parameters.len() as u8], parameters].concat();
+        let Ok(Reply::Bytes(answer)) = two.ask(0, |h| h.raw_command(&command)) else { panic!("no answer") };
+        answer
+    };
+    // Group 1 with stream 2: 100 bytes every 10 ms to the peripheral
+    let interval = [0x10, 0x27, 0];
+    let group = [&[1][..], &interval, &interval, &[0, 0, 0, 20, 0, 20, 0, 1], &[2, 100, 0, 0, 0, 2, 2, 5, 0]].concat();
+    let answer = command(0x2062, &group);
+    let stream = u16::from_le_bytes([answer[8], answer[9]]);
+    let pair = [stream.to_le_bytes(), link.to_le_bytes()].concat();
+    command(0x2064, &[&[1], pair.as_slice()].concat());
+    let asked = |e: &Event| match *e {
+        Event::IsoAsked { stream, group: 1, id: 2, .. } => Some(stream),
+        _ => None,
+    };
+    let theirs = two.events[1].iter().find_map(asked).expect("the peripheral is asked");
+    two.hosts[1].accept_stream(theirs);
+    two.sleep(1);
+    assert!(two.has(0, |e| *e == Event::IsoUp { stream }) && two.has(1, |e| *e == Event::IsoUp { stream: theirs }));
+    two.hosts[0].open_data_path(stream, IsoDirection::Send);
+    two.hosts[1].open_data_path(theirs, IsoDirection::Receive);
+    two.run();
+    two.hosts[0].send_iso(stream, 0, &[7; 100]);
+    two.sleep(1);
+    let data = Event::IsoData { stream: theirs, sequence: 0, data: vec![7; 100] };
+    assert!(two.has(1, |e| *e == data), "{:?}", two.events[1]);
+    // It ends with its link
+    two.ask(0, |h| h.disconnect(link, 0x13)).unwrap();
+    assert!(two.has(1, |e| matches!(e, Event::IsoDown { stream, .. } if *stream == theirs)));
+}
+
+#[test]
+fn a_key_can_be_refused_once() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let (link, _) = two.connect_le(OwnAddress::Public);
+    assert_eq!(two.ask(0, |h| h.pair_le(link)), Ok(Reply::Done));
+    two.ask(0, |h| h.disconnect(link, 0x13)).unwrap();
+    for (how, why) in [(KeyRefusal::NoKey, Failure::Status(6)), (KeyRefusal::EndsLink, Failure::LinkDown)] {
+        let (link, _) = two.connect_le(OwnAddress::Public);
+        two.hosts[1].refuse_next_key(how);
+        assert_eq!(two.ask(0, |h| h.encrypt(link)), Err(why), "{how:?}");
+        if how == KeyRefusal::NoKey {
+            assert_eq!(two.ask(0, |h| h.encrypt(link)), Ok(Reply::Done));
+            two.ask(0, |h| h.disconnect(link, 0x13)).unwrap();
+        }
     }
 }

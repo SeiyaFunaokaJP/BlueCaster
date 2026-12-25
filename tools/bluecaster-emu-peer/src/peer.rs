@@ -558,6 +558,8 @@ impl Application for Peer {
             Event::LeKeysAsked(_) | Event::LeKeysMade { .. } | Event::LeKeysFailed { .. } => {}
             // Its LE pairings leave none
             Event::LinkKeyMade { .. } => {}
+            // It takes no streams
+            Event::IsoAsked { .. } | Event::IsoUp { .. } | Event::IsoDown { .. } | Event::IsoData { .. } => {}
             Event::Problem(problem) => self.event("problem", json!({"error": problem})),
         }
     }

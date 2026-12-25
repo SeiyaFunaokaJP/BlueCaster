@@ -7,6 +7,7 @@ use crate::classic::Classic;
 use crate::classic_smp::Deriving;
 use crate::gatt_server::Database;
 use crate::hci::{COMMAND_BITS, command as cmd, event as ev, h4};
+use crate::iso::Iso;
 use crate::keys::{KeyStore, PeerKeys};
 use crate::l2cap::{Channel, ChannelId};
 use crate::le::{Le, LeParameters};
@@ -154,6 +155,29 @@ pub enum Event {
         handle: u16,
         value: Vec<u8>,
     },
+    /// The other side wants to open a stream: [`Host::accept_stream`] or
+    /// [`Host::reject_stream`]
+    IsoAsked {
+        link: Link,
+        stream: u16,
+        /// What both sides know it by
+        group: u8,
+        id: u8,
+    },
+    IsoUp {
+        stream: u16,
+    },
+    /// It ended or never came up
+    IsoDown {
+        stream: u16,
+        reason: u8,
+    },
+    /// An SDU, empty if it was lost on air
+    IsoData {
+        stream: u16,
+        sequence: u16,
+        data: Vec<u8>,
+    },
     /// Something went wrong that nobody waits for
     Problem(String),
 }
@@ -186,6 +210,7 @@ pub struct Host {
     pub(crate) multiplexers: BTreeMap<ChannelId, Multiplexer>,
 
     pub(crate) le: Le,
+    pub(crate) iso: Iso,
     pub(crate) database: Database,
     pub(crate) key_pair: crypto::KeyPair,
 }
@@ -307,6 +332,7 @@ impl Host {
             rfcomm_channels: BTreeSet::new(),
             multiplexers: BTreeMap::new(),
             le: Le::default(),
+            iso: Iso::default(),
             database: Database::default(),
             key_pair: crypto::KeyPair::generate(),
         };
@@ -377,9 +403,16 @@ impl Host {
             Some((&h4::ACL, rest)) => {
                 self.on_acl(rest);
             }
+            Some((&h4::ISO, rest)) => {
+                self.on_iso(rest);
+            }
             _ => {}
         }
         self.send_data();
+    }
+
+    pub(crate) fn send_packet(&mut self, packet: Vec<u8>) {
+        self.to_controller.push_back(packet);
     }
 
     /// The next packet for the controller, H4 type first
@@ -616,6 +649,9 @@ impl Host {
             if let Some(ticket) = self.links.get_mut(&handle).and_then(|l| l.disconnecting.take()) {
                 self.fail(ticket, Failure::Status(status));
             }
+            return Some(());
+        }
+        if self.iso_ended(handle, reason) {
             return Some(());
         }
         let state = self.links.remove(&handle)?;

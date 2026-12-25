@@ -14,7 +14,7 @@
 //! - `host.rs`: HCI commands and events, links, data and its buffers; its
 //!   parts for one transport are `classic.rs` and `le.rs`
 //! - `l2cap.rs`, `sdp.rs`, `rfcomm.rs`, `classic_smp.rs`: BR/EDR, `smp.rs`,
-//!   `gatt_server.rs`, `le_channels.rs`: LE
+//!   `gatt_server.rs`, `le_channels.rs`, `iso.rs`: LE
 //! - [`client`]: requests to the other side that take several steps (SDP, GATT)
 //! - [`transport`], [`usbip`]: the way to a controller
 //! - [`control`]: the control channel of the virtual adapters
@@ -32,6 +32,7 @@ pub mod data;
 pub mod gatt_server;
 pub mod hci;
 mod host;
+mod iso;
 pub mod keys;
 mod l2cap;
 mod le;
@@ -49,8 +50,9 @@ mod wire;
 pub use address::Address;
 pub use classic_smp::LeKeys;
 pub use host::{Config, Event, Host, Identity, Link, StreamId};
+pub use iso::IsoDirection;
 pub use l2cap::ChannelId;
-pub use le::{Advertising, LeParameters, OwnAddress};
+pub use le::{Advertising, KeyRefusal, LeParameters, OwnAddress};
 pub use le_channels::LeChannelLimits;
 pub use smp::{IoCapability, PairingRules};
 pub use ticket::{Failure, Reply, Ticket};

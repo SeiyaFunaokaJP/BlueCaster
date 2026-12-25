@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::hci::{command as cmd, le_event};
+use crate::hci::{command as cmd, error::REMOTE_USER_TERMINATED, le_event};
 use crate::host::Then;
 use crate::wire::{Reader, reversed};
 use crate::{Address, Event, Failure, Host, LeChannelLimits, Link, Reply, Ticket, crypto};
@@ -14,6 +14,8 @@ pub(crate) struct Le {
     pub(crate) connecting: Option<Ticket>,
     /// A pairing makes link keys, too, with h7 if both sides can
     pub(crate) link_keys: Option<bool>,
+    /// What becomes of the next request for a key
+    refusal: Option<KeyRefusal>,
     /// Who may open channels to which PSM
     pub(crate) psms: BTreeMap<u16, LeChannelLimits>,
 }
@@ -27,6 +29,15 @@ pub struct LeParameters {
     pub latency: u16,
     /// Until the link is given up, in 10 ms
     pub timeout: u16,
+}
+
+/// How a peripheral keeps a link from being encrypted
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyRefusal {
+    /// It says that it has no key
+    NoKey,
+    /// It ends the link
+    EndsLink,
 }
 
 /// The address a device advertises with
@@ -82,6 +93,11 @@ impl Host {
         }
         self.command(cmd::LE_SET_ADVERTISING_ENABLE, &[1], Then::Nothing);
         own
+    }
+
+    /// The next central that encrypts a link does not succeed
+    pub fn refuse_next_key(&mut self, how: KeyRefusal) {
+        self.le.refusal = Some(how);
     }
 
     /// Nothing happens if it does not advertise
@@ -201,8 +217,14 @@ impl Host {
             }
             le_event::LONG_TERM_KEY_REQUEST => {
                 let (handle, number) = (r.handle()?, r.bytes(10)?);
+                let refusal = self.le.refusal.take();
+                if refusal == Some(KeyRefusal::EndsLink) {
+                    let ticket = self.disconnect(handle, REMOTE_USER_TERMINATED);
+                    self.forget(ticket);
+                    return Some(());
+                }
                 // Only Secure Connections, whose keys have no number
-                let key = self.long_term_key(handle).filter(|_| number.iter().all(|&b| b == 0));
+                let key = self.long_term_key(handle).filter(|_| refusal.is_none() && number.iter().all(|&b| b == 0));
                 let handle = handle.to_le_bytes();
                 match key {
                     Some(key) => {
@@ -212,6 +234,8 @@ impl Host {
                     None => self.command(cmd::LE_LONG_TERM_KEY_NEGATIVE_REPLY, &handle, Then::Nothing),
                 }
             }
+            le_event::CIS_REQUEST => return self.on_stream_asked(r),
+            le_event::CIS_ESTABLISHED => return self.on_stream_up(r),
             le_event::CONNECTION_PARAMETER_REQUEST => {
                 let wanted = r.bytes(10)?;
                 self.command(cmd::LE_CONNECTION_PARAMETER_REPLY, &[wanted, &[0; 4]].concat(), Then::Nothing);
