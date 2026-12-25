@@ -4853,19 +4853,32 @@ impl CoreState {
         // Start the four together, and Windows, at the master slider's level,
         // then the bidirectional sync takes over (like Auracast). FL carries
         // the Windows volume (its stream's volume_sync), so setting FL to the
-        // master sets Windows to it. Applied once the front is streaming,
-        // since it connects on its own thread; the rear is already up.
+        // master sets Windows to it. The slider's level is not in force yet:
+        // the front connects on its own thread and reports its own volume
+        // first, so wait for it to stream and report, then move the four from
+        // what FL plays at (not the published master, which would be a no-op).
+        // A device without absolute volume never reports one, so fall back to
+        // setting the master directly after a few seconds of streaming.
         if let Some(master) = volume {
-            self.classic_publish_master(master);
             let me = self.clone();
             tokio::spawn(async move {
-                for _ in 0..50 {
+                let mut streamed = 0u32;
+                for _ in 0..300 {
                     if !me.classic.is_on() {
                         return;
                     }
                     if me.service.state() == bluecaster_core::StreamState::Streaming {
-                        me.classic_volume_all(master).await;
-                        return;
+                        if let Some(fl) = me.classic_volumes().await[0] {
+                            // Measure from FL's real volume, not the slider
+                            me.classic_vol.lock().unwrap_or_else(|e| e.into_inner()).master = Some(fl);
+                            me.classic_volume_all(master).await;
+                            return;
+                        }
+                        streamed += 1;
+                        if streamed >= 30 {
+                            me.classic_volume_all(master).await;
+                            return;
+                        }
                     }
                     tokio::time::sleep(Duration::from_millis(100)).await;
                 }
@@ -5053,7 +5066,11 @@ impl CoreState {
     /// speaker's following for a moment (its own report comes later)
     async fn classic_set_volume(&self, i: usize, volume: u8) {
         let config = crate::classic::load_config(&self.config_dir());
-        let volume = classic_in_range(volume, config.main_speaker().is_some());
+        // The same range the poll keeps (classic_watch_volumes): with a main
+        // speaker, or Windows carried while on, each stays 1..99 %. Otherwise
+        // the poll would re-send a speaker stuck at 0 or 127 every tick.
+        let kept_in_range = config.main_speaker().is_some() || !config.master_windows_off;
+        let volume = classic_in_range(volume, kept_in_range);
         {
             let mut w = self.classic_vol.lock().unwrap_or_else(|e| e.into_inner());
             if i < 4 {
@@ -5590,6 +5607,35 @@ impl CoreState {
             self.service.outputs_remove(fr);
         }
         matrix_mix::set_classic_part(pipeline::mix::StereoPart::Front);
+    }
+
+    /// A start the user asked for: a running classic surround ends first, on
+    /// both cores, so exactly one broadcast plays at a time. The manual IPC
+    /// start arms call this; an automatic reconnect does not, so a returning
+    /// device never stops a running surround.
+    async fn end_classic_for_manual_start(&self) {
+        if self.classic.is_on() {
+            self.classic_stop().await;
+        }
+    }
+
+    /// The same for the in-process manual starts (a shortcut key, the tray's
+    /// profile menu), which run off the async runtime: a short-lived runtime
+    /// on a thread of its own runs the teardown, and we wait for it so the
+    /// surround is gone before the new stream starts.
+    pub(crate) fn end_classic_for_manual_start_blocking(self: &Arc<Self>) {
+        if !self.classic.is_on() {
+            return;
+        }
+        let me = self.clone();
+        let _ = std::thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("a runtime to end classic surround")
+                .block_on(me.end_classic_for_manual_start());
+        })
+        .join();
     }
 
     /// Error developer.off while developer mode is off
@@ -6597,6 +6643,8 @@ impl CoreState {
                     return;
                 };
                 tracing::info!("shortcut key {name}: connecting");
+                // A manual start: one broadcast at a time, like the IPC arms
+                self.end_classic_for_manual_start_blocking();
                 if let Err(e) = self.start_profile(&profile) {
                     tracing::warn!("shortcut key {name}: cannot connect: {}", e.code);
                 }
@@ -6993,12 +7041,11 @@ impl CoreState {
                 // first tears down a running classic surround in full. A plain
                 // session switch stops only this core's front session and
                 // leaves the rear core (self.classic) playing, so both would
-                // sound at once. Only manual starts reach handle(); the
-                // automatic reconnect paths (start_device_profile, idle listen,
-                // resume) call start_profile directly and do not stop surround.
-                if self.classic.is_on() {
-                    self.classic_stop().await;
-                }
+                // sound at once. The in-process manual starts (a shortcut key,
+                // the tray's profile menu) do the same before start_profile;
+                // the automatic reconnect paths (start_device_profile, idle
+                // listen, resume) do not, so they never stop a running surround.
+                self.end_classic_for_manual_start().await;
                 // Asked for: its fallback may run again
                 self.fallback.lock().unwrap_or_else(|e| e.into_inner()).tried = false;
                 self.start_profile(&profile).map(|()| Value::Null)
@@ -7039,9 +7086,7 @@ impl CoreState {
                 };
                 // One broadcast at a time (see StreamStart): stop a running
                 // classic surround in full before a manual custom start.
-                if self.classic.is_on() {
-                    self.classic_stop().await;
-                }
+                self.end_classic_for_manual_start().await;
                 self.start_custom(&c).map(|()| Value::Null)
             }
             Method::StreamStartBroadcast {
@@ -7097,9 +7142,7 @@ impl CoreState {
                 };
                 // One broadcast at a time (see StreamStart): starting an
                 // Auracast broadcast stops a running classic surround in full.
-                if self.classic.is_on() {
-                    self.classic_stop().await;
-                }
+                self.end_classic_for_manual_start().await;
                 self.start_broadcast(&b)?;
                 self.remember_broadcast(|last| *last = Some(asked));
                 Ok(Value::Null)

@@ -2540,7 +2540,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     // saved, start at the current Windows volume instead of the headphones'
     // own (often maximum) level, so a normal connection does not jump the
     // volume to the top.
-    let restore = inner.saved_volume(&addr).or_else(|| inner.stream_windows_level(&req));
+    let restore = inner.first_connect_volume(&addr, &req);
     tracing::debug!("stream: volume to restore {restore:?}");
     host.set_restore_volume(restore);
 
@@ -4084,7 +4084,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                         continue;
                     }
                 }
-                host.set_restore_volume(inner.saved_volume(&addr).or_else(|| inner.stream_windows_level(&req)));
+                host.set_restore_volume(inner.first_connect_volume(&addr, &req));
                 host.set_media_keys(inner.media_keys());
                 if stopped() {
                     break;

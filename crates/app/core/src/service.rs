@@ -2119,6 +2119,16 @@ impl Inner {
         level
     }
 
+    /// The level (0..127) to put a freshly connected device at: its remembered
+    /// volume, else the current Windows volume. The Windows fallback is capped
+    /// so that an untouched Windows volume (or a virtual cable) at full does
+    /// not blast a device that has nothing remembered on its first connection.
+    pub fn first_connect_volume(&self, addr: &str, req: &StreamRequest) -> Option<u8> {
+        /// Never louder than this on a first connection with nothing remembered
+        const FIRST_CONNECT_MAX: u8 = 64;
+        self.saved_volume(addr).or_else(|| self.stream_windows_level(req).map(|v| v.min(FIRST_CONNECT_MAX)))
+    }
+
     /// Keeps the headphones' volume for the next connection (saved with the
     /// settings when it changes)
     pub fn remember_volume(&self, addr: &str, volume: Option<u8>) {

@@ -524,10 +524,13 @@ pub fn run(args: &[String]) -> i32 {
                         }
                     } else if let Some(i) = other.strip_prefix("profile:").and_then(|i| i.parse::<usize>().ok()) {
                         let name = view.as_ref().and_then(|v| v.profiles.get(i).cloned());
-                        if let Some(name) = name
-                            && let Err(e) = state.start_profile(&name)
-                        {
-                            tracing::warn!("tray: cannot start {name}: {}", e.code);
+                        if let Some(name) = name {
+                            // A manual start: one broadcast at a time, like the
+                            // IPC start arms and the shortcut keys
+                            state.end_classic_for_manual_start_blocking();
+                            if let Err(e) = state.start_profile(&name) {
+                                tracing::warn!("tray: cannot start {name}: {}", e.code);
+                            }
                         }
                     }
                 }
