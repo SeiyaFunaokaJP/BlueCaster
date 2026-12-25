@@ -278,22 +278,13 @@ jobs:
       # tests left most of this one behind
       - name: bluecaster-core (debug)
         run: cargo build --locked -p bluecaster-core-exe
-      - name: run_test.py --peer (Share with Windows)
-        run: >
-          tools/emu/.venv/bin/python tools/emu/run_test.py
-          --peer share-typing share-reconnect share-private share-audio share-gaps
-          share-unlisted share-discover share-discover-audio
-          share-classic-keyboard share-classic-push share-classic-audio
-          share-incoming share-incoming-push share-incoming-audio share-incoming-headset
-          --bluecaster target/debug/bluecaster-core
-          --out emu-out-peer
-      - name: bluecaster-emu-test peer
-        # The same with the devices written in Rust, without Python
+      - name: bluecaster-emu-test peer (Share with Windows)
+        # Emulated devices and the stand-in for Windows, without Python
         if: ${{ !cancelled() }}
         run: |
           cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-peer -p bluecaster-emu-test
           target/release/bluecaster-emu-test "peer/*" \
-            --bluecaster target/debug/bluecaster-core --out emu-out-peer-rust
+            --bluecaster target/debug/bluecaster-core --out emu-out-peer
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
