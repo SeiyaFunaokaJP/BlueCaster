@@ -5,17 +5,17 @@
 //! Arguments: `--flyout` opens the tray flyout instead of the main window
 //! (the core starts the UI this way when the tray icon is clicked);
 //! `--quick-settings` opens it above Quick Settings, which just opened.
-//! Both open the main window on the other systems, which have no tray icon
-//! yet.
+//! Both open the main window on the other systems, which have no flyout.
 //!
 //! What needs the operating system is in os/windows/, and has a twin in
-//! os/portable/ for the other systems.
+//! os/portable/ for the other systems. What only macOS has is in os/macos/.
 
 #![forbid(unsafe_code)]
 // No console window in release builds
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod app_menu;
 mod core;
 mod demo;
 #[cfg_attr(windows, path = "os/windows/flyout_window.rs")]
@@ -25,6 +25,7 @@ mod host;
 #[cfg_attr(windows, path = "os/windows/hotkey.rs")]
 #[cfg_attr(not(windows), path = "os/portable/hotkey.rs")]
 mod hotkey;
+mod offers;
 mod screens;
 mod shell;
 #[cfg(feature = "ui-shot")]
@@ -32,6 +33,9 @@ mod shot;
 #[cfg(all(test, not(windows)))]
 #[path = "os/portable/socket_test.rs"]
 mod socket_test;
+#[cfg(target_os = "macos")]
+#[path = "os/macos/status_item.rs"]
+mod status_item;
 #[cfg_attr(windows, path = "os/windows/system.rs")]
 #[cfg_attr(not(windows), path = "os/portable/system.rs")]
 mod system;
@@ -127,6 +131,11 @@ fn main() {
         }
 
         bind_shortcuts(cx);
+        if host::offers(cx).menu_bar {
+            app_menu::install(cx);
+        }
+        #[cfg(target_os = "macos")]
+        status_item::install(cx);
 
         // A picture without a route is one of Home
         if let Some(route) = demo::route().or_else(|| demo::hidden().then(String::new)) {
@@ -143,7 +152,10 @@ fn main() {
         } else {
             on_launch(launch, cx);
         }
-        windows::start_idle_exit(cx);
+        // Where the application stays in the Dock, only the user ends it
+        if !host::offers(cx).menu_bar {
+            windows::start_idle_exit(cx);
+        }
         #[cfg(feature = "ui-shot")]
         shot::start(cx);
     });
@@ -178,7 +190,10 @@ fn on_host_event(event: HostEvent, cx: &mut App) {
         },
         HostEvent::Status(status) => app::core(cx).update(cx, |core, cx| core.on_status(status.into(), cx)),
         HostEvent::UpdatePhase(phase) => host::on_update_phase(phase, cx),
-        HostEvent::Exit => cx.quit(),
+        HostEvent::Exit => {
+            app_menu::core_ends(cx);
+            cx.quit();
+        }
     }
 }
 
