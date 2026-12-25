@@ -46,7 +46,13 @@ pub fn suite(options: &Options) -> Suite {
         title: "debug peer cases",
         // Their input has the timing of a person
         one_at_a_time: true,
-        needs: Needs { python, controllers: !python, peer: !python, ..Needs::default() },
+        needs: Needs {
+            python,
+            controllers: !python,
+            peer: !python,
+            headset: !python && !options.python_headset,
+            ..Needs::default()
+        },
         cases: CASES.iter().zip(0..).map(case).collect(),
     }
 }
