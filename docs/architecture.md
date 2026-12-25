@@ -270,7 +270,7 @@ Every other crate takes what it needs from the operating system through a hook o
 | `crates/platform` | `mac-sys` | macOS APIs without a safe Rust library: the scheduling of the audio threads, how an audio device is connected, its volume, the default device, notifications when the devices change, the shared clock, sleep and wake, the power source, the macOS version, the CPU time and threads of the process, and the item in the menu bar. Empty on other systems |
 | `crates/platform` | `linux-sys` | Raises the priority of the audio threads on Linux, either through RealtimeKit over D-Bus or by calling the kernel directly. Empty on other systems |
 | `crates/platform` | `os-api` | What the core needs from the operating system, as one trait per role (encrypted files, USB adapters, Windows' own Bluetooth, Wi-Fi, power, system information, the process, input, names), and their data types |
-| `crates/platform` | `os-host` | Implements the `os-api` traits: with `win-sys` on Windows, `mac-sys` on macOS, and with `linux-sys`, the kernel and D-Bus on Linux |
+| `crates/platform` | `os-host` | Implements the `os-api` traits: with `win-sys` on Windows, with `mac-sys` on macOS, and with `linux-sys`, the kernel and D-Bus on Linux |
 | `crates/platform` | `ipc` | The protocol types shared by core and window (serde; TypeScript types generated with `ts-rs`), the message framing, and the Unix domain socket for Linux and macOS |
 | `crates/platform` | `service-trust` | Asks Windows about the BlueCaster service and checks that a pipe really belongs to the service |
 | `crates/platform` | `session-host` | Runs the session-bound work (device lists, capture, playback) behind one facade, `SessionHost`, either in the core's process or in the session agent (`--session-agent`) over a named pipe |
@@ -328,10 +328,10 @@ If every method fails, the thread keeps its normal priority. The log shows each 
 | Threads | Real-time priority |
 |:--------|:-------------------|
 | Encode, Bluetooth stack, USB transfers, HCI socket | 20 |
-| Capture (only fills silence), test tone, sound received from another PC | 15 |
+| Capture (only fills silent stretches), test tone, sound received from another PC | 15 |
 | Network threads of the PC audio link | None, only a nice level |
 
-- **Captured sound** arrives on PipeWire's own thread. PipeWire sets the priority of that thread.
+- **Captured sound** arrives on a PipeWire thread. PipeWire sets that thread's priority.
 - **Runaway threads**: if a real-time thread uses the CPU for 150 ms without a pause, `linux-sys` returns all of BlueCaster's audio threads to normal priority. The sound continues, and the rest of the system stays responsive.
 
 ## Core and IPC

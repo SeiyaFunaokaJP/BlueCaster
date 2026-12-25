@@ -268,8 +268,9 @@ Les autres crates obtiennent ce dont elles ont besoin du système d'exploitation
 | `crates/transport` | `driver-info` | Ce que Windows sait d'un adaptateur USB et de son pilote, sous forme de simples données : le périphérique avec ses identifiants et son état, les INF des paquets de pilotes, les paquets générés par un outil comme Zadig, le pilote installé. `win-sys` lit ces données ; `bt-chips` et le cœur les exploitent |
 | `crates/platform` | `win-sys` | API Win32 sans bibliothèque Rust : MMCSS, le périphérique audio par défaut (IPolicyConfig), l'API WLAN (AFH), les notifications d'alimentation, la clé Run, les touches multimédias, la DACL du canal nommé, l'élévation, l'attribution du pilote WinUSB (SetupAPI) et le Bluetooth propre à Windows (ses radios, ses appareils associés et ses clés de liaison) |
 | `crates/platform` | `mac-sys` | API macOS sans bibliothèque Rust sûre : l'ordonnancement des threads audio, le mode de connexion d'un périphérique audio, son volume, le périphérique par défaut, les notifications de changement de périphériques, l'horloge partagée, la veille et la reprise, la source d'alimentation, la version de macOS, ainsi que le temps processeur et les threads du processus. Vide sur les autres systèmes |
+| `crates/platform` | `linux-sys` | Augmente la priorité des threads audio sous Linux, soit avec RealtimeKit via D-Bus, soit par des appels directs au noyau. Vide sur les autres systèmes |
 | `crates/platform` | `os-api` | Ce dont le cœur a besoin de la part du système d'exploitation, avec un trait par rôle (fichiers chiffrés, adaptateurs USB, Bluetooth de Windows, Wi-Fi, alimentation, informations système, processus, saisie, noms), et les types de données associés |
-| `crates/platform` | `os-host` | Implémente les traits de `os-api` : avec `win-sys` sous Windows, avec `mac-sys` sous macOS, et avec le noyau et D-Bus sous Linux |
+| `crates/platform` | `os-host` | Implémente les traits de `os-api` : avec `win-sys` sous Windows, avec `mac-sys` sous macOS, et avec `linux-sys`, le noyau et D-Bus sous Linux |
 | `crates/platform` | `ipc` | Les types du protocole partagés par le cœur et la fenêtre (serde ; types TypeScript générés avec `ts-rs`), le découpage des messages en trames, et le socket de domaine Unix pour Linux et macOS |
 | `crates/platform` | `service-trust` | Interroge Windows sur le service BlueCaster et vérifie qu'un canal appartient bien au service |
 | `crates/platform` | `session-host` | Exécute le travail lié à la session (listes de périphériques, capture, lecture) derrière une seule façade, `SessionHost`, soit dans le processus du cœur, soit dans l'agent de session (`--session-agent`) via un canal nommé |
@@ -312,6 +313,26 @@ flowchart TD
 - **Ni allocation ni verrou** : une fois un flux lancé, le trajet audio n'alloue aucune mémoire et ne prend aucun verrou.
 - **Statistiques** : des compteurs atomiques que le cœur lit quatre fois par seconde.
 - **Accès à BTstack** : BTstack n'est pas thread-safe. Les autres threads lui envoient donc des commandes, qui s'exécutent sur le thread bt-runloop.
+
+### Priorité des threads sous Linux {#thread-priority-on-linux}
+
+Le tableau ci-dessus indique les priorités sous Windows. Sous Linux, chaque thread audio demande une priorité plus élevée à son démarrage. `linux-sys` essaie ces méthodes dans l'ordre et utilise la première qui fonctionne :
+
+1. Une priorité temps réel accordée par RealtimeKit, un service système présent sur la plupart des environnements de bureau. RealtimeKit ne fonctionne que pour les utilisateurs connectés directement sur l'ordinateur, pas via SSH.
+2. Une priorité temps réel définie directement. Cette méthode fonctionne pour root et pour les utilisateurs dont la limite (`ulimit -r`) le permet.
+3. Une valeur nice de -11 accordée par RealtimeKit.
+4. La même valeur nice définie directement, si la limite de l'utilisateur (`ulimit -e`) le permet.
+
+Si toutes les méthodes échouent, le thread garde sa priorité normale. Le journal indique chaque résultat une seule fois.
+
+| Threads | Priorité temps réel |
+|:--------|:-------------------|
+| Encode, pile Bluetooth, transferts USB, socket HCI | 20 |
+| Capture (comble seulement les passages silencieux), signal de test, son reçu d'un autre PC | 15 |
+| Threads réseau de la liaison audio entre PC | Aucune, seulement une valeur nice |
+
+- **Le son capturé** arrive sur un thread de PipeWire. PipeWire définit la priorité de ce thread.
+- **Threads incontrôlés** : si un thread temps réel occupe le processeur pendant 150 ms sans pause, `linux-sys` ramène tous les threads audio de BlueCaster à la priorité normale. Le son continue et le reste du système reste réactif.
 
 ## Cœur et IPC {#core-and-ipc}
 
