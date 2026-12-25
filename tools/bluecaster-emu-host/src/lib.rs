@@ -44,7 +44,7 @@ mod wire;
 pub use address::Address;
 pub use classic_smp::LeKeys;
 pub use host::{Config, Event, Host, Identity, Link, StreamId};
-pub use l2cap::ChannelId;
+pub use l2cap::{ChannelAnswer, ChannelId, ChannelRequest, CloseRequest};
 pub use le::{Advertising, OwnAddress};
 pub use smp::{IoCapability, PairingRules};
 pub use ticket::{Failure, Reply, Ticket};
