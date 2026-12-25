@@ -4,7 +4,9 @@
 //! The virtual controller answers Windows' initialization itself; the
 //! broker gets the rest of Windows' commands and data. Windows connects to
 //! the selected LE peripherals, and to any classic device that is not this
-//! host's ([`classic`]), at most [`MAX_LINKS`] at a time. Physical ACL
+//! host's ([`classic`]), at most [`MAX_LINKS`] at a time. A classic device
+//! that connects by itself goes to its owner ([`incoming`]). What both hosts
+//! set of the adapter's own presence is merged ([`on_air`]). Physical ACL
 //! handles never overlap because one controller allocates them; every event
 //! and data packet is routed to this host or to Windows by its handle, or by
 //! its address while there is no handle. Commands to the controller go one
@@ -15,12 +17,15 @@
 use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
-use super::SharedPeerLink;
+use super::{HostDevices, SharedPeerLink};
 use classic::{Classic, Owner};
 use credits::Credits;
+use on_air::OnAir;
 
 mod classic;
 mod credits;
+mod incoming;
+mod on_air;
 
 /// Windows' links at a time, LE and classic: each takes airtime from audio
 pub(crate) const MAX_LINKS: usize = 3;
@@ -69,13 +74,22 @@ const ASYNC_COMMANDS: [u16; 15] = [
     0x2032,
 ];
 
+/// The LE events of Windows' links this host's stack may leave off: Read
+/// Remote Features Complete, Data Length Change, PHY Update Complete
+const WINDOWS_LE_EVENTS: u64 = 1 << 3 | 1 << 6 | 1 << 11;
+
 fn is_create(op: u16) -> bool {
     op == OP_LE_CREATE || op == OP_LE_EXT_CREATE
 }
 
-/// Create Connection: a classic page
-pub(crate) fn is_page(packet: &[u8]) -> bool {
-    packet.first() == Some(&CMD) && u16_at(packet, 1) == OP_CREATE_CONNECTION
+/// Whose device it is matters for this packet: Windows' classic page, or a
+/// device's own connection
+pub(crate) fn asks_for_owner(packet: &[u8]) -> bool {
+    match packet.first() {
+        Some(&CMD) => u16_at(packet, 1) == OP_CREATE_CONNECTION,
+        Some(&EVENT) => packet.get(1) == Some(&0x04),
+        _ => false,
+    }
 }
 
 /// Little-endian u16 at `pos`, 0 past the end
@@ -141,6 +155,11 @@ pub(crate) fn address_text(raw: &[u8; 6]) -> String {
     raw.iter().rev().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":")
 }
 
+/// The addresses of a list, less what is none
+fn addresses(list: &[String]) -> Vec<[u8; 6]> {
+    list.iter().filter_map(|d| address_bytes(d)).collect()
+}
+
 /// Where the broker's packets go
 pub(crate) trait Io {
     /// To the controller
@@ -156,6 +175,8 @@ pub(crate) trait Io {
     fn bd_addr(&mut self, _addr: [u8; 6]) {}
     /// A Windows link came up (true), or the last one ended (false)
     fn links_changed(&mut self, _any: bool) {}
+    /// The classic devices Windows is paired with changed
+    fn windows_devices(&mut self, _addresses: Vec<String>) {}
     /// What the broker decided by itself, for the trace: never an address
     fn decided(&mut self, _what: &'static str) {}
 }
@@ -263,6 +284,7 @@ pub(crate) struct Broker {
     accept_list: HashSet<[u8; 6]>,
     classic: Classic,
     credits: Credits,
+    on_air: OnAir,
 }
 
 impl Broker {
@@ -295,14 +317,22 @@ impl Broker {
             accept_list: HashSet::new(),
             classic: Classic::default(),
             credits: Credits::default(),
+            on_air: OnAir::default(),
         }
     }
 
     // ---- the Windows links -------------------------------------------
 
-    /// This host's audio devices: Windows cannot connect to them
-    pub(crate) fn set_audio_devices(&mut self, devices: &[String]) {
-        self.classic.set_devices(devices);
+    /// This host's devices: Windows cannot connect to the audio ones, and
+    /// the paired ones' own connections are this host's
+    pub(crate) fn set_host_devices(&mut self, devices: &HostDevices) {
+        self.classic.set_devices(&devices.audio);
+        self.classic.incoming.set_paired(addresses(&devices.paired));
+    }
+
+    /// The classic devices Windows paired with before
+    pub(crate) fn set_windows_devices(&mut self, devices: &[String]) {
+        self.classic.incoming.set_windows(addresses(devices));
     }
 
     /// The peer whose Windows LE link `handle` is
@@ -315,9 +345,9 @@ impl Broker {
         self.peers.iter().filter(|p| p.handle.is_some()).count() + self.classic.links()
     }
 
-    /// Of [`MAX_LINKS`]: Windows' links, and the classic ones it waits for
+    /// Of [`MAX_LINKS`]: Windows' links, and the classic ones being made
     fn taken(&self) -> usize {
-        self.links() + self.classic.pages()
+        self.links() + self.classic.pages() + self.classic.incoming.of_windows()
     }
 
     /// The link is Windows'
@@ -415,6 +445,7 @@ impl Broker {
                         }
                     }
                     self.classic_reset(io);
+                    self.on_air.reset();
                     if had_links {
                         io.links_changed(false);
                     }
@@ -424,6 +455,15 @@ impl Broker {
                 }
                 if packet.len() < 4 {
                     self.queue(io, Origin::Primary, packet.to_vec());
+                } else if let Some(packet) = self.on_air.host_writes(op, &packet[4..]) {
+                    self.queue(io, Origin::Primary, packet);
+                } else if op == OP_LE_SET_EVENT_MASK && packet.len() == 12 {
+                    // Both hosts' events, as Set Event Mask
+                    let mut packet = packet.to_vec();
+                    for (b, more) in packet[4..].iter_mut().zip(WINDOWS_LE_EVENTS.to_le_bytes()) {
+                        *b |= more;
+                    }
+                    self.queue(io, Origin::Primary, packet);
                 } else if let Some(packet) = self.classic_primary(io, op, packet) {
                     self.queue(io, Origin::Primary, packet);
                 }
@@ -496,6 +536,8 @@ impl Broker {
         }
         let op = u16_at(packet, 1);
         let p = &packet[4..];
+        // Answered by the virtual controller; the adapter gets both hosts'
+        self.on_air.windows_writes(op, p);
         match op {
             OP_RESET => {
                 self.guest_closed(io);
@@ -551,7 +593,9 @@ impl Broker {
             }
             return true;
         }
-        self.classic_command(io, op, packet)
+        let taken = self.classic_command(io, op, packet);
+        self.classic_step(io);
+        taken
     }
 
     /// Windows' data goes to the controller as far as its share of the
@@ -743,7 +787,9 @@ impl Broker {
             let [lo, hi] = h.to_le_bytes();
             self.queue(io, Origin::Internal, cmd(OP_DISCONNECT, &[lo, hi, 0x13]));
         }
+        self.on_air.windows_gone();
         self.classic_guest_closed(io);
+        self.classic_step(io);
     }
 
     // ---- what Diagnostics shows ----------------------------------------
@@ -923,6 +969,9 @@ impl Broker {
             tracing::warn!(target: "shared_radio", "controller management command {op:04x} returned {status:02x}");
         }
         self.classic_answer(io, origin, op, status);
+        if status != 0 {
+            self.classic.incoming.answer_refused(op, origin);
+        }
         if origin == Origin::Guest && is_create(op) && status != 0 {
             tracing::info!(target: "shared_radio", "LE connection command refused with 0x{status:02x}");
             self.connecting = None;
@@ -1096,6 +1145,7 @@ mod tests {
         adverts: Vec<Vec<u8>>,
         pub changes: Vec<bool>,
         pub decisions: Vec<&'static str>,
+        pub windows_devices: Vec<Vec<String>>,
     }
 
     impl Io for Sinks {
@@ -1116,6 +1166,9 @@ mod tests {
         }
         fn decided(&mut self, what: &'static str) {
             self.decisions.push(what);
+        }
+        fn windows_devices(&mut self, addresses: Vec<String>) {
+            self.windows_devices.push(addresses);
         }
     }
 

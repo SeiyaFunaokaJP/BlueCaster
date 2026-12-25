@@ -3,7 +3,7 @@
 
 use bt_hci::{HciBackend, TransportKind, TransportSource, UsbNeeds};
 
-use crate::shared::{AudioDevices, SharedRadio, SharedRadioHook};
+use crate::shared::{DeviceBook, SharedRadio, SharedRadioHook};
 use crate::usb::link_carries_sco;
 use crate::{HciSocketTransport, LinkMethod, TcpH4, UsbSelector, usb_backend};
 
@@ -72,9 +72,8 @@ pub struct Transport {
     /// Told where the shared radio is ([`TransportConfig::SharedRadio`]),
     /// for the Adapters screen
     pub on_shared_radio: Option<SharedRadioHook>,
-    /// This host's audio devices: Windows cannot connect to them through the
-    /// shared radio
-    pub audio_devices: Option<AudioDevices>,
+    /// Which devices are this host's and which Windows', for the shared radio
+    pub devices: Option<std::sync::Arc<dyn DeviceBook>>,
 }
 
 /// The config alone, as the log has always shown it
@@ -102,15 +101,14 @@ impl TransportSource for Transport {
             TransportConfig::SystemController(name) => Box::new(HciSocketTransport::new(name.clone())),
             TransportConfig::SharedRadio { adapter, peers, link } => Box::new(
                 SharedRadio::new(adapter, peers, self.on_shared_radio.clone())
-                    .with_audio_devices(self.audio_devices.clone())
+                    .with_devices(self.devices.clone())
                     .with_mediatek(needs.mediatek)
                     .with_link(*link),
             ),
             #[cfg(debug_assertions)]
-            TransportConfig::EmulatedShare(share) => Box::new(
-                SharedRadio::emulated(share, self.on_shared_radio.clone())
-                    .with_audio_devices(self.audio_devices.clone()),
-            ),
+            TransportConfig::EmulatedShare(share) => {
+                Box::new(SharedRadio::emulated(share, self.on_shared_radio.clone()).with_devices(self.devices.clone()))
+            }
             TransportConfig::Usb(sel) => {
                 let mut sel = sel.clone();
                 sel.known.extend(needs.known);
@@ -159,7 +157,7 @@ mod tests {
     use super::*;
 
     fn transport(config: TransportConfig) -> Transport {
-        Transport { config, on_shared_radio: None, audio_devices: None }
+        Transport { config, on_shared_radio: None, devices: None }
     }
 
     fn shared(adapter: &str) -> Transport {

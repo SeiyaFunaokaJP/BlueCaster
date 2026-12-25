@@ -28,9 +28,9 @@ const LOCAL_VERSION: [u8; 8] = [0x09, 0x00, 0x00, 0x09, 0xFF, 0xFF, 0x00, 0x00];
 /// transmitter tests), plus Read / Write Inquiry Scan Type, which the
 /// interlaced inquiry scan feature calls for, and the classic commands the
 /// broker carries out ([`super::broker`]: inquiry, connections, pairing,
-/// link policy). None for incoming classic connections or voice yet
+/// link policy). None for voice yet
 const SUPPORTED_COMMANDS: [u8; 64] = [
-    0xB3, 0xFC, 0xF9, 0x01, 0xCC, 0xC7, 0x00, 0xA9, 0x2A, 0x0A, 0xF4, 0x03, 0xB0, 0x02, 0xE8, 0x32, 0x00, 0x42, 0x81,
+    0xB3, 0xFF, 0xF9, 0x01, 0xCC, 0xC7, 0x00, 0xA9, 0x2A, 0x0A, 0xF4, 0x03, 0xB0, 0x02, 0xE8, 0x32, 0x00, 0x42, 0x81,
     0x8F, 0x18, 0x00, 0x04, 0x00, 0x60, 0xF7, 0xFF, 0xF7, 0x0F, 0x00, 0x00, 0x00, 0x38, 0xF0, 0xF9, 0x7F, 0x00, 0x00,
     0x80, 0x04, 0x00, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -59,9 +59,9 @@ const LIST_SIZE: u8 = 8;
 
 /// Commands answered with success and nothing else
 const SETTERS: &[u16] = &[
-    0x0C01, 0x0C16, 0x0C18, 0x0C1A, 0x0C1C, 0x0C1E, 0x0C20, 0x0C24, 0x0C26, 0x0C31, 0x0C33, 0x0C45, 0x0C47, 0x0C52,
-    0x0C63, 0x0C7A, 0x2001, 0x2005, 0x2006, 0x2008, 0x2009, 0x200A, 0x200B, 0x200E, 0x2010, 0x2011, 0x2012, 0x202D,
-    0x202E, 0x2031, 0x2035, 0x2039, 0x203C, 0x203D, 0x2041, 0x204E, 0x2074,
+    0x0C01, 0x0C16, 0x0C18, 0x0C1A, 0x0C1C, 0x0C1E, 0x0C20, 0x0C26, 0x0C31, 0x0C33, 0x0C45, 0x0C47, 0x0C52, 0x0C63,
+    0x0C7A, 0x2001, 0x2005, 0x2006, 0x2008, 0x2009, 0x200A, 0x200B, 0x200E, 0x2010, 0x2011, 0x2012, 0x202D, 0x202E,
+    0x2031, 0x2035, 0x2039, 0x203C, 0x203D, 0x2041, 0x204E, 0x2074,
 ];
 /// Commands the Core Specification answers with Command Status (their
 /// result comes in a later event); every other one gets Command Complete.
@@ -92,6 +92,8 @@ const OP_EXT_SCAN_ENABLE: u16 = 0x2042;
 pub(crate) struct VirtualController {
     /// Write Local Name, up to its first NUL
     local_name: Vec<u8>,
+    /// Write Class of Device
+    class_of_device: [u8; 3],
     /// LMP features page 1 (host bits)
     host_features: u8,
     sync_flow_control: bool,
@@ -118,6 +120,7 @@ impl Default for VirtualController {
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0x5EED, |d| d.as_nanos() as u64);
         Self {
             local_name: b"Bumble".to_vec(),
+            class_of_device: [0; 3],
             host_features: 0,
             sync_flow_control: false,
             inquiry_scan_type: 0,
@@ -148,6 +151,7 @@ impl VirtualController {
             OP_HOST_COMPLETED_PACKETS => return Vec::new(),
             OP_RESET => {
                 self.inquiry_scan_type = 0;
+                self.class_of_device = [0; 3];
                 self.resolving_list.clear();
                 vec![0]
             }
@@ -170,8 +174,15 @@ impl VirtualController {
                 r[1..1 + n].copy_from_slice(&self.local_name[..n]);
                 r
             }
-            // Read Class of Device
-            0x0C23 => vec![0, 0, 0, 0],
+            // Class of Device: Windows reads its own back, whatever goes out
+            0x0C23 => [&[0][..], &self.class_of_device].concat(),
+            0x0C24 => match <[u8; 3]>::try_from(p) {
+                Ok(class) => {
+                    self.class_of_device = class;
+                    vec![0]
+                }
+                Err(_) => vec![INVALID_PARAMETERS],
+            },
             // Synchronous Flow Control Enable
             0x0C2E => vec![0, u8::from(self.sync_flow_control)],
             0x0C2F => {
@@ -455,7 +466,7 @@ mod tests {
         (
             0x1002,
             "",
-            "00b3fcf901ccc700a92a0af403b002e8320042818f1800040060f7fff70f00000038f0f97f00008004002000000000000000000000000000000000000000000000",
+            "00b3fff901ccc700a92a0af403b002e8320042818f1800040060f7fff70f00000038f0f97f00008004002000000000000000000000000000000000000000000000",
         ),
         (0x1003, "", "00bffecffedbff7b87"),
         (0x1004, "00", "000003bffecffedbff7b87"),
@@ -563,6 +574,8 @@ mod tests {
         (0, 4, 0x0405),
         (0, 5, 0x0406),
         (0, 7, 0x0408),
+        (1, 0, 0x0409),
+        (1, 1, 0x040A),
         (1, 2, 0x040B),
         (1, 3, 0x040C),
         (1, 4, 0x040D),
