@@ -40,6 +40,11 @@ pub enum Job {
         link: u16,
         who: &'static str,
     },
+    /// They connect to the PC, again and again until it answers
+    PagePc {
+        pc: Address,
+        after: Duration,
+    },
     /// The next LE link to this device ends while it is being encrypted
     DropLeLink {
         of: Address,
@@ -110,6 +115,10 @@ fn work(job: Job, runtime: &Runtime<Headset>, install: impl FnOnce(Value) -> Res
             runtime.with(|headset, host| headset.act(host, act));
         }
         Job::OpenChannel { link, psm } => open_channel(runtime, link, psm),
+        Job::PagePc { pc, after } => {
+            sleep(after);
+            page_pc(runtime, pc);
+        }
         Job::Restart { after, link, who } => {
             sleep(after);
             let own = runtime.with(|_, host| host.address());
@@ -131,6 +140,18 @@ fn work(job: Job, runtime: &Runtime<Headset>, install: impl FnOnce(Value) -> Res
         }))?,
     }
     Ok(())
+}
+
+fn page_pc(runtime: &Runtime<Headset>, pc: Address) {
+    const AGAIN: Duration = Duration::from_secs(1);
+    while runtime.lost().is_none() {
+        match runtime.ask(ANSWER, |host| host.connect(pc)) {
+            Ok(_) => return say("paged the PC by itself"),
+            // The PC's Bluetooth is not up yet
+            Err(_) => runtime.with(|_, host| host.cancel_connect(pc)),
+        }
+        sleep(AGAIN);
+    }
 }
 
 fn open_channel(runtime: &Runtime<Headset>, link: u16, psm: u16) {
