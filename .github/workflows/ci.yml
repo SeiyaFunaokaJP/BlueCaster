@@ -430,17 +430,18 @@ jobs:
           --bluecaster target/release/bluecaster-core.exe
           --decoder build/a2dp_decode/Release/bluecaster_decode.exe
           --out emu-out-voice
-      - name: run_test.py --scan --le-pairing --asha
+      - name: run_test.py --scan
         if: ${{ !cancelled() }}
-        shell: pwsh
+        run: >
+          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --scan --jobs 4
+          --bluecaster target/release/bluecaster-core.exe
+          --out emu-out-scan
+      - name: bluecaster-emu-test le-pairing, asha
+        # Pairing over LE and hearing aids, without Python
+        if: ${{ !cancelled() }}
         run: |
-          $py = 'tools/emu/.venv/Scripts/python.exe'
-          $failed = 0
-          foreach ($suite in 'scan', 'le-pairing', 'asha') {
-            & $py tools/emu/run_test.py "--$suite" --jobs 4 --bluecaster target/release/bluecaster-core.exe --out "emu-out-$suite"
-            if ($LASTEXITCODE -ne 0) { $failed++ }
-          }
-          exit $failed
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-hearing-aid -p bluecaster-emu-test
+          target/release/bluecaster-emu-test.exe "le-pairing/*" "asha/*" --jobs 4 --out emu-out-hearing-aid
       # The A2DP sink tool (with its child process on a second controller)
       # and more headphones at once: both start further stacks and paths
       - name: run_test.py --sink --multi
