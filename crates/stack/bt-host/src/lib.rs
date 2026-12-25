@@ -624,17 +624,19 @@ impl BtHost {
                             // what was asked): the CE-length hint is not
                             // reported back, so this shows whether an interval
                             // or latency change took
-                            if incoming && t == btstack_sys::consts::HCI_EVENT_PACKET {
-                                if let Some(u) = btstack_sys::events::le_connection_update_complete(p) {
-                                    tracing::info!(
-                                        "LE connection update complete: handle 0x{:04x}, status 0x{:02x}, granted interval {:.2} ms, latency {}, supervision {} ms",
-                                        u.handle,
-                                        u.status,
-                                        f64::from(u.interval) * 1.25,
-                                        u.latency,
-                                        u32::from(u.timeout) * 10,
-                                    );
-                                }
+                            if incoming
+                                && t == btstack_sys::consts::HCI_EVENT_PACKET
+                                && let Some(u) =
+                                    btstack_sys::events::le_connection_update_complete(p)
+                            {
+                                tracing::info!(
+                                    "LE connection update complete: handle 0x{:04x}, status 0x{:02x}, granted interval {:.2} ms, latency {}, supervision {} ms",
+                                    u.handle,
+                                    u.status,
+                                    f64::from(u.interval) * 1.25,
+                                    u.latency,
+                                    u32::from(u.timeout) * 10,
+                                );
                             }
                             logger.log_packet(t, incoming, p)
                         })));
