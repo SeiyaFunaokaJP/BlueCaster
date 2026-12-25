@@ -1569,11 +1569,31 @@ fn windows_radio(
         .or_else(|| crate::system::bt_radios::device_radio(instance_id))
 }
 
-/// What keeps a listed adapter from working (AdapterInfo::health), with
-/// what the core knows besides Device Manager's state: another radio
-/// Windows runs, the stack refused its interface, a repair that did not
-/// help. An adapter that works ends what a repair left.
+/// What keeps a listed adapter from working (AdapterInfo::health):
+/// [`driver_health`] on Windows, elsewhere how the system refused it, or why
+/// no way reaches it
 fn adapter_health(
+    a: &bluecaster_core::adapter::Adapter,
+    radios: &[crate::system::bt_radios::WindowsRadio],
+    packages: Option<&ipc::AdapterDriverPackages>,
+    own_driver: bool,
+    shipped: Option<crate::system::driver::DriverVer>,
+) -> Option<ipc::AdapterHealth> {
+    use bluecaster_core::adapter_health::{System, card_health};
+    // An open from before the way changed tells nothing of the way now
+    let direct = matches!(a.way, None | Some(Way::Direct));
+    let failure = hci_transport::usb::last_open_failure().filter(|_| direct);
+    card_health(System::HERE, &a.device.instance_id, failure.as_ref(), || {
+        driver_health(&a.device, radios, packages, own_driver, shipped)
+    })
+    .or_else(|| refused(a))
+}
+
+/// [`adapter_health`] by the adapter's driver, with what the core knows
+/// besides Device Manager's state: another radio Windows runs, the stack
+/// refused its interface, a repair that did not help. An adapter that works
+/// ends what a repair left.
+fn driver_health(
     d: &crate::system::usb_adapters::UsbDevice,
     radios: &[crate::system::bt_radios::WindowsRadio],
     packages: Option<&ipc::AdapterDriverPackages>,
@@ -1655,9 +1675,7 @@ fn adapter_infos(config_dir: &Path, settings: &CoreSettings, busy: Option<&[Stri
     let health: Vec<Option<ipc::AdapterHealth>> = adapters
         .iter()
         .zip(&packages)
-        .map(|(a, p)| {
-            adapter_health(&a.device, &radios, p.as_ref(), settings.own_driver(), shipped).or_else(|| refused(a))
-        })
+        .map(|(a, p)| adapter_health(a, &radios, p.as_ref(), settings.own_driver(), shipped))
         .collect();
     // An adapter nothing has open tells its address itself (issue #786)
     if let Some(busy) = busy {
