@@ -100,6 +100,7 @@ pub fn access(m: &Method) -> Access {
         | Method::AuracastSetSource { .. }
         | Method::AuracastSetQuality { .. }
         | Method::AuracastReconnectReceiver { .. }
+        | Method::AuracastRepairReceiver { .. }
         | Method::AuracastMuteReceiver { .. }
         | Method::AuracastSetReceiverVolume { .. }
         | Method::AuracastAnnounce { .. }

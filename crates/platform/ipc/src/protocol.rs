@@ -4285,6 +4285,12 @@ pub enum Method {
     /// one of them (auracast.receivers shows what it does next)
     #[serde(rename = "auracast.reconnect_receiver")]
     AuracastReconnectReceiver { address: String },
+    /// -> bool: drop the bond of the receiver at `address` (one of the running
+    /// broadcast's receivers) and pair with it anew, then reach it again, for
+    /// one that lost its pairing (e.g. the assistant dongle changed); false:
+    /// not one of them
+    #[serde(rename = "auracast.repair_receiver")]
+    AuracastRepairReceiver { address: String },
     /// -> bool: the receiver at `address` (one of the running broadcast's
     /// receivers) taken off its BIS, keeping the PA (`muted`), or put back
     /// on them; its own mute button does the same and either undoes the

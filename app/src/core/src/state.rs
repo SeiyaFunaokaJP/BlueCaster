@@ -7474,19 +7474,15 @@ impl CoreState {
                 }
                 let (_, s) = self.snapshot();
                 let streaming = s.stream.broadcast.is_some() && s.stream.state == StreamState::Streaming;
-                // Here, else (5.1 on two adapters) the other process's output
-                let on = streaming
-                    && (pipeline::le::announce(source, samples.clone(), rate)
-                        || bluecaster_core::auracast_assist::announce_apart(&channel, rate, samples));
+                // On this adapter's broadcast while it streams. On the other
+                // process's (5.1 on two adapters) whenever the rear is up —
+                // the rear plays while the gate still holds the front, so a
+                // hand-tuned rear speaker can be identified during the wait.
+                let here = streaming && pipeline::le::announce(source, samples.clone(), rate);
+                let on = here || bluecaster_core::auracast_assist::announce_apart(&channel, rate, samples);
                 tracing::info!(
                     "IPC: auracast.announce {channel}: {}",
-                    if on {
-                        "plays"
-                    } else if streaming {
-                        "no such output in the broadcast"
-                    } else {
-                        "no broadcast streams"
-                    }
+                    if on { "plays" } else { "no such output in a running broadcast" }
                 );
                 Ok(Value::Bool(on))
             }
@@ -7527,6 +7523,15 @@ impl CoreState {
                 let asked = bluecaster_core::auracast_assist::reconnect(&address);
                 tracing::info!(
                     "IPC: auracast.reconnect_receiver: {}",
+                    if asked { "asked" } else { "not a receiver of the broadcast" }
+                );
+                Ok(Value::Bool(asked))
+            }
+            Method::AuracastRepairReceiver { address } => {
+                self.developer_only()?;
+                let asked = bluecaster_core::auracast_assist::repair(&address);
+                tracing::info!(
+                    "IPC: auracast.repair_receiver: {}",
                     if asked { "asked" } else { "not a receiver of the broadcast" }
                 );
                 Ok(Value::Bool(asked))

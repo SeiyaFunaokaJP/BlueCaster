@@ -753,6 +753,7 @@ pub fn run_child(args: &[String]) -> i32 {
             Ok(ToChild::Ask(a)) => {
                 let _ = match a {
                     Ask::Reconnect(addr) => assist::reconnect(&addr),
+                    Ask::Repair(addr) => assist::repair(&addr),
                     Ask::Mute(addr, muted) => assist::mute(&addr, muted),
                     Ask::Volume(addr, setting) => assist::set_volume(&addr, setting),
                     Ask::Announce { channel, rate, samples } => {

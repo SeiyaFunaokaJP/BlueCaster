@@ -123,8 +123,9 @@ pub fn gate_pending() -> Vec<String> {
     GATE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// No channel is left to confirm
-fn gate_ready() -> bool {
+/// No channel is left to confirm (the front may start). Also lets a front
+/// assistant tell a held front from a broadcast that never started.
+pub(crate) fn gate_ready() -> bool {
     GATE.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
 }
 

@@ -319,8 +319,10 @@ impl Render for ReceiverList {
                     .w(px(each))
                     // Announce a channel even where no receiver is chosen for
                     // it (e.g. a subwoofer tuned by hand): it plays on that
-                    // BIS, unfiltered, for whoever is on it
-                    .disabled(!live)
+                    // BIS, unfiltered, for whoever is on it. Also while the
+                    // gate holds the front (waiting): the rear already plays,
+                    // so its speakers can be identified before confirming.
+                    .disabled(!live && self.waiting.is_empty())
                     .tooltip(format!("{}: {}", channel_label(ch), t("ui.dev.auracast_rx_say_hint")))
                     .on_click(move |_, _, cx| say(channel.clone(), spoken.clone(), cx))
             });
@@ -347,6 +349,19 @@ impl Render for ReceiverList {
                     .on_click(reconnect)
                     .into_any_element(),
             };
+            // Re-pair: drop the stale bond and pair anew (the dongle changed,
+            // say), when Reconnect keeps being refused
+            let repair_address = r.address.clone();
+            let repair = move |_: &_, _: &mut Window, cx: &mut App| {
+                let m = Method::AuracastRepairReceiver { address: repair_address.clone() };
+                app::run(app::request::<bool>(m, cx), cx).detach();
+            };
+            let repair = square(format!("{id}-repair-{ix}"), IconName::Bluetooth, false, true)
+                .disabled(!live || busy || none)
+                .accessibility_label(t("ui.dev.auracast_rx_repair"))
+                .tooltip(t("ui.dev.auracast_rx_repair_hint"))
+                .on_click(repair)
+                .into_any_element();
             // Its buttons and ear detection reach the player, or not
             let allowed = self.allowed.iter().any(|a| a.eq_ignore_ascii_case(&r.address));
             // An earbud's choice is its set's: both earbuds or neither
@@ -550,6 +565,7 @@ impl Render for ReceiverList {
                     .child(div().flex_none().child(mute))
                     .child(div().flex_none().child(control))
                     .child(div().flex_none().child(again))
+                    .child(div().flex_none().child(repair))
                     .into_any_element();
             }
             let head = heads.then(|| {
@@ -582,7 +598,8 @@ impl Render for ReceiverList {
                         )
                         .child(div().flex_none().child(mute))
                         .child(div().flex_none().child(control))
-                        .child(div().flex_none().child(again)),
+                        .child(div().flex_none().child(again))
+                        .child(div().flex_none().child(repair)),
                 )
                 .into_any_element()
         });
