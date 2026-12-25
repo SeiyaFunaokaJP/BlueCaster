@@ -133,7 +133,11 @@ pub(crate) fn gate_ready() -> bool {
 /// front once the rear is up (waits for it, at most [`REAR_WAIT`], while
 /// `stopped` says no); `config` as it is otherwise. Err: the rear did not
 /// come up (why).
-pub fn own_part(config: &BroadcastConfig, stopped: &dyn Fn() -> bool) -> Result<BroadcastConfig, String> {
+pub fn own_part(
+    config: &BroadcastConfig,
+    stopped: &dyn Fn() -> bool,
+    tick: &mut dyn FnMut(),
+) -> Result<BroadcastConfig, String> {
     let Some(front) = config.half(1) else { return Ok(config.clone()) };
     let one = || one_stream(config);
     if rear_state().is_none() {
@@ -158,6 +162,10 @@ pub fn own_part(config: &BroadcastConfig, stopped: &dyn Fn() -> bool) -> Result<
         if stopped() {
             return Ok(front);
         }
+        // The rear plays while the front waits: keep the broadcast's volume
+        // live (its gain reaches the rear, and the Windows volume stays in
+        // sync) through the wait, not only once the front starts.
+        tick();
         std::thread::sleep(Duration::from_millis(100));
     }
 }
@@ -277,7 +285,7 @@ mod tests {
         let never = || false;
         // One adapter: both
         expect_rear(false);
-        assert_eq!(own_part(&whole, &never), Ok(whole.clone()));
+        assert_eq!(own_part(&whole, &never, &mut || {}), Ok(whole.clone()));
         // The rear up: the front alone
         let start = expect_rear(true);
         let t = std::thread::spawn(move || {
@@ -286,7 +294,7 @@ mod tests {
             rear_ended(start - 1);
             set_rear(start, RearState::Up);
         });
-        assert_eq!(own_part(&whole, &never), Ok(whole.half(1).unwrap()));
+        assert_eq!(own_part(&whole, &never, &mut || {}), Ok(whole.half(1).unwrap()));
         t.join().unwrap();
         // Another configuration: the front here, the rear's half for its process
         assert_eq!(wanted_rear(), None);
@@ -294,7 +302,7 @@ mod tests {
         assert_eq!(wanted_rear().map(|w| w.config()), Some(Ok(whole.half(0).unwrap())));
         // It ended: not started
         rear_ended(start);
-        assert!(own_part(&whole, &never).is_err());
+        assert!(own_part(&whole, &never, &mut || {}).is_err());
         expect_rear(false);
     }
 }
