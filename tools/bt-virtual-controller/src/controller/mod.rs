@@ -19,7 +19,7 @@ use crate::wire::{Params, Reader};
 use crate::{BdAddr, Config, ControllerId, Fault, FaultId, Lmp, Message, Note, Rule, Time, What};
 
 use acl::AclLink;
-pub use le::{LeActivity, LeLinkState, LeParameters};
+pub use le::{LeActivity, LeLinkState, LeParameters, LeStreamState};
 pub use policy::{Mode, Role};
 
 /// One slot of the piconet clock, the unit of HCI's times
@@ -29,6 +29,9 @@ pub struct Controller {
     id: ControllerId,
     config: Config,
     now: Time,
+    /// How far the caller's clock was behind when it last came: what a host
+    /// did meanwhile comes later than the host sent it
+    lag: Time,
     has_host: bool,
     settings: settings::Settings,
     links: BTreeMap<BdAddr, AclLink>,
@@ -61,6 +64,14 @@ pub struct Counters {
     pub acl_dropped: u64,
     /// Packets reported in Number Of Completed Packets
     pub acl_completed: u64,
+    /// Packets of isochronous data from the host, and SDUs to it
+    pub iso_from_host: u64,
+    pub iso_to_host: u64,
+    /// ... of a stream that is gone or has no data path
+    pub iso_dropped: u64,
+    pub iso_completed: u64,
+    /// SDUs that came after the start of their SDU interval
+    pub iso_late: u64,
     /// Pages a rule left unanswered
     pub pages_unanswered: u64,
     /// What the host did against the specification
@@ -112,6 +123,7 @@ impl Controller {
             random: config.seed ^ address,
             config,
             now: Time::ZERO,
+            lag: Time::ZERO,
             has_host: false,
             settings: settings::Settings::default(),
             links: BTreeMap::new(),
@@ -158,6 +170,10 @@ impl Controller {
 
     pub(crate) fn set_time(&mut self, now: Time) {
         self.now = now;
+    }
+
+    pub(crate) fn set_lag(&mut self, lag: Time) {
+        self.lag = lag;
     }
 
     pub(crate) fn install(&mut self, id: FaultId, rule: Rule) {
@@ -231,7 +247,8 @@ impl Controller {
             | Message::Advertising(_)
             | Message::Ll(_)
             | Message::LeAcl(_)
-            | Message::LeAclTaken { .. } => self.on_le_message(from, message),
+            | Message::LeAclTaken { .. }
+            | Message::Iso(_) => self.on_le_message(from, message),
             // What belongs to a connection that is gone means nothing
             _ if !self.links.contains_key(&from) => {}
             Message::Lmp(lmp) => self.on_lmp(from, lmp),
@@ -486,7 +503,8 @@ impl Controller {
 
     /// A handle no connection has
     fn free_handle(&self) -> u16 {
-        (1..).find(|&h| self.peer_of(h).is_none() && self.le_peer_of(h).is_none()).expect("a handle is free")
+        let taken = |h| self.peer_of(h).is_some() || self.le_peer_of(h).is_some() || self.is_stream(h);
+        (1..).find(|&h| !taken(h)).expect("a handle is free")
     }
 
     fn link_by_handle(&self, handle: u16) -> Option<&AclLink> {

@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::args::Args;
 use crate::outlet::Outlet;
+use crate::ticker::Ticker;
 use crate::{commands, control, host};
 
 pub enum Input {
@@ -24,6 +25,8 @@ pub enum Input {
     Command(usize, control::Message),
     /// Words of the control channel itself
     Say(usize, Value),
+    /// Something of the link is due
+    Tick,
 }
 
 pub struct Emulator {
@@ -32,6 +35,7 @@ pub struct Emulator {
     control: Option<SocketAddr>,
     clients: BTreeMap<usize, Client>,
     inputs: Receiver<Input>,
+    ticker: Ticker,
     began: Instant,
     events: u64,
 }
@@ -57,6 +61,8 @@ fn listen(address: SocketAddr) -> Result<(TcpListener, SocketAddr), String> {
 impl Emulator {
     pub fn start(args: Args) -> Result<Emulator, String> {
         let (sender, inputs): (Sender<Input>, _) = channel();
+        let ticks = sender.clone();
+        let ticker = Ticker::start(move || ticks.send(Input::Tick).is_ok());
         let mut link = Link::new();
         let mut ports = Vec::new();
         for c in args.controllers {
@@ -83,7 +89,7 @@ impl Emulator {
             None => None,
         };
         let clients = BTreeMap::new();
-        Ok(Emulator { link, ports, control, clients, inputs, began: Instant::now(), events: 0 })
+        Ok(Emulator { link, ports, control, clients, inputs, ticker, began: Instant::now(), events: 0 })
     }
 
     pub fn ready_line(&self) -> String {
@@ -97,7 +103,10 @@ impl Emulator {
     pub fn run(mut self) {
         loop {
             let input = match self.link.next_timeout() {
-                Some(at) => self.inputs.recv_timeout(at.saturating_sub(self.began.elapsed())),
+                Some(at) => {
+                    self.ticker.ask(self.began + at);
+                    self.inputs.recv_timeout(at.saturating_sub(self.began.elapsed()))
+                }
                 None => self.inputs.recv().map_err(|_| RecvTimeoutError::Disconnected),
             };
             // What was due before it comes first
@@ -123,7 +132,7 @@ impl Emulator {
                     capture.log_packet(packet[0], false, &packet[1..]);
                 }
                 if let Err(e) = self.link.from_host(id, &packet) {
-                    // A type the controllers do not take (SCO, ISO)
+                    // A type the controllers do not take (SCO)
                     self.event("host_error", json!({"controller": id.0, "error": e.to_string()}));
                 }
             }
@@ -136,6 +145,7 @@ impl Emulator {
                 self.clients.insert(client, Client { outlet, subscribed: false });
             }
             Input::ClientLeft(client) => _ = self.clients.remove(&client),
+            Input::Tick => {}
             Input::Say(client, words) => self.say(client, &words),
             Input::Command(client, message) => {
                 let result = match message.get("cmd").and_then(Value::as_str) {
