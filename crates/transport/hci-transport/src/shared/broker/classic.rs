@@ -468,7 +468,7 @@ impl Broker {
             Some(NOT_YOURS)
         } else if c.links.iter().any(|l| l.addr == addr) || c.incoming.waits_for(addr) || c.windows_wants(addr) {
             Some(ALREADY_EXISTS)
-        } else if self.taken() + usize::from(self.connecting.is_some()) >= MAX_LINKS {
+        } else if self.taken() + usize::from(self.attempt.is_some()) >= MAX_LINKS {
             Some(LIMIT_EXCEEDED)
         } else if !self.credits.room(false) {
             Some(LIMITED_RESOURCES)

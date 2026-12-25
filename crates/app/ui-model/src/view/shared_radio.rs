@@ -67,10 +67,12 @@ pub fn shared_radio_shown(offered: bool, usable: bool, peers: usize) -> bool {
     offered && (usable || peers > 0)
 }
 
-/// A random address that changes (resolvable or non-resolvable private:
-/// not the 11 of a static one in its top bits): the broker cannot follow it
+/// A random address that changes and does not tell whose it is
+/// (non-resolvable private: 00 in its top bits): the broker cannot follow
+/// it. A resolvable one (01) it can, once the device is paired
 pub fn changing_address(d: &NearbyLeDevice) -> bool {
-    d.random && d.address.get(..2).and_then(|b| u8::from_str_radix(b, 16).ok()).is_none_or(|b| b >> 6 != 3)
+    d.random
+        && d.address.get(..2).and_then(|b| u8::from_str_radix(b, 16).ok()).is_none_or(|b| b >> 6 != 3 && b >> 6 != 1)
 }
 
 /// A listed peripheral's name, else its address
@@ -565,12 +567,13 @@ mod tests {
     }
 
     #[test]
-    fn a_changing_random_address_cannot_be_shared() {
+    fn an_address_nobody_can_follow_cannot_be_shared() {
         // Public, and static random (11 in the top bits)
         assert!(!changing_address(&nearby("5A:01:02:03:04:05", "", false, true)));
         assert!(!changing_address(&nearby("F3:11:22:33:44:55", "MX Keys", true, true)));
-        // Resolvable (01) and non-resolvable (00) private
-        assert!(changing_address(&nearby("5A:01:02:03:04:05", "", true, true)));
+        // Resolvable private (01): found again once it is paired
+        assert!(!changing_address(&nearby("5A:01:02:03:04:05", "", true, true)));
+        // Non-resolvable (00)
         assert!(changing_address(&nearby("1A:01:02:03:04:05", "", true, true)));
         assert!(changing_address(&nearby("", "", true, true)));
     }
@@ -724,7 +727,7 @@ mod tests {
     fn the_scan_lists_connectable_or_named_advertisers() {
         let found = listed_nearby(vec![
             nearby("AC:8E:BD:28:83:A3", "Xbox Wireless Controller", false, true),
-            nearby("5A:01:02:03:04:05", "", true, true),
+            nearby("1A:01:02:03:04:05", "", true, true),
             nearby("11:22:33:44:55:66", "", false, false),
             nearby("12:22:33:44:55:66", "Beacon", false, false),
         ]);
@@ -736,7 +739,7 @@ mod tests {
         assert!(can_add_found(&[], &found[0]));
         assert_eq!(found_title(&found[1]), "Unnamed");
         assert_eq!(found_line(&found[0]), "AC:8E:BD:28:83:A3 · -61 dBm");
-        assert_eq!(found_line(&found[1]), "5A:01:02:03:04:05 · -61 dBm · changing address, cannot be shared");
+        assert_eq!(found_line(&found[1]), "1A:01:02:03:04:05 · -61 dBm · changing address, cannot be shared");
     }
 
     #[test]

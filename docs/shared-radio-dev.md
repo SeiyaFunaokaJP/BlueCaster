@@ -47,9 +47,9 @@ on the list: Windows finds and connects to them as usual (see
   and the switch are kept for when developer mode is on again.
 
 The scan (`shared_radio.scan`) is a plain LE scan on BTstack, independent of LE
-Audio. Beside a stream, it uses a short scan window. Peripherals with a changing
-random address (resolvable or non-resolvable private) cannot be added, because the
-broker matches peripherals by address.
+Audio. Beside a stream, it uses a short scan window. Peripherals with a
+non-resolvable private address cannot be added: nothing tells whose it is. For
+resolvable ones, see [Private addresses](#private-addresses).
 
 ### Effect on other features
 
@@ -92,11 +92,12 @@ No other process or runtime takes part, apart from usbip-win2.
   first built on). The broker sends everything that goes to the air to the adapter.
 - **ACL buffers.** The broker keeps some of the adapter's data buffers for Windows (see
   [Data buffers](#data-buffers)).
-- **Connections through the accept list.** When Windows connects to its paired
-  peripherals this way, the broker connects the listed peripheral that advertised
-  last. It switches to another one that starts advertising while the first stays
-  quiet (`RETARGET_QUIET`). The cancel and the switched connection are internal:
-  Windows sees one connection attempt.
+- **LE connections** (`shared/broker/le.rs`). Windows asks for a connection to one
+  peripheral, or to any on its accept list, and waits as long as it takes. The broker
+  keeps the request and goes on scanning. When one of those peripherals advertises, the
+  broker pauses the scan and has the adapter connect to the address it just heard. If
+  that takes longer than 10 seconds (`ATTEMPT_MAX`), the broker cancels it and scans
+  again. Windows sees one connection attempt.
 
 ### Status
 
@@ -126,6 +127,28 @@ chart of the 99th percentile.
 | The rules and their tests | `ui-model/src/view/shared_radio.rs` |
 | The Share with Windows section on **Tools > Peripherals** | `ui/src/screens/shared_radio.rs` |
 | **Diagnostics > Sharing** | `ui/src/screens/diagnostics/sharing_panel.rs` |
+
+## Private addresses
+
+Many LE peripherals change their address every few minutes. Only a device that has the
+peripheral's identity key, which it hands over during pairing, can tell whose address it
+is. `shared/broker/identities.rs` does this for Windows:
+
+- Windows gives its controller the identity address and the key with LE Add Device To
+  Resolving List (0x2027). The broker takes the command and recognizes the addresses in
+  software. The adapter's own resolving list stays unused.
+- From then on, all addresses made with that key are the same peripheral: on the list,
+  on Windows' accept list and for connections. This also works after a restart, for a
+  peripheral that was added by an address it no longer uses.
+- While Windows has address resolution on (0x202D), it gets the identity address in
+  advertising reports and connection events, marked as resolved where the format allows
+  it. Otherwise it gets the address on the air.
+- The keys stay in memory for as long as Windows keeps the device in its list. They are
+  never written to a file, the log or the trace.
+
+Nobody has checked yet whether Windows sends 0x2027 to this controller. The trace shows
+it, by opcode only. If Windows doesn't send it, the broker cannot recognize a listed
+peripheral once its address changes.
 
 ## Classic devices
 
@@ -216,7 +239,7 @@ Windows is told of four classic buffers of the adapter's own size, up to 1021 by
 - Sharing starts only when at least one LE peripheral is listed, even if only classic devices are used.
 - Any program on this PC can connect to the USB/IP port and see that a virtual controller is there. Only the usbip-win2 driver can attach the controller. BlueCaster refuses all other programs.
 - The virtual controller is attached to Windows once per stack start. After Windows detaches it (`usbip detach`), sharing resumes only at the next stack start.
-- Outside the tested configuration: rotating peripheral addresses, LE Audio sharing, and multiple physical adapters with identical USB IDs.
+- Outside the tested configuration: LE Audio sharing, and multiple physical adapters with identical USB IDs.
 
 ## Other operating systems
 

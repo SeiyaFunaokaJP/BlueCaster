@@ -55,13 +55,13 @@ const ACL_BUFFERS: u16 = 1;
 const ISO_LENGTH: u16 = 960;
 const ISO_BUFFERS: u8 = 64;
 /// Entries of the filter accept list and of the resolving list
-const LIST_SIZE: u8 = 8;
+pub(super) const LIST_SIZE: u8 = 8;
 
 /// Commands answered with success and nothing else
 const SETTERS: &[u16] = &[
     0x0C01, 0x0C16, 0x0C18, 0x0C1A, 0x0C1C, 0x0C1E, 0x0C20, 0x0C26, 0x0C31, 0x0C33, 0x0C45, 0x0C47, 0x0C52, 0x0C63,
-    0x0C7A, 0x2001, 0x2005, 0x2006, 0x2008, 0x2009, 0x200A, 0x200B, 0x200E, 0x2010, 0x2011, 0x2012, 0x202D, 0x202E,
-    0x2031, 0x2035, 0x2039, 0x203C, 0x203D, 0x2041, 0x204E, 0x2074,
+    0x0C7A, 0x2001, 0x2005, 0x2006, 0x2008, 0x2009, 0x200A, 0x200B, 0x200E, 0x2010, 0x2011, 0x2012, 0x202E, 0x2031,
+    0x2035, 0x2039, 0x203C, 0x203D, 0x2041, 0x204E, 0x2074,
 ];
 /// Commands the Core Specification answers with Command Status (their
 /// result comes in a later event); every other one gets Command Complete.
@@ -77,7 +77,6 @@ const STATUS_COMMANDS: &[u16] = &[
 /// HCI error codes
 const UNKNOWN_COMMAND: u8 = 0x01;
 const UNKNOWN_CONNECTION: u8 = 0x02;
-const MEMORY_FULL: u8 = 0x07;
 const INVALID_PARAMETERS: u8 = 0x12;
 
 const OP_INQUIRY: u16 = 0x0401;
@@ -99,9 +98,6 @@ pub(crate) struct VirtualController {
     sync_flow_control: bool,
     /// Standard (0) or interlaced (1)
     inquiry_scan_type: u8,
-    /// Peer identities (address type, address). Nothing is resolved with
-    /// them: the shared peripherals keep their addresses
-    resolving_list: Vec<[u8; 7]>,
     suggested_tx: (u16, u16),
     /// Windows scans: the selected peripherals' advertisements go to it
     pub scanning: bool,
@@ -124,7 +120,6 @@ impl Default for VirtualController {
             host_features: 0,
             sync_flow_control: false,
             inquiry_scan_type: 0,
-            resolving_list: Vec::new(),
             suggested_tx: (27, 328),
             scanning: false,
             extended_scan: false,
@@ -152,7 +147,6 @@ impl VirtualController {
             OP_RESET => {
                 self.inquiry_scan_type = 0;
                 self.class_of_device = [0; 3];
-                self.resolving_list.clear();
                 vec![0]
             }
             _ if SETTERS.contains(&op) => vec![0],
@@ -270,16 +264,10 @@ impl VirtualController {
                 }
                 vec![0]
             }
-            // LE Add Device To, Remove Device From, Clear Resolving List
-            0x2027 => vec![self.add_resolving(p)],
-            0x2028 => vec![self.remove_resolving(p)],
-            0x2029 => {
-                self.resolving_list.clear();
-                vec![0]
-            }
-            // LE Read Peer / Local Resolvable Address: none is ever in use
-            // here, which the Core Specification answers with this error
-            0x202B | 0x202C => [&[UNKNOWN_CONNECTION][..], &[0; 6]].concat(),
+            // LE Read Local Resolvable Address: this controller has none,
+            // which the Core Specification answers with this error. The
+            // rest of the resolving list is the broker's
+            0x202C => [&[UNKNOWN_CONNECTION][..], &[0; 6]].concat(),
             // LE Read Maximum Data Length: 27 / 10000 µs both ways
             0x202F => vec![0, 0x1B, 0x00, 0x10, 0x27, 0x1B, 0x00, 0x10, 0x27],
             // LE Read PHY: 1M both ways
@@ -315,29 +303,6 @@ impl VirtualController {
         }
     }
 
-    /// Identity address type, identity address, then both IRKs
-    fn add_resolving(&mut self, p: &[u8]) -> u8 {
-        let Some(&identity) = p.first_chunk::<7>().filter(|_| p.len() == 39) else { return INVALID_PARAMETERS };
-        if !self.resolving_list.contains(&identity) {
-            if self.resolving_list.len() >= usize::from(LIST_SIZE) {
-                return MEMORY_FULL;
-            }
-            self.resolving_list.push(identity);
-        }
-        0
-    }
-
-    fn remove_resolving(&mut self, p: &[u8]) -> u8 {
-        let Ok(identity) = <[u8; 7]>::try_from(p) else { return INVALID_PARAMETERS };
-        match self.resolving_list.iter().position(|i| *i == identity) {
-            Some(at) => {
-                self.resolving_list.remove(at);
-                0
-            }
-            None => UNKNOWN_CONNECTION,
-        }
-    }
-
     /// xorshift64*: LE Rand needs no more (Windows takes its keys from its
     /// own generator)
     fn next_rand(&mut self) -> u64 {
@@ -352,7 +317,7 @@ impl VirtualController {
 
 /// AES-128 of LE Encrypt's parameters: HCI has the octets in the reverse of
 /// the cipher's order
-fn encrypt(p: &[u8]) -> Option<[u8; 16]> {
+pub(super) fn encrypt(p: &[u8]) -> Option<[u8; 16]> {
     let mut p = <[u8; 32]>::try_from(p).ok()?;
     p[..16].reverse();
     p[16..].reverse();
@@ -541,9 +506,7 @@ mod tests {
         (0x2023, "", "001b004801"),
         (0x2024, "fb004808", "00"),
         (0x2023, "", "00fb004808"),
-        (0x2029, "", "00"),
         (0x202A, "", "0008"),
-        (0x202D, "01", "00"),
         (0x202E, "8403", "00"),
         (0x202F, "", "001b0010271b001027"),
         (0x2030, "4000", "0040000101"),
@@ -790,29 +753,6 @@ mod tests {
         let want = hex("00 5ac5b47080b7cdd830047b6ad8e0c469");
         assert_eq!(c.command(&cmd(0x2017, &format!("{key}{plain}"))), vec![complete_with(0x2017, &want)]);
         assert_eq!(c.command(&cmd(0x2017, key)), vec![complete_with(0x2017, &[0x12])]);
-    }
-
-    #[test]
-    fn resolving_list() {
-        let mut c = VirtualController::default();
-        let mut send = |op, params: &str| c.command(&cmd(op, params))[0][6];
-        let irks = "00".repeat(32);
-        let device = |n: u8| format!("00{n:02x}bbccddeeff");
-        for n in 0..LIST_SIZE {
-            assert_eq!(send(0x2027, &(device(n) + &irks)), 0);
-        }
-        assert_eq!(send(0x2027, &(device(0) + &irks)), 0);
-        assert_eq!(send(0x2027, &(device(8) + &irks)), MEMORY_FULL);
-        assert_eq!(send(0x2028, &device(3)), 0);
-        assert_eq!(send(0x2028, &device(3)), UNKNOWN_CONNECTION);
-        assert_eq!(send(0x2027, &(device(8) + &irks)), 0);
-        assert_eq!(send(0x202B, &device(8)), UNKNOWN_CONNECTION);
-        assert_eq!(send(0x202C, &device(8)), UNKNOWN_CONNECTION);
-        assert_eq!(send(0x2029, ""), 0);
-        assert_eq!(send(0x2028, &device(8)), UNKNOWN_CONNECTION);
-        assert_eq!(send(0x2027, &(device(1) + &irks)), 0);
-        assert_eq!(send(OP_RESET, ""), 0);
-        assert_eq!(send(0x2028, &device(1)), UNKNOWN_CONNECTION);
     }
 
     #[test]

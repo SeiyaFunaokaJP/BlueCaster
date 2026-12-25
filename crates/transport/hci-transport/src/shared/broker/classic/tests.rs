@@ -152,10 +152,6 @@ impl Rig {
         self.io.phy.clear();
     }
 
-    fn told(&mut self) -> Vec<Vec<u8>> {
-        std::mem::take(&mut self.io.guest)
-    }
-
     fn adapter_got(&mut self) -> Vec<Vec<u8>> {
         std::mem::take(&mut self.io.phy)
     }
