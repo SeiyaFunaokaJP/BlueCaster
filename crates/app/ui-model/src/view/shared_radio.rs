@@ -552,7 +552,7 @@ mod tests {
         assert!(!sharing_on(&Settings { shared_radio_peers: vec![], ..sharing() }));
         // Windows sees all devices: none has to be listed
         assert!(sharing_on(&Settings { shared_radio_peers: vec![], shared_radio_all: true, ..sharing() }));
-        // Offered in developer mode with Features > Peripherals, as the
+        // Offered in developer mode with Choose tools > Peripherals, as the
         // core applies it
         assert!(shared_radio_offered(&sharing()));
         assert!(!shared_radio_offered(&Settings { developer_mode: false, ..sharing() }));
