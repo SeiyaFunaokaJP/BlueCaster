@@ -40,6 +40,13 @@ two debug peers against each other.
   - share-incoming-audio: both while BlueCaster streams to a headset
   - share-incoming-headset: BlueCaster's headset connects by itself, and plays,
     while the stand-in takes connections and can be found
+  - share-unlisted: an LE device that is not listed: the stand-in neither finds
+    nor connects to it
+  - share-discover: nothing listed, and Windows may see all peripherals: the
+    stand-in finds that device, pairs and connects it again
+  - share-discover-audio: the same beside a stream to a headset, after 200
+    devices that advertise as fast as they can. The stand-in gets some of the
+    reports only, and the audio goes on
   - share-gaps: the virtual controller answers every command, also those it
     does not support
     The share cases need a debug build (--shared-radio-emu)
@@ -85,6 +92,9 @@ CASES = {
     'share-incoming-push': (None, 0, ['--shared-radio-emu']),
     'share-incoming-audio': (None, 0, ['--shared-radio-emu']),
     'share-incoming-headset': (None, 0, ['--shared-radio-emu']),
+    'share-unlisted': (None, 0, ['--shared-radio-emu']),
+    'share-discover': (None, 0, ['--shared-radio-emu']),
+    'share-discover-audio': (None, 0, ['--shared-radio-emu']),
     'share-gaps': (None, 0, ['--shared-radio-emu']),
 }
 # case: (scenario, beside a stream to a headset)
@@ -100,6 +110,9 @@ SHARE_CASES = {
     'share-incoming-push': ('share-incoming-push', False),
     'share-incoming-audio': ('share-incoming-audio', True),
     'share-incoming-headset': ('share-incoming-headset', True),
+    'share-unlisted': ('share-unlisted', False),
+    'share-discover': ('share-discover', False),
+    'share-discover-audio': ('share-discover-audio', True),
     'share-gaps': ('share-gaps', False),
 }
 # More options of the headset and of BlueCaster: here the headset connects by
@@ -115,6 +128,9 @@ HEADSET_ADDRESS = '00:A2:D0:00:00:02'
 STATIC_ADDRESS = 'F0:A2:D0:00:00:21'
 # Of the emulated adapter's 8 buffers (broker/credits.rs)
 WINDOWS_SHARE = 2
+# Of LE devices that are not listed: 50 (broker/nearby.rs), and once as many
+# more at the start
+REPORTS_PER_SECOND = 100
 PUSH_BYTES_PER_SECOND = 30_000
 MAX_AUDIO_GAP_MS = 1000
 NO_RECORD = 'is a test switch of debug builds'
@@ -246,9 +262,26 @@ def most_at_adapter(entries):
     return most
 
 
+def busiest_seconds(entries):
+    """The most LE advertisements the adapter reported in a second, and the most the stand-in got"""
+    heard = [e['ms'] for e in entries if e['from'] == 'controller' and e.get('subevent') in ('0x02', '0x0d')]
+    told = [e['ms'] for e in entries for out in e['out'] if out['to'] == 'windows scan']
+
+    def most(times):
+        first, best = 0, 0
+        for i, t in enumerate(times):
+            while t - times[first] >= 1000:
+                first += 1
+            best = max(best, i - first + 1)
+        return best
+    return most(heard), most(told)
+
+
 def shared_peers(case, clients):
     """The LE devices listed for Windows"""
-    if case.startswith('share-incoming'):
+    if case.startswith('share-discover'):
+        return []
+    if case.startswith('share-incoming') or case == 'share-unlisted':
         return [STATIC_ADDRESS]
     device = clients['device'].do('state')
     if case == 'share-private':
@@ -289,6 +322,7 @@ def run_share(rt, args, case, out, port):
         with open(os.path.join(config, 'settings.json'), 'w', encoding='utf-8') as f:
             json.dump({'debug_mode': True, 'dev_features': {'peripherals': True}, 'shared_radio_enabled': True,
                        'shared_radio_adapter': '1209:0001',     # never opened
+                       'shared_radio_all': case.startswith('share-discover'),
                        'shared_radio_peers': [{'address': a, 'name': ''} for a in shared_peers(case, clients)]}, f)
 
         with open(log_path, 'w', encoding='utf-8') as log:
@@ -311,6 +345,12 @@ def run_share(rt, args, case, out, port):
             if got != sent:
                 at = next((i for i, (g, w) in enumerate(zip(got, sent)) if g != w), min(len(got), len(sent)))
                 failures.append(f'report {at + 1} on: {got[at:at + 3]}, sent {sent[at:at + 3]}')
+            if clients['device'].do('log', kind='crowd_done')['entries']:
+                entries = clients['windows'].do('broker')['entries']
+                heard, told = busiest_seconds(entries)
+                detail += f', up to {heard} advertisements a second, {told} for the stand-in'
+                if heard < 2 * REPORTS_PER_SECOND or not 10 <= told <= REPORTS_PER_SECOND:
+                    failures.append(f'{told} of {heard} advertisements a second went to the stand-in')
             if case in SHARE_PAIRS:
                 remembered = rt.read_text(os.path.join(devices, 'shared_radio_paired.txt')).split()
                 if remembered != [clients['device'].do('state')['address']]:

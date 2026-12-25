@@ -308,6 +308,7 @@ class DebugPeer(Central):
         self.roles = {'hid': ClassicHid(self), 'hogp': LeHid(self)}
         self.rfcomm = self.serving = self.inbox = None
         self.input_lock, self.push_lock = asyncio.Lock(), asyncio.Lock()
+        self.crowd = None       # the task of the command of that name
         self.stay_away = False
         self.scans = None       # (connectable, discoverable) as set_scan has it
         self.finished = asyncio.Event()
@@ -419,6 +420,32 @@ class DebugPeer(Central):
         if role == 'hogp' and r.address_kind != 'public':
             address = self.device.random_address.to_string(False)
         return {'role': role, 'address': address}
+
+    async def cmd_crowd(self, devices=200, seconds=5):
+        """Advertises as that many LE devices in turn, as fast as it can, and tells with the event crowd_done"""
+        if self.roles['hogp'].active:
+            raise CommandError('stop the role hogp first')
+        d = self.device
+        await quietly(d.stop_advertising())
+
+        async def advertise():
+            loop = asyncio.get_running_loop()
+            sent, until = 0, loop.time() + seconds
+            await d.send_sync_command(hci.HCI_LE_Set_Advertising_Parameters_Command(
+                advertising_interval_min=0x4000, advertising_interval_max=0x4000,
+                advertising_type=hci.HCI_LE_Set_Advertising_Parameters_Command.AdvertisingType.ADV_IND,
+                own_address_type=hci.OwnAddressType.RANDOM, peer_address_type=0, peer_address=hci.Address.ANY,
+                advertising_channel_map=7, advertising_filter_policy=0))
+            await d.send_sync_command(hci.HCI_LE_Set_Advertising_Data_Command(advertising_data=b'\x02\x01\x06'))
+            while loop.time() < until:
+                address = hci.Address((sent % devices).to_bytes(5, 'little') + b'\xC1', hci.Address.RANDOM_DEVICE_ADDRESS)
+                await d.send_sync_command(hci.HCI_LE_Set_Random_Address_Command(random_address=address))
+                await d.send_sync_command(hci.HCI_LE_Set_Advertising_Enable_Command(advertising_enable=1))
+                await d.send_sync_command(hci.HCI_LE_Set_Advertising_Enable_Command(advertising_enable=0))
+                sent += 1
+            self.record.event('crowd_done', devices=devices, advertisements=sent)
+        self.crowd = asyncio.ensure_future(advertise())
+        return {'devices': devices}
 
     async def cmd_stop_role(self, role):
         """Stops being one, and closes its channels or link"""
