@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::classic_smp::LeKeys;
 use crate::hci::{command as cmd, error, event as ev};
 use crate::host::Then;
 use crate::keys::PeerKeys;
@@ -14,6 +15,7 @@ pub(crate) struct Classic {
     pub(crate) connecting: BTreeMap<Address, Ticket>,
     pub(crate) names: BTreeMap<Address, Ticket>,
     connectable: bool,
+    pub(crate) le_keys: LeKeys,
 }
 
 /// General inquiry (Assigned Numbers, 2.2)
@@ -27,6 +29,12 @@ impl Host {
     pub fn set_visible(&mut self, on: bool) {
         self.classic.connectable = on;
         self.command(cmd::WRITE_SCAN_ENABLE, &[if on { 3 } else { 0 }], Then::Nothing);
+    }
+
+    /// Lets others switch roles and use sniff mode on the links from now on
+    pub fn allow_switch_and_sniff(&mut self) {
+        const SWITCH_AND_SNIFF: u16 = 0x0005;
+        self.command(cmd::WRITE_DEFAULT_LINK_POLICY, &SWITCH_AND_SNIFF.to_le_bytes(), Then::Nothing);
     }
 
     /// How long a page lasts without an answer
