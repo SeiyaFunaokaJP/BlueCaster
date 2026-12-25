@@ -396,13 +396,19 @@ jobs:
       # that fails runs once more on its own at the end; one that then
       # passes is listed as "Passed only when run again" and does not fail
       # the step
-      - name: run_test.py
-        run: >
-          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --jobs 4
-          --bluecaster target/release/bluecaster-core.exe
-          --decoder build/a2dp_decode/Release/bluecaster_decode.exe
-          --out emu-out
-      # The other suites also run when an earlier one failed
+      - name: bluecaster-emu-test codecs
+        # Emulated devices without Python, as in the next step
+        run: |
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-test
+          target/release/bluecaster-emu-test.exe "codecs/*" --jobs 4 --decoder build/a2dp_decode/Release/bluecaster_decode.exe --out emu-out
+      # The other suites also run when an earlier one failed.
+      # The A2DP sink tool (with its child process on a second controller)
+      # and more headphones at once start further stacks and paths
+      - name: bluecaster-emu-test link, scan, multi, sink, b2b
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-test
+          target/release/bluecaster-emu-test.exe "link/*" "scan/*" "multi/*" "sink/*" "b2b/*" --jobs 4 --decoder build/a2dp_decode/Release/bluecaster_decode.exe --out emu-out-rust
       - name: run_test.py --le-audio
         if: ${{ !cancelled() }}
         run: >
@@ -417,12 +423,6 @@ jobs:
           tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --auracast --jobs 4
           --bluecaster target/release/bluecaster-core.exe
           --out emu-out-auracast
-      - name: run_test.py --link
-        if: ${{ !cancelled() }}
-        run: >
-          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --link --jobs 4
-          --bluecaster target/release/bluecaster-core.exe
-          --out emu-out-link
       - name: run_test.py --voice
         if: ${{ !cancelled() }}
         run: >
@@ -430,30 +430,26 @@ jobs:
           --bluecaster target/release/bluecaster-core.exe
           --decoder build/a2dp_decode/Release/bluecaster_decode.exe
           --out emu-out-voice
-      - name: run_test.py --scan --le-pairing --asha
+      - name: run_test.py --le-pairing --asha
         if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $py = 'tools/emu/.venv/Scripts/python.exe'
           $failed = 0
-          foreach ($suite in 'scan', 'le-pairing', 'asha') {
+          foreach ($suite in 'le-pairing', 'asha') {
             & $py tools/emu/run_test.py "--$suite" --jobs 4 --bluecaster target/release/bluecaster-core.exe --out "emu-out-$suite"
             if ($LASTEXITCODE -ne 0) { $failed++ }
           }
           exit $failed
-      # The A2DP sink tool (with its child process on a second controller)
-      # and more headphones at once: both start further stacks and paths
-      - name: run_test.py --sink --multi
+      # The A2DP sink tool as the source of a broadcast
+      - name: run_test.py --sink (Auracast)
         if: ${{ !cancelled() }}
-        shell: pwsh
-        run: |
-          $py = 'tools/emu/.venv/Scripts/python.exe'
-          $failed = 0
-          foreach ($suite in 'sink', 'multi') {
-            & $py tools/emu/run_test.py "--$suite" --jobs 4 --bluecaster target/release/bluecaster-core.exe --decoder build/a2dp_decode/Release/bluecaster_decode.exe --out "emu-out-$suite"
-            if ($LASTEXITCODE -ne 0) { $failed++ }
-          }
-          exit $failed
+        run: >
+          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py
+          --sink relay-auracast relay-auracast-adapter2
+          --bluecaster target/release/bluecaster-core.exe
+          --decoder build/a2dp_decode/Release/bluecaster_decode.exe
+          --out emu-out-sink
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
