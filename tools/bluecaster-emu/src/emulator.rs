@@ -60,7 +60,14 @@ impl Emulator {
         let mut link = Link::new();
         let mut ports = Vec::new();
         for c in args.controllers {
-            let config = Config { secure_connections: c.secure_connections, le: c.le, ..Config::new(c.address) };
+            let usual = Config::new(c.address);
+            let config = Config {
+                secure_connections: c.secure_connections,
+                le: c.le,
+                company: c.company.unwrap_or(usual.company),
+                link_quality: c.link_quality.unwrap_or(usual.link_quality),
+                ..usual
+            };
             let id = link.add(config)?;
             let capture = c.capture.map(|path| {
                 let capture = HciCapture::new();
