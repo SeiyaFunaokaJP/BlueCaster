@@ -462,6 +462,7 @@ impl Host {
             k.long_term_key = pairing.long_term_key;
             k.identity_key = pairing.identity_key.filter(|key| *key != [0; 16]);
         });
+        self.update_resolving_list();
         self.tell(Event::Paired(link));
         self.done(pairing.ticket);
     }
