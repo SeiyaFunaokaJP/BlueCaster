@@ -21,6 +21,9 @@ two debug peers against each other.
     with every report as it was sent (share-typing.json)
   - share-reconnect: a mouse with a random static address is switched off,
     and connects again through the accept list with the keys of its pairing
+  - share-private: the same with a device that has another private address each
+    time. The stand-in gives the virtual controller its key, and gets it by its
+    identity from then on
   - share-audio: share-typing while BlueCaster streams to a headset
   - share-classic-keyboard: the stand-in finds the classic keyboard and mouse
     with an inquiry, pairs and connects; every report arrives as it was sent
@@ -37,8 +40,8 @@ two debug peers against each other.
   - share-incoming-audio: both while BlueCaster streams to a headset
   - share-incoming-headset: BlueCaster's headset connects by itself, and plays,
     while the stand-in takes connections and can be found
-  - share-gaps: what the broker does not pass yet. Passes while that is so.
-    Also checks that the virtual controller answers every command
+  - share-gaps: the virtual controller answers every command, also those it
+    does not support
     The share cases need a debug build (--shared-radio-emu)
 Outputs go to tools/emu/out/<case>/.
 """
@@ -73,6 +76,7 @@ CASES = {
     'peer-dry-run': (None, 0, []),
     'share-typing': (None, 0, ['--shared-radio-emu']),
     'share-reconnect': (None, 0, ['--shared-radio-emu']),
+    'share-private': (None, 0, ['--shared-radio-emu']),
     'share-audio': (None, 0, ['--shared-radio-emu']),
     'share-classic-keyboard': (None, 0, ['--shared-radio-emu']),
     'share-classic-push': (None, 0, ['--shared-radio-emu']),
@@ -87,6 +91,7 @@ CASES = {
 SHARE_CASES = {
     'share-typing': ('share-typing', False),
     'share-reconnect': ('share-reconnect', False),
+    'share-private': ('share-private', False),
     'share-audio': ('share-typing', True),
     'share-classic-keyboard': ('share-classic-keyboard', False),
     'share-classic-push': ('share-classic-push', False),
@@ -241,6 +246,16 @@ def most_at_adapter(entries):
     return most
 
 
+def shared_peers(case, clients):
+    """The LE devices listed for Windows"""
+    if case.startswith('share-incoming'):
+        return [STATIC_ADDRESS]
+    device = clients['device'].do('state')
+    if case == 'share-private':
+        return [device['private_address']]
+    return [device['address'], STATIC_ADDRESS]
+
+
 def run_share(rt, args, case, out, port):
     """device <-> emulated controller <-> bluecaster-core <-> virtual controller <-> stand-in for Windows"""
     name, audio = SHARE_CASES[case]
@@ -274,9 +289,7 @@ def run_share(rt, args, case, out, port):
         with open(os.path.join(config, 'settings.json'), 'w', encoding='utf-8') as f:
             json.dump({'debug_mode': True, 'dev_features': {'peripherals': True}, 'shared_radio_enabled': True,
                        'shared_radio_adapter': '1209:0001',     # never opened
-                       'shared_radio_peers': [{'address': a, 'name': ''} for a in (
-                           [STATIC_ADDRESS] if case.startswith('share-incoming')
-                           else [clients['device'].do('state')['address'], STATIC_ADDRESS])]}, f)
+                       'shared_radio_peers': [{'address': a, 'name': ''} for a in shared_peers(case, clients)]}, f)
 
         with open(log_path, 'w', encoding='utf-8') as log:
             core = subprocess.Popen(

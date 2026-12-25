@@ -16,7 +16,7 @@ import inspect
 import os
 import random
 
-from bumble import hci, rfcomm
+from bumble import crypto, hci, rfcomm
 from bumble import hid as bumble_hid
 from bumble.core import (
     BT_BR_EDR_TRANSPORT,
@@ -221,6 +221,13 @@ class LeHid:
         self.peer, self.active, self.input = peer, False, InputState()
         self.reports, self.connection, self.subscribed = {}, None, set()
         self.address_kind = 'public'
+        self.private_addresses = 0      # how many it has used
+
+    @property
+    def next_private_address(self):
+        """The "private" address it advertises with next"""
+        prand = (0x400001 + self.private_addresses).to_bytes(3, 'little')
+        return hci.Address(crypto.ah(PRIVACY_KEY, prand) + prand, hci.Address.RANDOM_DEVICE_ADDRESS)
 
     @property
     def ready(self):
@@ -250,8 +257,8 @@ class LeHid:
         own = hci.OwnAddressType.PUBLIC
         if self.address_kind != 'public':
             # "private": another one each time, as devices with privacy do
-            address = (hci.Address(STATIC_ADDRESS) if self.address_kind == 'static'
-                       else hci.Address.generate_private_address(PRIVACY_KEY))
+            address = hci.Address(STATIC_ADDRESS) if self.address_kind == 'static' else self.next_private_address
+            self.private_addresses += self.address_kind == 'private'
             device.random_address, own = address, hci.OwnAddressType.RANDOM
             if self.address_kind == 'static':
                 device.static_address = address
@@ -288,6 +295,7 @@ class DebugPeer(Central):
             adapter.host.snooper = PacketLoggerSnooper(capture)
         d = self.device = Device(name=PEER_NAME, host=adapter.host)
         d.classic_enabled = d.le_enabled = True
+        d.irk = PRIVACY_KEY
         d.class_of_device = HID_CLASS_OF_DEVICE | OBJECT_TRANSFER
         d.keystore = JsonKeyStore(None, keys) if keys else MemoryKeyStore()
         # Bonded with Just Works, as a mouse without display or keys pairs
@@ -384,6 +392,7 @@ class DebugPeer(Central):
             'links': [{'address': address_of(c), 'transport': transport_of(c), 'encrypted': bool(c.is_encrypted)}
                       for c in self.device.connections.values()],
             'serving': self.serving, 'files': len(self.inbox.files) if self.inbox else 0,
+            'private_address': self.roles['hogp'].next_private_address.to_string(False),
             'last_seq': self.record.seq,
         }
 

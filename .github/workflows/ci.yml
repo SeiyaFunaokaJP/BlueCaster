@@ -274,7 +274,7 @@ jobs:
       - name: run_test.py --peer (Share with Windows)
         run: >
           tools/emu/.venv/bin/python tools/emu/run_test.py
-          --peer share-typing share-reconnect share-audio share-gaps
+          --peer share-typing share-reconnect share-private share-audio share-gaps
           share-classic-keyboard share-classic-push share-classic-audio
           share-incoming share-incoming-push share-incoming-audio share-incoming-headset
           --bluecaster target/debug/bluecaster-core

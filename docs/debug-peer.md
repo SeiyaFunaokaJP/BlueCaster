@@ -136,16 +136,9 @@ driver, usbip-win2, the adapter's firmware and radio timing.
 
 ### What does not work, and why
 
-`share-gaps` checks the first limitation. The test passes while it exists and
-fails once it is fixed.
-
-1. **LE devices with a changing private address.** The broker recognizes devices
-   by address, so it drops advertisements from these devices. To recognize them,
-   the broker needs the identity key from their pairing. Only Windows has that
-   key.
-2. **New LE devices.** Windows sees only the LE devices on BlueCaster's list, so
+1. **New LE devices.** Windows sees only the LE devices on BlueCaster's list, so
    it cannot find new ones. Classic devices don't need to be on the list.
-3. **Voice.** The broker carries no voice links (SCO).
+2. **Voice.** The broker carries no voice links (SCO).
 
 ### Commands the virtual controller does not support
 
@@ -246,6 +239,7 @@ send `drop` while the peer is typing a long text.
 | `log` | `since`, `dir`, `kind`, `limit` | Returns everything the peer sent, received and noticed |
 | `received` | `since` | Returns only what the peer received |
 | `scan` | `seconds`, `legacy` | Lists the LE devices nearby |
+| `set_resolving` | `on` | Gives the virtual controller the keys of paired LE devices, so that it recognizes them when their address changes. Off by default: the stand-in then recognizes them itself |
 | `inquire` | `seconds` | Lists the classic devices nearby, with their class and services |
 | `open_classic_hid` | `address`, `connect_timeout` | Connects to a classic keyboard or mouse, pairs with it and receives its input |
 | `le_connect` | `address`, `address_type`, `accept_list`, `connect_timeout` | Connects to an LE device. With `accept_list`, waits for the device as Windows waits for a paired one. |
@@ -405,6 +399,7 @@ python tools/emu/run_test.py --peer
 | `peer-lights` | The keyboard lights arrive (test values from `--hid-leds`) | BlueCaster |
 | `share-typing` | A keyboard and mouse reach the stand-in for Windows, report by report | a debug build |
 | `share-reconnect` | A device is switched off and reconnects | a debug build |
+| `share-private` | A device that changes its address pairs, and reconnects by its identity | a debug build |
 | `share-audio` | `share-typing` while BlueCaster streams to a headset | a debug build |
 | `share-classic-keyboard` | The stand-in finds, pairs and uses a classic keyboard and mouse, report by report | a debug build |
 | `share-classic-push` | Files from the stand-in arrive unchanged, in reasonable time and within Windows' share of the buffers | a debug build |
@@ -413,7 +408,7 @@ python tools/emu/run_test.py --peer
 | `share-incoming-push` | A classic device finds the PC and sends files to the stand-in | a debug build |
 | `share-incoming-audio` | Both while BlueCaster streams to a headset | a debug build |
 | `share-incoming-headset` | BlueCaster's headset connects by itself and plays, while the stand-in can be found | a debug build |
-| `share-gaps` | The known gaps in Share with Windows, and whether commands get an answer | a debug build |
+| `share-gaps` | Commands that the virtual controller does not support get an answer | a debug build |
 | `peer-dry-run` | With `--hci-tcp`, the settings cannot send input to Windows | BlueCaster |
 
 For the exact comparison, `--hid-helper-record-file` writes the input to a file

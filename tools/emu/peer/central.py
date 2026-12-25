@@ -101,6 +101,14 @@ class Central:
             self.device.remove_listener('advertisement', seen)
         return {'devices': [{'address': a, **d} for a, d in sorted(found.items())]}
 
+    async def cmd_set_resolving(self, on):
+        """Has its controller recognise paired LE devices that change their address, or not (then it does so itself)"""
+        self.device.address_resolution_offload = bool(on)
+        await self.device.send_sync_command(
+            hci.HCI_LE_Set_Address_Resolution_Enable_Command(address_resolution_enable=int(bool(on))))
+        await self.device.refresh_resolving_list()
+        return {'on': bool(on)}
+
     async def cmd_inquire(self, seconds=5):
         """Lists the classic devices that answer an inquiry"""
         found = {}
