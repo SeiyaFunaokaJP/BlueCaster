@@ -151,7 +151,7 @@ need someone signed in to the guest, because Windows plays silence until then.
 | `abandon` | Exits with reads pending |
 | `meter <seconds>` | Shows the loudest sample any program plays |
 | `cycle <times>` | Opens, starts, stops, resets and closes streams of every kind |
-| `stalls <seconds>` | Shows how often the PC itself stands still. Needs no audio device |
+| `stalls <seconds>` | Shows how often the PC itself stalls. Needs no audio device |
 
 With several cables, set `AUDIO_CHECK_CABLE` to the number of the one to test. To
 run a test on another audio device, set `AUDIO_CHECK_DEVICE` to a part of its
@@ -242,7 +242,7 @@ explains why. Before the cable could wait, event-driven runs of 20 s or more oft
 lost audio in the VM. No sample ever had a wrong value. Some samples arrived too
 late, and the recording had silence or a jump there.
 
-The VM itself stands still at times. `audio-check stalls` measures this without
+The VM itself stalls at times. `audio-check stalls` measures this without
 any audio. Each time, all four processors stop together.
 
 | `stalls` | 10 ms or more | Longest |
@@ -256,7 +256,7 @@ VM stalls for longer. The VM also stalls without the driver.
 
 **The cause of the losses:** we compared each loss with the stalls just before it.
 In the old version, 349 of 351 losses came within 40 ms after a stall of 3 ms or
-more. Between 50 and 63 % of all moments are that close to such a stall anyway.
+more. Between 50 and 63 % of all moments fall within 40 ms of such a stall anyway.
 However, most losses came less than 1 ms after a stall. The stalls were the trigger.
 The mistake was ours: the cable's clock kept running past audio that was not written
 or read yet.
