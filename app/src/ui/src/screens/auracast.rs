@@ -105,6 +105,9 @@ pub struct Auracast {
     /// broadcast's receivers do (auracast.receivers, read every second)
     candidates: Vec<AuracastReceiverCandidate>,
     live_receivers: Vec<AuracastReceiverStatus>,
+    /// Rear channels (5.1 on two adapters) still to be confirmed by hand
+    /// before the front starts (auracast.receivers' waiting)
+    waiting: Vec<String>,
     /// The receivers chosen, or those of the broadcast running: state,
     /// outputs, own volume, Reconnect
     rx_list: Entity<ReceiverList>,
@@ -234,9 +237,13 @@ impl Auracast {
                 if let Ok(r) = task.await {
                     let gone = this
                         .update(cx, |this, cx| {
-                            if this.candidates != r.candidates || this.live_receivers != r.live {
+                            if this.candidates != r.candidates
+                                || this.live_receivers != r.live
+                                || this.waiting != r.waiting
+                            {
                                 this.candidates = r.candidates;
                                 this.live_receivers = r.live;
+                                this.waiting = r.waiting;
                                 cx.notify();
                             }
                         })
@@ -262,6 +269,7 @@ impl Auracast {
             seen_source: None,
             candidates: Vec::new(),
             live_receivers: Vec::new(),
+            waiting: Vec::new(),
             rx_list: cx.new(|_| ReceiverList::new("auracast-rx", false)),
             classic: None,
             classic_on: false,
@@ -751,11 +759,15 @@ impl Render for Auracast {
         let allowed = snap.settings.dev_debug.auracast_control_receivers.clone();
         let apart = snap.settings.dev_debug.auracast_set_volume_apart;
         let sync = snap.settings.dev_debug.auracast_sync_master_volume;
+        let wait = snap.settings.dev_debug.auracast_wait_channels.clone();
+        let waiting = self.waiting.clone();
         self.rx_list.update(cx, |l, cx| {
             l.set_apart(apart, cx);
             l.set_sync(sync, cx);
             l.set(rows, live, cx);
             l.set_allowed(&allowed, cx);
+            l.set_wait(&wait, cx);
+            l.set_waiting(&waiting, cx);
         });
 
         let start = ui::button(

@@ -103,6 +103,7 @@ pub fn access(m: &Method) -> Access {
         | Method::AuracastMuteReceiver { .. }
         | Method::AuracastSetReceiverVolume { .. }
         | Method::AuracastAnnounce { .. }
+        | Method::AuracastConfirmReceiver { .. }
         | Method::AuracastSetFollowVolume { .. }
         | Method::AuracastFollowVolume
         | Method::AuracastVolume

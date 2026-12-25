@@ -1605,6 +1605,11 @@ pub struct AuracastReceiverStatus {
 pub struct AuracastReceivers {
     pub candidates: Vec<AuracastReceiverCandidate>,
     pub live: Vec<AuracastReceiverStatus>,
+    /// 5.1 on two adapters: rear channels ("SUB", ...) with no assistant still
+    /// to be confirmed (auracast.confirm_receiver) before the front starts;
+    /// empty when nothing is being waited for
+    #[serde(default)]
+    pub waiting: Vec<String>,
 }
 
 /// Classic surround (developer mode): 4.0 over A2DP, the front TWS pair on
@@ -2450,6 +2455,11 @@ pub struct DevDebug {
     /// PC's player while a broadcast runs; the others' are ignored
     #[serde(default)]
     pub auracast_control_receivers: Vec<String>,
+    /// Auracast (5.1 on two adapters): channels ("SUB", ...) with no assistant
+    /// whose speaker is tuned by hand; the front (second) broadcast waits until
+    /// each is confirmed (auracast.confirm_receiver) so it catches the rear
+    #[serde(default)]
+    pub auracast_wait_channels: Vec<String>,
     /// Auracast: each earbud of a set (one receiver each) has its own
     /// volume; off: a set's earbuds move together
     #[serde(default)]
@@ -4296,6 +4306,12 @@ pub enum Method {
     /// another channel.
     #[serde(rename = "auracast.announce")]
     AuracastAnnounce { channel: String, rate: u32, pcm: String },
+    /// -> bool: confirms by hand that the "dumb" speaker of rear `channel`
+    /// ("SUB", ...) has caught the rear broadcast, so the front (second)
+    /// broadcast of a 5.1 on two adapters may start once every waited-for
+    /// channel is confirmed. false: that channel was not being waited for
+    #[serde(rename = "auracast.confirm_receiver")]
+    AuracastConfirmReceiver { channel: String },
     /// -> bool: the running broadcast takes another quality and latency in
     /// place (`quality`, `rear_quality`, `latency` as for
     /// stream.start_broadcast): its advertising stays, its BIGs are set up

@@ -20,7 +20,10 @@ use bt_api::{Adapter, Host};
 use le_audio::broadcast::{self, BroadcastConfig, BroadcastLayout};
 use serde::{Deserialize, Serialize};
 
-pub use auracast::rear::{REAR_WAIT, RearState, expect_rear, one_stream, own_part, own_part_of_change, rear_state};
+pub use auracast::rear::{
+    REAR_WAIT, RearState, arm_gate, confirm_gate, expect_rear, gate_pending, one_stream, own_part, own_part_of_change,
+    rear_state,
+};
 pub(crate) use auracast::rear::{WireConfig, rear_ended, set_rear, wanted_rear};
 
 use crate::le_stream::{LeAudioPath, LeAudioTo, le_silence_set};

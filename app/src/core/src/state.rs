@@ -978,6 +978,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             auracast_keep_big_with_links: s.dev_debug.auracast_keep_big_with_links,
             auracast_check_receivers: s.dev_debug.auracast_check_receivers,
             auracast_control_receivers: s.dev_debug.auracast_control_receivers.clone(),
+            auracast_wait_channels: s.dev_debug.auracast_wait_channels.clone(),
             auracast_set_volume_apart: s.dev_debug.auracast_set_volume_apart,
             auracast_sync_master_volume: s.dev_debug.auracast_sync_master_volume,
             le_buffer_margin: s.dev_debug.le_buffer_margin,
@@ -1089,6 +1090,7 @@ fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
     d.auracast_keep_big_with_links = b.auracast_keep_big_with_links;
     d.auracast_check_receivers = b.auracast_check_receivers;
     d.auracast_control_receivers = b.auracast_control_receivers.clone();
+    d.auracast_wait_channels = b.auracast_wait_channels.clone();
     d.auracast_set_volume_apart = b.auracast_set_volume_apart;
     d.auracast_sync_master_volume = b.auracast_sync_master_volume;
     d.le_buffer_margin = b.le_buffer_margin;
@@ -1297,6 +1299,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         auracast_keep_big_with_links: s.dev_debug.auracast_keep_big_with_links,
         auracast_check_receivers: s.dev_debug.auracast_check_receivers,
         auracast_control_receivers: s.dev_debug.auracast_control_receivers.clone(),
+        auracast_wait_channels: s.dev_debug.auracast_wait_channels.clone(),
         auracast_set_volume_apart: s.dev_debug.auracast_set_volume_apart,
         auracast_sync_master_volume: s.dev_debug.auracast_sync_master_volume,
         le_buffer_margin: s.dev_debug.le_buffer_margin.map(|m| m.min(7)),
@@ -2327,6 +2330,28 @@ fn assistant_jobs(
     Ok(jobs)
 }
 
+/// The rear channels (5.1 on two adapters) the front broadcast waits to be
+/// confirmed before it starts: those marked to wait (`wait`,
+/// settings.auracast_wait_channels) that have no assistant receiver chosen
+/// for them (`b.receivers`) and belong to the rear half (group 0 of the
+/// layout's BIS). Empty: nothing holds the front.
+fn gate_wait_channels(b: &BroadcastStream, req: &StreamRequest, wait: &[String]) -> Vec<String> {
+    if wait.is_empty() {
+        return Vec::new();
+    }
+    let layout = req.le.as_ref().and_then(|l| l.broadcast.as_ref()).map(|b| b.layout).unwrap_or_default();
+    let map = layout.bis_map();
+    let assigned: Vec<&String> = b.receivers.iter().flat_map(|r| &r.channels).collect();
+    wait.iter()
+        .filter(|c| !assigned.iter().any(|a| a.eq_ignore_ascii_case(c)))
+        .filter(|c| {
+            bluecaster_core::auracast_assist::channel_source(c)
+                .is_some_and(|src| map.iter().any(|(g, _, s)| *g == 0 && *s == src))
+        })
+        .cloned()
+        .collect()
+}
+
 /// A line of an Auracast assistant for the log: each receiver's address
 /// (`receivers`, in their order) as its number ("#1"), and no other address
 /// (the broadcast's own in a Broadcast Receive State)
@@ -2398,6 +2423,9 @@ fn auracast_receivers(
                 muted: r.muted,
             })
             .collect(),
+        // The rear channels (5.1 on two adapters) still to be confirmed by
+        // hand before the front starts
+        waiting: bluecaster_core::surround_rear::gate_pending(),
     }
 }
 
@@ -5781,6 +5809,15 @@ impl CoreState {
         // for before the stream starts (it waits for the rear)
         let rear = self.rear_apart(&req);
         let start = bluecaster_core::surround_rear::expect_rear(rear.is_some());
+        // 5.1 on two adapters: the front (second) broadcast waits until each
+        // hand-tuned rear channel (no assistant) is confirmed, so a "dumb"
+        // speaker catches the rear's BIS and not the front's
+        let wait = if rear.is_some() {
+            gate_wait_channels(b, &req, &settings.dev_debug.auracast_wait_channels)
+        } else {
+            Vec::new()
+        };
+        bluecaster_core::surround_rear::arm_gate(wait);
         self.begin_stream(req, None);
         self.start_assistants(jobs, rear.map(|(spec, wire)| (spec, wire, start)));
         Ok(())
@@ -6287,6 +6324,8 @@ impl CoreState {
     /// still connects the session again (the console's user changed)
     pub(crate) fn end_stream(&self) {
         *self.manual_disconnect.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        // No front to hold any more: drop any rear channels left to confirm
+        bluecaster_core::surround_rear::arm_gate(Vec::new());
         let service = self.service.clone();
         let ticket = service.ticket();
         // The receivers are told first, while the broadcast is still up
@@ -7450,6 +7489,15 @@ impl CoreState {
                     }
                 );
                 Ok(Value::Bool(on))
+            }
+            Method::AuracastConfirmReceiver { channel } => {
+                self.developer_only()?;
+                let was = bluecaster_core::surround_rear::confirm_gate(&channel);
+                tracing::info!(
+                    "IPC: auracast.confirm_receiver {channel}: {}",
+                    if was { "confirmed" } else { "not a channel being waited for" }
+                );
+                Ok(Value::Bool(was))
             }
             Method::AuracastSetReceiverVolume { address, volume } => {
                 self.developer_only()?;

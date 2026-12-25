@@ -88,6 +88,46 @@ pub fn rear_ended(start: u64) {
     }
 }
 
+/// 5.1 on two adapters (e.g. 1.1 + 4.0, 2.1 + 3.0): rear channels ("SUB",
+/// ...) whose speaker has no assistant and is tuned by hand, still to be
+/// confirmed before the front (second) broadcast starts. The rear is up
+/// first; holding the front until these are confirmed keeps a "dumb"
+/// speaker on the rear's BIS instead of catching the front's.
+static GATE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Arms the gate for a broadcast about to start: each of `channels` must be
+/// confirmed (by hand) before the front starts. An empty list lets the
+/// front start as soon as the rear is up (the behaviour without the gate).
+pub fn arm_gate(channels: Vec<String>) {
+    let mut g = GATE.lock().unwrap_or_else(|e| e.into_inner());
+    if !channels.is_empty() {
+        tracing::info!(target: LOG_TARGET, "Auracast: the front waits for {} hand-tuned channel(s)", channels.len());
+    }
+    *g = channels;
+}
+
+/// A waited-for channel is confirmed by hand. Returns whether it was one.
+pub fn confirm_gate(channel: &str) -> bool {
+    let mut g = GATE.lock().unwrap_or_else(|e| e.into_inner());
+    let before = g.len();
+    g.retain(|c| !c.eq_ignore_ascii_case(channel));
+    let was = before != g.len();
+    if was {
+        tracing::info!(target: LOG_TARGET, "Auracast: a hand-tuned channel is confirmed, {} left", g.len());
+    }
+    was
+}
+
+/// The channels still to be confirmed before the front starts (empty: none)
+pub fn gate_pending() -> Vec<String> {
+    GATE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// No channel is left to confirm
+fn gate_ready() -> bool {
+    GATE.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+}
+
 /// What this adapter broadcasts of `config`: with the rear apart, the
 /// front once the rear is up (waits for it, at most [`REAR_WAIT`], while
 /// `stopped` says no); `config` as it is otherwise. Err: the rear did not
@@ -102,15 +142,20 @@ pub fn own_part(config: &BroadcastConfig, stopped: &dyn Fn() -> bool) -> Result<
     loop {
         match rear_state() {
             None => return Ok(one()),
-            Some(RearState::Up) => return Ok(front),
+            // The rear is up: start the front once every hand-tuned channel
+            // has been confirmed (gate_ready). No time limit on that wait —
+            // it is the user's to answer — only on the rear coming up.
+            Some(RearState::Up) if gate_ready() => return Ok(front),
+            Some(RearState::Up) => {}
             Some(RearState::Failed(why)) => return Err(format!("the rear on the second adapter: {why}")),
-            Some(RearState::Starting) => {}
+            Some(RearState::Starting) => {
+                if Instant::now() > until {
+                    return Err("the rear on the second adapter did not start in time".into());
+                }
+            }
         }
         if stopped() {
             return Ok(front);
-        }
-        if Instant::now() > until {
-            return Err("the rear on the second adapter did not start in time".into());
         }
         std::thread::sleep(Duration::from_millis(100));
     }
