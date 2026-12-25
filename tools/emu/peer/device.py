@@ -520,8 +520,10 @@ class DebugPeer(Central):
             raise CommandError('no such link')
         return links
 
-    async def cmd_disconnect(self, address=None, transport=None):
+    async def cmd_disconnect(self, address=None, transport=None, may_be_gone=False):
         """Closes the channels, then the link (default: every link)"""
+        if may_be_gone and not self.device.connections:
+            return {'links': 0}
         links = self._links(address, transport)
         for c in links:
             role = self.roles['hid' if transport_of(c) == 'classic' else 'hogp']

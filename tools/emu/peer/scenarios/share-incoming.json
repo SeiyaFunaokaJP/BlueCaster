@@ -5,7 +5,7 @@
     {"peer": "device", "do": "start_role", "role": "hid", "save": "device"},
     {"comment": "The stand-in takes connections but cannot be found: its user adds no device", "peer": "windows", "do": "set_scan", "connectable": true, "discoverable": false},
     {"comment": "BlueCaster gets the device, and has no keyboard host here", "peer": "device", "do": "connect", "address": "00:A2:D0:00:00:01", "connect_timeout": 5, "expect_error": "the control channel"},
-    {"peer": "device", "do": "disconnect"},
+    {"comment": "BTstack ends a link without channels after ten seconds", "peer": "device", "do": "disconnect", "may_be_gone": true},
     {"peer": "windows", "do": "broker", "count_only": true, "expect": {"events": {"0x04": {"bluecaster": 1, "windows": 0}}}},
     {"peer": "windows", "do": "open_classic_hid", "address": "${device.address}", "expect": {"encrypted": true}},
     {"peer": "device", "wait": "ready"},

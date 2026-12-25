@@ -225,7 +225,7 @@ send `drop` while the peer is typing a long text.
 | `stop_role` | `role` | Stops that role |
 | `crowd` | `devices`, `seconds` | Advertises as many LE devices in turn, as fast as possible. The event `crowd_done` marks the end. |
 | `connect` | `address`, `encrypt`, `connect_timeout` | Connects the classic keyboard and mouse to a PC. An LE keyboard waits for the PC instead. |
-| `disconnect` | `address`, `transport` | Closes the channels, then the link |
+| `disconnect` | `address`, `transport`, `may_be_gone` | Closes the channels, then the link. With `may_be_gone`, it is not an error if no link is left. |
 | `drop` | `address`, `transport`, `stay_away` | Ends the link immediately, even with keys held. With `stay_away`, the peer cannot be reached until the next `start_role`. |
 | `type` | `text` or `keys`, `gap` | Presses and releases each key |
 | `key_down`, `key_up` | `key` | Holds or releases a key. `key_up` without a key releases all of them. |
