@@ -88,6 +88,19 @@ pub fn comparison_number(u: &[u8], v: &[u8], na: &[u8; 16], nb: &[u8; 16]) -> u3
     u32::from_be_bytes([a, b, c, d]) % 1_000_000
 }
 
+/// The LE long term key made from a link key (2.4.2.5): with h7 if both sides
+/// know it (CT2), else with h6
+pub fn long_term_key_from(link_key: &[u8; 16], h7: bool) -> [u8; 16] {
+    let between = if h7 {
+        let mut salt = [0; 16];
+        salt[12..].copy_from_slice(b"tmp2");
+        cmac(&salt, &[link_key])
+    } else {
+        cmac(link_key, &[b"tmp2"])
+    };
+    cmac(&between, &[b"brle"])
+}
+
 /// The hash in a private address (ah)
 fn address_hash(key: &[u8; 16], random: [u8; 3]) -> [u8; 3] {
     let mut block = [0; 16];
@@ -154,6 +167,16 @@ mod tests {
     fn numbers_to_compare() {
         let number = comparison_number(&hex::<32>(U), &hex::<32>(V), &hex(N1), &hex(N2));
         assert_eq!(number, 0x2f9e_d5ba % 1_000_000);
+    }
+
+    #[test]
+    fn keys_from_link_keys() {
+        // h6 and h7, of which the key is made
+        let key = hex("ec0234a357c8ad05341010a60a397d9b");
+        assert_eq!(cmac(&key, &[b"lebr"]), hex("2d9ae102e76dc91ce8d3a9e280b16399"));
+        let salt = hex("000000000000000000000000746D7031");
+        assert_eq!(cmac(&salt, &[&key]), hex("fb173597c6a3c0ecd2998c2a75a57011"));
+        assert_ne!(long_term_key_from(&key, true), long_term_key_from(&key, false));
     }
 
     #[test]

@@ -45,6 +45,7 @@ mod cid {
     pub const ATT: u16 = 0x0004;
     pub const LE_SIGNALLING: u16 = 0x0005;
     pub const SMP: u16 = 0x0006;
+    pub const CLASSIC_SMP: u16 = 0x0007;
 }
 
 mod code {
@@ -240,6 +241,7 @@ impl Host {
             (cid::LE_SIGNALLING, true) => _ = self.on_le_signal(handle, payload),
             (cid::ATT, true) => self.on_att(handle, payload),
             (cid::SMP, true) => self.on_smp(handle, payload),
+            (cid::CLASSIC_SMP, false) => self.on_classic_smp(handle, payload),
             (_, false) => {
                 let found = self.channels.iter().find(|(_, c)| c.link == handle && c.local == cid);
                 if let Some((&id, channel)) = found {
@@ -263,7 +265,8 @@ impl Host {
     }
 
     pub(crate) fn send_smp(&mut self, handle: u16, pdu: &[u8]) {
-        self.send_frame(handle, cid::SMP, pdu);
+        let le = self.links.get(&handle).is_some_and(|l| l.link.le);
+        self.send_frame(handle, if le { cid::SMP } else { cid::CLASSIC_SMP }, pdu);
     }
 
     fn next_identifier(&mut self, handle: u16) -> u8 {
@@ -355,11 +358,13 @@ impl Host {
             code::ECHO_REQUEST => self.signal_bytes(handle, code::ECHO_RESPONSE, identifier, data),
             code::INFORMATION_REQUEST => {
                 let kind = r.u16()?;
+                // Signalling, and SMP if this side gives LE keys here
+                let fixed = 1 << cid::SIGNALLING | u8::from(self.lists_classic_smp()) << cid::CLASSIC_SMP;
                 let answer: &[u8] = match kind {
                     // Extended features: fixed channels
                     2 => &[2, 0, 0, 0, 0x80, 0, 0, 0],
-                    // Which ones: signalling
-                    3 => &[3, 0, 0, 0, 0x02, 0, 0, 0, 0, 0, 0, 0],
+                    // Which ones
+                    3 => &[3, 0, 0, 0, fixed, 0, 0, 0, 0, 0, 0, 0],
                     _ => &[kind as u8, (kind >> 8) as u8, 1, 0],
                 };
                 self.signal_bytes(handle, code::INFORMATION_RESPONSE, identifier, answer);

@@ -554,6 +554,8 @@ impl Application for Peer {
             Event::Notified { link, handle, value } => {
                 self.central.on_notification(&mut self.record, link.handle, handle, &value);
             }
+            // It lists no channel for them
+            Event::LeKeysAsked(_) | Event::LeKeysMade { .. } | Event::LeKeysFailed { .. } => {}
             Event::Problem(problem) => self.event("problem", json!({"error": problem})),
         }
     }
