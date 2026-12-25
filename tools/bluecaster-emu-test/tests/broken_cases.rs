@@ -311,6 +311,11 @@ fn with_the_real_programs() {
     println!("one packet lost: {:#?}", outcome.failures);
     assert!(outcome.failures.iter().any(|f| f.starts_with("received: RTP")), "{:?}", outcome.failures);
     assert!(outcome.failures.iter().any(|f| f.contains("packets /")), "{:?}", outcome.failures);
+    assert!(
+        options.python_headset || outcome.failures.iter().any(|f| f.starts_with("the headphones counted [")),
+        "{:?}",
+        outcome.failures
+    );
 
     // Another codec than the case expects
     let mut other = sbc.clone();
