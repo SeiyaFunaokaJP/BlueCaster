@@ -4028,13 +4028,6 @@ pub enum Method {
         #[ts(optional = nullable)]
         #[serde(default)]
         leave_receivers: Option<bool>,
-        /// Quick restart: do not arm the wait gate, so both broadcasts of a
-        /// 5.1-on-two-adapters start together without a hand-confirm (the
-        /// hand-tuned speakers already caught their channel on the first run).
-        /// Not remembered as the last start.
-        #[ts(optional = nullable)]
-        #[serde(default)]
-        no_wait: Option<bool>,
     },
     /// AVRCP absolute volume 0..127; while broadcasting, the broadcast's
     /// level
@@ -4352,6 +4345,12 @@ pub enum Method {
     /// `follow_volume`), as kept for the next broadcast
     #[serde(rename = "auracast.follow_volume")]
     AuracastFollowVolume,
+    /// Quick restart: the running broadcast is set up again in place (like
+    /// auracast.set_quality, but with no change), so a 5.1-on-two-adapters
+    /// re-syncs its front and rear without dropping the receivers. True when
+    /// a broadcast was streaming to take it. Developer mode.
+    #[serde(rename = "auracast.restart")]
+    AuracastRestart,
     /// -> u8: the broadcast's level (0..127), as last set and kept across
     /// restarts: the next broadcast starts at it
     #[serde(rename = "auracast.volume")]

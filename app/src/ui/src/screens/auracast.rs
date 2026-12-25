@@ -541,43 +541,18 @@ impl Auracast {
         .detach();
     }
 
-    /// Quick restart: start the broadcast again at once, without the wait
-    /// gate (no_wait), so both broadcasts of a 5.1-on-two-adapters come up
-    /// together and in sync — the hand-tuned speakers already caught their
-    /// channel on the first run, so there is no one to wait for. Replaces
-    /// the running broadcast in place (no separate stop).
+    /// Quick restart: the running broadcast is set up again in place, with no
+    /// change (auracast.restart, like set_quality) — a 5.1-on-two-adapters
+    /// re-syncs its front and rear BIGs without dropping the receivers' links,
+    /// to clear the drift a long wait left between the two broadcasts.
     fn restart(&mut self, cx: &mut Context<Self>) {
-        if self.classic_on {
+        let st = self.stream(cx);
+        if self.classic_on || !self.session.read(cx).s.live(&st) {
             return;
         }
-        let session = self.session.clone();
-        let sent = self.params_of(&session.read(cx).choices.source, cx);
-        let request = session.update(cx, |s, cx| {
-            s.s.asking = true;
-            s.s.failed = None;
-            s.s.on_air = false;
-            s.s.mine = true;
-            cx.notify();
-            s.choices.start_request(sent)
-        });
-        let mut request = request;
-        if let Method::StreamStartBroadcast { volume, no_wait, .. } = &mut request {
-            *volume = self.volume.read(cx).preset();
-            *no_wait = Some(true);
-        }
-        let task = app::run(app::request::<serde_json::Value>(request, cx), cx);
-        let core = self.core.clone();
-        cx.spawn(async move |_, cx: &mut AsyncApp| {
-            let ok = task.await.is_some();
-            session.update(cx, |s, cx| {
-                if !ok {
-                    s.s.mine = false;
-                }
-                s.s.asking = false;
-                let st = stream_of(&core, cx);
-                s.s.follow(&st);
-                cx.notify();
-            });
+        let task = app::run(app::request::<bool>(Method::AuracastRestart, cx), cx);
+        cx.spawn(async move |_, _cx: &mut AsyncApp| {
+            let _ = task.await;
         })
         .detach();
     }

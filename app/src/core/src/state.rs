@@ -5772,7 +5772,7 @@ impl CoreState {
     }
 
     /// stream.start_broadcast (developer mode)
-    pub fn start_broadcast(&self, b: &BroadcastStream, no_wait: bool) -> Result<(), ErrorInfo> {
+    pub fn start_broadcast(&self, b: &BroadcastStream) -> Result<(), ErrorInfo> {
         self.developer_only()?;
         let settings = self.service.settings();
         let mut req = broadcast_request(b, settings.legacy_max_media_payload())?;
@@ -5812,7 +5812,7 @@ impl CoreState {
         // 5.1 on two adapters: the front (second) broadcast waits until each
         // hand-tuned rear channel (no assistant) is confirmed, so a "dumb"
         // speaker catches the rear's BIS and not the front's
-        let wait = if rear.is_some() && !no_wait {
+        let wait = if rear.is_some() {
             gate_wait_channels(b, &req, &settings.dev_debug.auracast_wait_channels)
         } else {
             Vec::new()
@@ -7144,7 +7144,6 @@ impl CoreState {
                 follow_volume,
                 receivers,
                 leave_receivers,
-                no_wait,
             } => {
                 let b = BroadcastStream {
                     name,
@@ -7179,13 +7178,11 @@ impl CoreState {
                     follow_volume: b.follow_volume,
                     receivers: Some(b.receivers.clone()).filter(|r| !r.is_empty()),
                     leave_receivers: b.leave_receivers.then_some(true),
-                    // A one-time restart, never the remembered start
-                    no_wait: None,
                 };
                 // One broadcast at a time (see StreamStart): starting an
                 // Auracast broadcast stops a running classic surround in full.
                 self.end_classic_for_manual_start().await;
-                self.start_broadcast(&b, no_wait.unwrap_or(false))?;
+                self.start_broadcast(&b)?;
                 self.remember_broadcast(|last| *last = Some(asked));
                 Ok(Value::Null)
             }
@@ -7574,6 +7571,15 @@ impl CoreState {
             Method::AuracastFollowVolume => {
                 self.developer_only()?;
                 Ok(Value::Bool(bluecaster_core::broadcast_volume::follows()))
+            }
+            Method::AuracastRestart => {
+                self.developer_only()?;
+                // Set the running broadcast up again in place, no change (like
+                // auracast.set_quality) — a 5.1-on-two-adapters re-syncs its
+                // front and rear BIGs without dropping the receivers' links.
+                let taken = self.service.change_broadcast(|_le| {});
+                tracing::info!("IPC: auracast.restart: {}", if taken { "taken" } else { "no broadcast streams" });
+                Ok(Value::Bool(taken))
             }
             Method::AuracastVolume => {
                 self.developer_only()?;
