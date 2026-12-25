@@ -129,7 +129,7 @@ chart of the 99th percentile.
 
 ## Classic devices
 
-Windows can search for classic devices, connect to them, pair with them and exchange data. The code is in `shared/broker/classic.rs`. So far only the emulator tests it, with a keyboard and mouse and with file transfers. Nobody has tried it with Windows and a real adapter yet.
+Windows can search for classic devices, connect to them, pair with them and exchange data. The code is in `shared/broker/classic.rs`. So far only the emulator tests it, with a keyboard and mouse and with file transfers, both when Windows connects and when the device does. Nobody has tried it with Windows and a real adapter yet.
 
 **Who owns a device.** The adapter and a classic device have only one link and one link key between them, so each device belongs to either BlueCaster or Windows, with all its profiles. BlueCaster owns every device it is connected or connecting to, and every audio device saved in BlueCaster. Windows can have any other device. If BlueCaster connects to a device that Windows is using, the broker first ends Windows' link to it.
 
@@ -155,20 +155,49 @@ When the broker refuses Windows' Create Connection, the status gives the reason:
 
 If BlueCaster is searching too, Windows gets the results of that search.
 
-**Settings that both sides write.** The virtual controller keeps Windows' settings to itself: name, device class, scan settings, event mask and event filter. Three things reach further:
+**Connections that a device starts.** A paired keyboard connects by itself when a key is pressed, and a phone does so to send a file. `shared/broker/incoming.rs` decides who gets the Connection Request before either side hears of it. The first rule that fits applies:
 
-- The adapter's event mask also includes the events that Windows' links need.
+| Device | Goes to |
+| --- | --- |
+| BlueCaster is connected or connecting to it, or it is a saved audio device | BlueCaster |
+| Windows paired with it through the shared adapter, is connecting to it, or it is on the list of shared peripherals | Windows |
+| BlueCaster has a link key for it | BlueCaster |
+| Unknown, while Windows is both connectable and discoverable, as while its user adds a device | Windows |
+| Any other | BlueCaster, as without sharing |
+
+- The device's name and class play no part.
+- The broker recognizes a pairing with Windows by the Link Key Notification that it passes on. It keeps up to 64 addresses in `devices\shared_radio_paired.txt`, without names or keys. It forgets a device when BlueCaster pairs with it, or when Windows says that it has no key for it.
+- The broker turns a device of Windows' away while Windows takes no connections or has three already. BlueCaster doesn't get the device instead: it has no key for it, and the device might then delete its own.
+- If the owner doesn't answer within 3 seconds, the broker turns the device away. The adapter would give up after about 5 seconds.
+- The adapter stays the central of these links, whatever role Windows asks for. As a peripheral, it would have to follow the device's clock beside the audio's.
+- Everything after the answer (role changes, pairing, encryption) goes by owner, as for connections that Windows starts.
+
+**What other devices see.** The adapter has one set of these settings, and both sides write them. `shared/broker/on_air.rs` merges them. Windows always reads back its own values.
+
+| Setting | On the air |
+| --- | --- |
+| Name | BlueCaster's |
+| Class of device | BlueCaster's, with the service bits of both |
+| Extended inquiry response | BlueCaster's, with the service UUIDs of Windows' that fit |
+| Page scan, inquiry scan | On while either side wants them |
+| Scan intervals, windows and types | The more responsive of the sides that scan, within the limits below |
+| Service records (SDP) | Each side answers for itself, over its own links |
+
+Windows' scans take airtime from audio, so they have limits. BlueCaster's own values are never changed.
+
+| | Interval | Window | Interlaced |
+| --- | --- | --- | --- |
+| Nothing plays | 640 ms or longer | up to 22.5 ms | allowed |
+| BlueCaster streams | 1.28 s or longer for page scan, 2.56 s for inquiry scan | up to 11.25 ms | no |
+
+**Other settings that both sides write.**
+
+- The adapter's event masks (general and LE) also include the events that Windows' links need.
 - The adapter's inquiry mode follows the side that is searching.
+- Windows' event filter never reaches the adapter, where it would apply to BlueCaster's connections too. The virtual controller doesn't support it.
 - Pairing uses the Secure Simple Pairing and Secure Connections settings that BlueCaster gave the adapter. Until Windows turns on Secure Connections, the broker reports keys and encryption as they would be without it.
 
-**Still missing: incoming connections.** When a classic device starts the connection, as a paired keyboard does when a key is pressed, the connection still goes to BlueCaster, not Windows. To change that, the broker has to:
-
-- choose an owner for each Connection Request, for example by remembering which devices Windows paired
-- combine both sides' page scan and inquiry scan settings, and their scan intervals
-- decide whose name, device class and inquiry response data other devices see
-- apply Windows' event filter, and its authentication and pairing settings, to Windows' devices only
-
-Voice links need an owner too. The broker refuses voice links from devices that Windows owns.
+**Still missing: voice links.** The broker refuses voice links from devices that Windows owns.
 
 ## Data buffers
 
@@ -184,7 +213,6 @@ Windows is told of four classic buffers of the adapter's own size, up to 1021 by
 ## Known limits
 
 - The headset microphone does not work while sharing: the shared transport carries no voice (SCO) audio.
-- Classic devices cannot start a connection to Windows. Windows has to connect to them.
 - Sharing starts only when at least one LE peripheral is listed, even if only classic devices are used.
 - Any program on this PC can connect to the USB/IP port and see that a virtual controller is there. Only the usbip-win2 driver can attach the controller. BlueCaster refuses all other programs.
 - The virtual controller is attached to Windows once per stack start. After Windows detaches it (`usbip detach`), sharing resumes only at the next stack start.

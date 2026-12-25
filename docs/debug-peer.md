@@ -122,6 +122,13 @@ status codes and lengths, but never addresses, keys or packet contents.
   SBC to a headset. The stream does not restart.
 - The stand-in cannot connect to the headset that BlueCaster uses. It gets status
   0x0F, and the stream continues.
+- A classic device can connect by itself. A keyboard paired with the stand-in
+  reaches the stand-in, and its reports arrive. A device that nobody knows
+  reaches BlueCaster, or the stand-in while that can be found by an inquiry.
+  BlueCaster's own headset always reaches BlueCaster.
+- An inquiry finds the PC while the stand-in is discoverable, under BlueCaster's
+  name and with the services of both. The device can then send a file to the
+  stand-in.
 
 The basic path through the broker therefore works. If a device fails
 on a real PC, first check what the emulation leaves out: Windows' own Bluetooth
@@ -129,21 +136,16 @@ driver, usbip-win2, the adapter's firmware and radio timing.
 
 ### What does not work, and why
 
-`share-gaps` checks the first two limitations. The test passes while both exist
-and fails once one of them is fixed.
+`share-gaps` checks the first limitation. The test passes while it exists and
+fails once it is fixed.
 
-1. **Incoming classic connections.** Windows can connect to a classic device,
-   but the device cannot connect to Windows. When a classic device connects,
-   the connection goes to BlueCaster. BlueCaster accepts the link and then
-   refuses the keyboard's channel. Windows is never notified. The
-   [developer note](shared-radio-dev.md#classic-devices) lists what is missing.
-2. **LE devices with a changing private address.** The broker recognizes devices
+1. **LE devices with a changing private address.** The broker recognizes devices
    by address, so it drops advertisements from these devices. To recognize them,
    the broker needs the identity key from their pairing. Only Windows has that
    key.
-3. **New LE devices.** Windows sees only the LE devices on BlueCaster's list, so
+2. **New LE devices.** Windows sees only the LE devices on BlueCaster's list, so
    it cannot find new ones. Classic devices don't need to be on the list.
-4. **Voice.** The broker carries no voice links (SCO).
+3. **Voice.** The broker carries no voice links (SCO).
 
 ### Commands the virtual controller does not support
 
@@ -237,13 +239,14 @@ send `drop` while the peer is typing a long text.
 | `report` | `hex` | Sends any input report, starting with the report ID |
 | `serve` | `dir`, `max_size`, `max_packet` | Starts receiving files |
 | `stop_serve` | | Stops receiving files |
+| `set_scan` | `connectable`, `discoverable` | Whether the peer takes classic connections and can be found. Without arguments, both follow the roles and `serve`. |
 | `push` | `address`, `name`, `type`, and one of `path`, `text`, `base64`, `size`; `abort_after` | Sends a file. `size` sends generated data of that many bytes. `abort_after` cancels the transfer after that many bytes. |
 | `files` | | Lists the received files with size and SHA-256 |
 | `state` | | Shows the roles, the links and the keys held |
 | `log` | `since`, `dir`, `kind`, `limit` | Returns everything the peer sent, received and noticed |
 | `received` | `since` | Returns only what the peer received |
 | `scan` | `seconds`, `legacy` | Lists the LE devices nearby |
-| `inquire` | `seconds` | Lists the classic devices nearby |
+| `inquire` | `seconds` | Lists the classic devices nearby, with their class and services |
 | `open_classic_hid` | `address`, `connect_timeout` | Connects to a classic keyboard or mouse, pairs with it and receives its input |
 | `le_connect` | `address`, `address_type`, `accept_list`, `connect_timeout` | Connects to an LE device. With `accept_list`, waits for the device as Windows waits for a paired one. |
 | `pair`, `encrypt` | `address` | Pairs with an LE device, or encrypts the link with the keys of an earlier pairing |
@@ -406,6 +409,10 @@ python tools/emu/run_test.py --peer
 | `share-classic-keyboard` | The stand-in finds, pairs and uses a classic keyboard and mouse, report by report | a debug build |
 | `share-classic-push` | Files from the stand-in arrive unchanged, in reasonable time and within Windows' share of the buffers | a debug build |
 | `share-classic-audio` | Both classic tests while BlueCaster streams to a headset. The stand-in cannot connect to the headset. | a debug build |
+| `share-incoming` | A classic device that connects by itself reaches BlueCaster at first, and the stand-in once they are paired | a debug build |
+| `share-incoming-push` | A classic device finds the PC and sends files to the stand-in | a debug build |
+| `share-incoming-audio` | Both while BlueCaster streams to a headset | a debug build |
+| `share-incoming-headset` | BlueCaster's headset connects by itself and plays, while the stand-in can be found | a debug build |
 | `share-gaps` | The known gaps in Share with Windows, and whether commands get an answer | a debug build |
 | `peer-dry-run` | With `--hci-tcp`, the settings cannot send input to Windows | BlueCaster |
 
