@@ -67,6 +67,8 @@ pub enum PeerCase {
         /// Beside a stream to a headset
         audio: bool,
     },
+    /// Only `run_test.py --peer` runs it, for this reason
+    PythonOnly(&'static str),
 }
 
 /// What a scenario of the shared adapter is about
@@ -95,6 +97,7 @@ pub fn run(stage: &Stage, case: PeerCase, port: u16) -> Result<Outcome, String> 
         }
         PeerCase::DryRun => dry_run(stage, port),
         PeerCase::Share { scenario, what, audio } => share(stage, port, scenario, what, audio),
+        PeerCase::PythonOnly(reason) => Ok(Outcome { skipped: Some(reason), ..Outcome::default() }),
     }
 }
 
