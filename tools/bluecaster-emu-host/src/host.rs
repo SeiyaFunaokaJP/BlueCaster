@@ -9,7 +9,8 @@ use crate::gatt_server::Database;
 use crate::hci::{COMMAND_BITS, command as cmd, event as ev, h4};
 use crate::keys::{KeyStore, PeerKeys};
 use crate::l2cap::{Channel, ChannelId};
-use crate::le::Le;
+use crate::le::{Le, LeParameters};
+use crate::le_channels::LeChannel;
 use crate::rfcomm::Multiplexer;
 use crate::sdp::{Records, Search};
 use crate::smp::{Pairing, PairingRules};
@@ -78,6 +79,14 @@ pub enum Event {
         link: Link,
         /// Of SMP (Core Vol 3 Part H, 3.5.5)
         reason: u8,
+    },
+    /// A pairing over LE left a link key for BR/EDR
+    /// ([`Host::set_link_keys_over_le`]). It is stored already.
+    LinkKeyMade {
+        link: Link,
+        device: Address,
+        /// In the order of HCI
+        key: [u8; 16],
     },
     /// The user is to type the passkey the other device shows
     /// ([`Host::enter_passkey`])
@@ -170,6 +179,7 @@ pub struct Host {
     pub(crate) classic: Classic,
     pub(crate) psms: BTreeSet<u16>,
     pub(crate) channels: BTreeMap<ChannelId, Channel>,
+    pub(crate) le_channels: BTreeMap<ChannelId, LeChannel>,
     pub(crate) records: Records,
     pub(crate) searches: BTreeMap<ChannelId, Search>,
     pub(crate) rfcomm_channels: BTreeSet<u8>,
@@ -232,6 +242,7 @@ pub(crate) struct LinkState {
     /// LE keys are being made from the link key
     pub deriving: Option<Deriving>,
     pub att: AttState,
+    pub le_parameters: Option<LeParameters>,
 }
 
 pub(crate) struct AttState {
@@ -263,6 +274,7 @@ impl LinkState {
             aes: false,
             deriving: None,
             att: AttState { mtu: ATT_MTU, open: None, waiting: VecDeque::new() },
+            le_parameters: None,
         }
     }
 }
@@ -289,6 +301,7 @@ impl Host {
             classic: Classic::default(),
             psms: BTreeSet::new(),
             channels: BTreeMap::new(),
+            le_channels: BTreeMap::new(),
             records: Records::default(),
             searches: BTreeMap::new(),
             rfcomm_channels: BTreeSet::new(),
@@ -343,6 +356,16 @@ impl Host {
     /// The keys of a paired device, by its identity address
     pub fn keys_of(&self, device: Address) -> Option<&PeerKeys> {
         self.keys.get(device)
+    }
+
+    /// Changes the link key kept for a device; None: there is none any more
+    pub fn set_link_key(&mut self, device: Address, key: Option<[u8; 16]>) {
+        self.store_keys(device, |k| k.link_key = key);
+    }
+
+    /// The parameters of an LE link as they are now
+    pub fn le_parameters(&self, handle: u16) -> Option<LeParameters> {
+        self.links.get(&handle)?.le_parameters
     }
 
     // --- What the owner of the host moves
@@ -597,6 +620,7 @@ impl Host {
         }
         let state = self.links.remove(&handle)?;
         self.channels_lost(handle);
+        self.le_channels_lost(handle);
         self.database.forget_link(handle);
         let waiting = state.att.waiting.into_iter().map(|(ticket, _)| ticket);
         let tickets = [state.authenticating, state.encrypting, state.att.open, state.pairing.and_then(|p| p.ticket)];

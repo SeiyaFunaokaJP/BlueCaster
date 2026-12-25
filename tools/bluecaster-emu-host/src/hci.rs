@@ -101,6 +101,7 @@ pub mod event {
 pub mod le_event {
     pub const CONNECTION_COMPLETE: u8 = 0x01;
     pub const ADVERTISING_REPORT: u8 = 0x02;
+    pub const CONNECTION_UPDATE_COMPLETE: u8 = 0x03;
     pub const LONG_TERM_KEY_REQUEST: u8 = 0x05;
     pub const CONNECTION_PARAMETER_REQUEST: u8 = 0x06;
     pub const ENHANCED_CONNECTION_COMPLETE: u8 = 0x0A;

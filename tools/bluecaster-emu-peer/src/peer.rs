@@ -556,6 +556,8 @@ impl Application for Peer {
             }
             // It lists no channel for them
             Event::LeKeysAsked(_) | Event::LeKeysMade { .. } | Event::LeKeysFailed { .. } => {}
+            // Its LE pairings leave none
+            Event::LinkKeyMade { .. } => {}
             Event::Problem(problem) => self.event("problem", json!({"error": problem})),
         }
     }

@@ -1,15 +1,32 @@
 //! LE: advertising, scanning and connections (Core Vol 4 Part E, 7.8).
 
+use std::collections::BTreeMap;
+
 use crate::hci::{command as cmd, le_event};
 use crate::host::Then;
 use crate::wire::{Reader, reversed};
-use crate::{Address, Event, Failure, Host, Link, Reply, Ticket, crypto};
+use crate::{Address, Event, Failure, Host, LeChannelLimits, Link, Reply, Ticket, crypto};
 
 #[derive(Default)]
 pub(crate) struct Le {
     /// The address this host advertises with
     own: Option<Address>,
     pub(crate) connecting: Option<Ticket>,
+    /// A pairing makes link keys, too, with h7 if both sides can
+    pub(crate) link_keys: Option<bool>,
+    /// Who may open channels to which PSM
+    pub(crate) psms: BTreeMap<u16, LeChannelLimits>,
+}
+
+/// How often the devices of an LE link meet
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeParameters {
+    /// In 1.25 ms
+    pub interval: u16,
+    /// Events the peripheral may skip
+    pub latency: u16,
+    /// Until the link is given up, in 10 ms
+    pub timeout: u16,
 }
 
 /// The address a device advertises with
@@ -152,7 +169,13 @@ impl Host {
                         address = private;
                     }
                 }
-                self.on_le_connection(status, handle, role == 0, address, own_private);
+                self.on_le_connection(status, handle, role == 0, address, own_private, parameters(&mut r));
+            }
+            le_event::CONNECTION_UPDATE_COMPLETE => {
+                let (status, handle) = (r.u8()?, r.handle()?);
+                if let Some(state) = self.links.get_mut(&handle).filter(|_| status == 0) {
+                    state.le_parameters = parameters(&mut r);
+                }
             }
             le_event::ADVERTISING_REPORT => {
                 for _ in 0..r.u8()? {
@@ -198,7 +221,15 @@ impl Host {
         Some(())
     }
 
-    fn on_le_connection(&mut self, status: u8, handle: u16, central: bool, address: Address, own_private: Address) {
+    fn on_le_connection(
+        &mut self,
+        status: u8,
+        handle: u16,
+        central: bool,
+        address: Address,
+        own_private: Address,
+        parameters: Option<LeParameters>,
+    ) {
         let ticket = if central || status != 0 { self.le.connecting.take() } else { None };
         if status == 0 {
             let own = match self.le.own {
@@ -207,10 +238,17 @@ impl Host {
                 _ => self.address,
             };
             self.add_link(Link { handle, address, le: true, outgoing: central, encrypted: false }, own);
+            if let Some(state) = self.links.get_mut(&handle) {
+                state.le_parameters = parameters;
+            }
         }
         if let Some(ticket) = ticket {
             let result = if status == 0 { Ok(Reply::Link(handle)) } else { Err(Failure::Status(status)) };
             self.tickets.finish(ticket, result);
         }
     }
+}
+
+fn parameters(r: &mut Reader<'_>) -> Option<LeParameters> {
+    Some(LeParameters { interval: r.u16()?, latency: r.u16()?, timeout: r.u16()? })
 }
