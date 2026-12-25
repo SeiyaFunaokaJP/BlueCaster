@@ -16,14 +16,14 @@ and will replace `tools/emu/run_test.py` suite by suite. Until then, both exist.
 Build BlueCaster, the virtual adapters and the runner:
 
 ```
-cargo build --release -p bluecaster-core-exe -p bluecaster-emu -p bluecaster-emu-peer -p bluecaster-emu-test
+cargo build --release -p bluecaster-core-exe -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-peer -p bluecaster-emu-test
 ```
 
 Then run some cases:
 
 ```
 target/release/bluecaster-emu-test --list              # every case, by suite
-target/release/bluecaster-emu-test "b2b/*"             # no Python needed
+target/release/bluecaster-emu-test "b2b/*"
 target/release/bluecaster-emu-test sbc aac "huawei-*"
 target/release/bluecaster-emu-test "codecs/*" --jobs 8
 target/release/bluecaster-emu-test "peer/*" --bluecaster target/debug/bluecaster-core
@@ -35,14 +35,16 @@ target/release/bluecaster-emu-test "peer/*" --bluecaster target/debug/bluecaster
 | Suite | Needs |
 |---|---|
 | `b2b` | `bluecaster-emu` |
-| `codecs` | The Python environment and `bluecaster_decode` (see [Building](building.md)) |
-| `peer` | `bluecaster-emu`, `bluecaster-emu-peer`, and a debug build of `bluecaster-core` for most cases. `share-audio` and `share-classic-audio` also need the Python environment. |
+| `codecs` | `bluecaster-emu`, `bluecaster-emu-headset` and `bluecaster_decode` (see [Building](building.md)) |
+| `peer` | `bluecaster-emu`, `bluecaster-emu-peer`, and a debug build of `bluecaster-core` for most cases. `share-audio` and `share-classic-audio` also need `bluecaster-emu-headset`. |
 | `hid` | `bluecaster-emu`, `bluecaster-emu-peer` and Windows. The two `-helper` cases need a debug build. |
 
-The runner looks for `bluecaster-core`, `bluecaster-emu` and
-`bluecaster-emu-peer` in its own folder
-first, then in `target/release`. In a git worktree without `tools/emu/.venv`,
-set `BLUECASTER_EMU_VENV` to an existing environment.
+None of the suites needs Python. The runner looks for the other programs in its
+own folder first, then in `target/release`.
+
+To compare the results with the old Python devices, run the cases with
+`--python-headset` or `--python-peer`. These options need the Python environment. In a git worktree without `tools/emu/.venv`, set
+`BLUECASTER_EMU_VENV` to an existing environment.
 
 Each case writes its logs, captures and audio to its own folder under `--out`.
 With `--jobs` above 1, a failed case is retried once on its own, because the
@@ -59,6 +61,28 @@ This also happens when the runner itself crashes or is killed.
 
 If a program is still running 5 seconds after its case ends, the case fails and
 the result names the program. `run_test.py` does not check this.
+
+## The emulated headphones
+
+`bluecaster-emu-headset` emulates the headphones. A description in JSON sets
+what they offer and how they behave. For example, these headphones offer only
+SBC and AAC and report a delay of 150 ms:
+
+```json
+{ "codecs": ["sbc", "aac"], "delay_report": 150 }
+```
+
+For the full list of fields, see `src/description.rs` in
+`tools/bluecaster-emu-headset`. Unknown fields cause an error.
+
+The runner builds the description from the arguments in `codec_table.rs`. These
+are the same arguments that `emu_sink.py` takes. `src/headphones.rs` translates
+them. A case with an unknown argument fails.
+
+The headphones do not decode audio. They record the Bluetooth traffic for
+`bluecaster_decode` to check. They also count the audio packets themselves. A
+case fails if the count differs from the recording. It also fails if packets are
+lost or out of order.
 
 ## Adding a case
 
@@ -83,10 +107,10 @@ BLUECASTER_EMU_TEST_ARGS="--bluecaster PATH --controllers PATH --decoder PATH" \
 
 | `run_test.py` | Cases | In the runner | Devices |
 |---|---|---|---|
-| Default (`--codecs`) | 199 | 197, suite `codecs` | Python (`emu_sink.py`) |
+| Default (`--codecs`) | 199 | 197, suite `codecs` | `bluecaster-emu-headset`, no Python |
 | `--sink b2b-*` | 3 | 3, suite `b2b` | `bluecaster-emu` and a second BlueCaster, no Python |
 | Other `--sink` cases | 32 | – | |
-| `--peer` | 13 | 12, suite `peer` | `bluecaster-emu-peer`. The headset of two cases is still Python (`emu_sink.py`). |
+| `--peer` | 13 | 12, suite `peer` | `bluecaster-emu-peer` and `bluecaster-emu-headset`, no Python |
 | `--le-audio` | 73 | – | |
 | `--link` | 40 | – | |
 | `--hid` | 25 | 25, suite `hid` | `bluecaster-emu-peer`, no Python |
@@ -102,9 +126,6 @@ peer. For the Rust peer, run
 `cargo test -p bluecaster-emu-peer -p bluecaster-emu-host`. `peer-gamepad` exists
 only in the runner.
 
-`--python-peer` runs the `peer` cases with `debug_peer.py`, so you can compare
-the two peers.
-
 ### Python files to remove
 
 Once the suites `peer` and `hid` are green in CI, `peer_tests.py` and
@@ -119,8 +140,23 @@ until nobody needs that. Then remove it together with:
   `hid_reports.py`. Keep `peer/scenarios/`, which the runner uses.
 - The option `--python-peer`
 
-The other suites still need `emu_sink.py`, the rest of `run_test.py` and the
-Bumble environment.
+In the suite `codecs`, `sbc-system-sound` and `sbc-own-device` still need
+`run_test.py`.
+
+The suites that are not ported still need `emu_sink.py`, `emu_headset2.py`, the
+rest of `run_test.py` and the Bumble environment. These features of
+`emu_sink.py` are not ported to Rust yet:
+
+- Calls and the microphone (`--hfp`, `--phone`), for `--voice`
+- LE Audio and hearing aids (`--le-audio-adv`, `--asha`)
+- Links that fail or connect at a bad moment, such as `--opens-a2dp`,
+  `--pages-first` and `--hangs-after-suspend`, for `--link`
+- Noise control and equalizer settings (`--sony-nc`, `--sony-eq`,
+  `--earfun-nc`, `--tozo`) and buttons (`--avrcp-key`)
+- The names that a device scan finds, for `--scan`
+
+`emu_headset2.py` is the second headset of `--multi`. Once the runner supports
+`--multi`, a second `bluecaster-emu-headset` can replace it.
 
 `sbc-system-sound` and `sbc-own-device` are listed but always skipped. They play
 audio through PipeWire on Linux, which the runner does not support yet.
