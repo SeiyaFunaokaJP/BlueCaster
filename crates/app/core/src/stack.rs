@@ -368,7 +368,7 @@ mod tests {
     fn config(transport: TransportConfig) -> StackConfig {
         StackConfig {
             host: HostConfig::new(crate::a2dp_stack::setup()),
-            transport: Transport { config: transport, on_shared_radio: None, audio_devices: None },
+            transport: Transport { config: transport, on_shared_radio: None, devices: None },
         }
     }
 
@@ -379,7 +379,12 @@ mod tests {
         assert_eq!(missing_for(&usb()), None);
         let refused = |c: StackConfig| start_own(c, Arc::default()).err();
         let shared = |adapter: &str| {
-            config(TransportConfig::SharedRadio { adapter: adapter.into(), peers: vec![], link: Default::default() })
+            config(TransportConfig::SharedRadio {
+                adapter: adapter.into(),
+                peers: vec![],
+                all: false,
+                link: Default::default(),
+            })
         };
         // Intel, Realtek: their firmware is not loaded into a shared adapter
         for adapter in ["8087:0032", r"USB\VID_8087&PID_0032\1-4", "0BDA:8771"] {
