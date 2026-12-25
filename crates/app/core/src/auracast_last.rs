@@ -75,6 +75,7 @@ mod tests {
             follow_volume: Some(false),
             receivers: None,
             leave_receivers: None,
+            no_wait: None,
         }
     }
 

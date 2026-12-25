@@ -4028,6 +4028,13 @@ pub enum Method {
         #[ts(optional = nullable)]
         #[serde(default)]
         leave_receivers: Option<bool>,
+        /// Quick restart: do not arm the wait gate, so both broadcasts of a
+        /// 5.1-on-two-adapters start together without a hand-confirm (the
+        /// hand-tuned speakers already caught their channel on the first run).
+        /// Not remembered as the last start.
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        no_wait: Option<bool>,
     },
     /// AVRCP absolute volume 0..127; while broadcasting, the broadcast's
     /// level

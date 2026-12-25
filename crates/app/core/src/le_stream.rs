@@ -2242,7 +2242,11 @@ fn broadcast_once(
     }
 
     // 5.1 on two adapters: the front alone, once the rear is up on the
-    // second adapter
+    // second adapter. While the gate holds the front until a hand-tuned
+    // rear speaker is confirmed by hand, the status says so.
+    if !crate::surround_rear::gate_pending().is_empty() {
+        inner.notify(StreamState::Connecting, Msg::new("status.auracast_waiting_confirm"));
+    }
     let own = match crate::surround_rear::own_part(config, &stopped) {
         Ok(c) => c,
         Err(why) if !stopped() => return BroadcastEnd::NotStarted(Msg::with("error.auracast", &[&why])),

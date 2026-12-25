@@ -939,6 +939,8 @@ impl Choices {
             follow_volume: Some(self.follow),
             receivers: Some(self.receivers_request()).filter(|v| !v.is_empty()),
             leave_receivers: self.leave_receivers.then_some(true),
+            // The restart button sets this; a normal start waits
+            no_wait: None,
         }
     }
 }
@@ -1662,6 +1664,7 @@ mod tests {
                 follow_volume: Some(false),
                 receivers: None,
                 leave_receivers: None,
+                no_wait: None,
             }
         );
         // A matrix with both pairs off sends nothing

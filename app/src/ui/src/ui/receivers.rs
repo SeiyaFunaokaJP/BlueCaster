@@ -598,8 +598,7 @@ impl Render for ReceiverList {
                         )
                         .child(div().flex_none().child(mute))
                         .child(div().flex_none().child(control))
-                        .child(div().flex_none().child(again))
-                        .child(div().flex_none().child(repair)),
+                        .child(div().flex_none().child(again)),
                 )
                 .into_any_element()
         });

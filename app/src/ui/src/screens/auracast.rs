@@ -541,6 +541,47 @@ impl Auracast {
         .detach();
     }
 
+    /// Quick restart: start the broadcast again at once, without the wait
+    /// gate (no_wait), so both broadcasts of a 5.1-on-two-adapters come up
+    /// together and in sync — the hand-tuned speakers already caught their
+    /// channel on the first run, so there is no one to wait for. Replaces
+    /// the running broadcast in place (no separate stop).
+    fn restart(&mut self, cx: &mut Context<Self>) {
+        if self.classic_on {
+            return;
+        }
+        let session = self.session.clone();
+        let sent = self.params_of(&session.read(cx).choices.source, cx);
+        let request = session.update(cx, |s, cx| {
+            s.s.asking = true;
+            s.s.failed = None;
+            s.s.on_air = false;
+            s.s.mine = true;
+            cx.notify();
+            s.choices.start_request(sent)
+        });
+        let mut request = request;
+        if let Method::StreamStartBroadcast { volume, no_wait, .. } = &mut request {
+            *volume = self.volume.read(cx).preset();
+            *no_wait = Some(true);
+        }
+        let task = app::run(app::request::<serde_json::Value>(request, cx), cx);
+        let core = self.core.clone();
+        cx.spawn(async move |_, cx: &mut AsyncApp| {
+            let ok = task.await.is_some();
+            session.update(cx, |s, cx| {
+                if !ok {
+                    s.s.mine = false;
+                }
+                s.s.asking = false;
+                let st = stream_of(&core, cx);
+                s.s.follow(&st);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// The quality or the latency (`patch`): the running broadcast takes it
     /// in place (auracast.set_quality); not taken (a start or stop under
     /// way), the choice goes back
@@ -780,6 +821,17 @@ impl Render for Auracast {
         .disabled(if classic_on { !live && !self.classic_ready() } else { c.start_disabled(live) })
         .on_click(cx.listener(|this, _, _, cx| this.start_stop(cx)));
 
+        // Quick restart beside Stop: bring both broadcasts (5.1 on two
+        // adapters) up again together, without the wait gate
+        let restart = (live && !classic_on).then(|| {
+            ui::button("auracast-restart", t("ui.dev.auracast_restart"), ButtonKind::Default)
+                .icon(icon(IconName::ArrowReset))
+                .loading(s.asking)
+                .tooltip(t("ui.dev.auracast_restart_hint"))
+                .on_click(cx.listener(|this, _, _, cx| this.restart(cx)))
+        });
+        let action = div().flex().items_center().gap(theme::S2).children(restart).child(start);
+
         // The adapter the broadcast goes on: offered while several adapters
         // are on WinUSB, or while one is chosen (to go back to the current one)
         let chosen = snap.settings.auracast_adapter_id.clone();
@@ -873,7 +925,7 @@ impl Render for Auracast {
         let this = cx.entity().downgrade();
         let this_follow = this.clone();
         let title = if classic_on { t("ui.dev.classic_on") } else { t("ui.dev.auracast") };
-        let form = ui::section(title, Some(start.into_any_element()), cx)
+        let form = ui::section(title, Some(action.into_any_element()), cx)
             // Where it goes: the adapter, the name and the password
             .child(ui::setting_cells(cx).when(!classic_on, |d| d.children(adapter)).children(assist_adapter).when(
                 !classic_on,

@@ -5772,7 +5772,7 @@ impl CoreState {
     }
 
     /// stream.start_broadcast (developer mode)
-    pub fn start_broadcast(&self, b: &BroadcastStream) -> Result<(), ErrorInfo> {
+    pub fn start_broadcast(&self, b: &BroadcastStream, no_wait: bool) -> Result<(), ErrorInfo> {
         self.developer_only()?;
         let settings = self.service.settings();
         let mut req = broadcast_request(b, settings.legacy_max_media_payload())?;
@@ -5812,7 +5812,7 @@ impl CoreState {
         // 5.1 on two adapters: the front (second) broadcast waits until each
         // hand-tuned rear channel (no assistant) is confirmed, so a "dumb"
         // speaker catches the rear's BIS and not the front's
-        let wait = if rear.is_some() {
+        let wait = if rear.is_some() && !no_wait {
             gate_wait_channels(b, &req, &settings.dev_debug.auracast_wait_channels)
         } else {
             Vec::new()
@@ -7144,6 +7144,7 @@ impl CoreState {
                 follow_volume,
                 receivers,
                 leave_receivers,
+                no_wait,
             } => {
                 let b = BroadcastStream {
                     name,
@@ -7178,11 +7179,13 @@ impl CoreState {
                     follow_volume: b.follow_volume,
                     receivers: Some(b.receivers.clone()).filter(|r| !r.is_empty()),
                     leave_receivers: b.leave_receivers.then_some(true),
+                    // A one-time restart, never the remembered start
+                    no_wait: None,
                 };
                 // One broadcast at a time (see StreamStart): starting an
                 // Auracast broadcast stops a running classic surround in full.
                 self.end_classic_for_manual_start().await;
-                self.start_broadcast(&b)?;
+                self.start_broadcast(&b, no_wait.unwrap_or(false))?;
                 self.remember_broadcast(|last| *last = Some(asked));
                 Ok(Value::Null)
             }
