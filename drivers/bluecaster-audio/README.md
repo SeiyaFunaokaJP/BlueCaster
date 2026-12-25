@@ -181,7 +181,8 @@ see [Not tested](#not-tested).
 | Speaker and microphone appear | Yes, with the cable's name and 48 kHz as the engine's format |
 | Speaker to microphone, all 12 formats, event-driven and timer-driven, 2 s each | All frames identical |
 | The same with 48 kHz, 24-bit, event-driven, 60 s | All frames identical in 5 runs of 5 |
-| The same for one hour | All 172,800,000 frames identical. The cable waited 10.2 s |
+| The same for one hour | All 172,800,000 frames identical. The cable waited 10.2 s. The host was mostly idle |
+| Three hours, 48 kHz, 16-bit, event-driven, host 67 % busy on average | **Failed:** the recording lost 30 packets of 10 ms in 19 places. The cable waited 181 s |
 | 3 ms period, event-driven, 20 s | All frames identical in the last 5 runs of 5. Two of the earlier runs lost one packet each, with the host 97 and 98 % busy |
 | Delay from the program's write to the recording, 10 ms period | Event-driven 10 to 20 ms, timer-driven 103 to 118 ms (medians of the runs) |
 | The same with a 3 ms period, event-driven | 3.1 to 5.9 ms |
@@ -232,8 +233,9 @@ to 2.5 s. The slowest one we noted took 5 s. With 64 cables:
 
 ### Lost audio in the VM
 
-**Solved, with one limit.** Very rarely, a recording still loses one packet when the
-host is almost fully busy. [Cable time](../../docs/virtual-audio-driver-dev.md#cable-time)
+**Much better, but not solved on a busy host.** A recording program that is late on
+its own still loses packets. In three hours on a busy host, that was 0.3 s of audio.
+An hour on an idle host lost nothing. [Cable time](../../docs/virtual-audio-driver-dev.md#cable-time)
 explains why. Before the change, event-driven runs of 20 s or more often lost audio
 in the VM. No sample ever had
 a wrong value. Some arrived too late, and the recording had silence or a jump
@@ -281,8 +283,9 @@ waiting works, and what it cannot do.
   cables. Both need someone signed in.
 - **Protected audio.** The driver sends silence for a stream that Windows marks
   as protected, but we had no such stream.
-- **Sleep and wake-up.**
-- **Runs of more than an hour.**
+- **Sleep and wake-up on a real PC.** One attempt in the VM showed no crash, but the
+  test programs gave up. The [checklist](../../docs/virtual-audio-driver-dev.md#vm-checklist)
+  says why the VM is not suitable.
 - **Windows 10, ARM64 and a real PC.**
 
 ### Freezes of the guest
@@ -314,6 +317,11 @@ with a pause.
 
 One gap remains. After a fresh start in which our driver was never loaded, the guest
 did not freeze in 8 minutes, but the host was less busy then.
+
+### Memory
+
+The driver's own memory (pool tag `BCau`) stayed at 8 blocks and 524,288 bytes with
+8 cables, through 20 minutes, one hour and three hours of audio.
 
 ## Layout
 

@@ -22,8 +22,9 @@ Status:
   [driver's README](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/develop-v3.x/drivers/bluecaster-audio/README.md#test-results)
   lists the test results.
 - **An hour of audio arrives complete in the VM**, although the VM often stands
-  still for some milliseconds. The cable [waits](#cable-time) when that happens. A
-  real PC has to show how much it waits there.
+  still for some milliseconds. The cable [waits](#cable-time) when that happens. In
+  a run of three hours on a busy host, the recording lost 0.3 s in total. A real PC
+  has to show how much the cable waits and loses there.
 - **The samples in shared mode are not compared yet.** That needs someone signed
   in to the VM.
 - **Windows 10, ARM64 and real PCs are untested.** Statements below about
@@ -195,7 +196,10 @@ nothing plays, so a recording of silence gets shorter too.
 
 **What it cannot do:** Windows does not tell the driver when a recording program
 has read a packet. A recording program that is late on its own, while the rest
-of the PC runs normally, still loses audio.
+of the PC runs normally, still loses audio. This happened in the VM in a run of
+three hours, with the host 67 % busy on average. The recording lost 30 packets of
+10 ms in 19 places. The driver's counters stayed at zero, because it cannot see
+such a loss.
 
 `audio-cable status` shows how long a cable has waited.
 
@@ -623,7 +627,13 @@ Run with Driver Verifier on, as in the
    `.\vm.ps1 run 'C:\bc-test\audio\audio-check.exe loop shared event 60'`.
 2. The default device after a restart, and Windows' sound settings with 32 cables
    and more. Both need someone signed in.
-3. Let the PC sleep and wake up while audio plays and records.
+3. Let a real PC sleep and wake up while audio plays and records. The VM cannot
+   show this: when the guest goes to sleep, VMware suspends the whole VM. We tried it
+   once. Windows did not crash and all cables were still there, but both test
+   programs gave up because they got no event for a second. We do not know whether a
+   stream goes on after waking up.
+   **Do not repeat this in the test VM.** When the VM resumes, VMware takes the USB
+   Bluetooth adapter named in its settings away from the host.
 4. Record for several hours without playing, then play.
 5. A protected stream: both the microphone and the private device get silence.
 6. `loop exclusive event 3600` on a real PC, then `audio-cable status 1`. How long
