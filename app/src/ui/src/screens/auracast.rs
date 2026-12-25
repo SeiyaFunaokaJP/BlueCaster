@@ -1257,7 +1257,7 @@ impl Auracast {
         };
         // The pickers list the speakers by name (case-insensitive)
         let by_name = |mut v: Vec<(String, String)>| {
-            v.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+            v.sort_by_key(|a| a.1.to_lowercase());
             v
         };
         // Classic surround plays A2DP, so the classic (not LE Audio) side,
@@ -1599,10 +1599,8 @@ impl Auracast {
     fn calib_row(&self, st: &ClassicStatus, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let delay_only = st.config.calib_delay_only;
         let this = cx.entity().downgrade();
-        div()
-            .id("classic-calib-row")
-            .tooltip(crate::ui::stream::tip(t("ui.dev.classic_calib_delay_only_hint")))
-            .child(ui::check(
+        div().id("classic-calib-row").tooltip(crate::ui::stream::tip(t("ui.dev.classic_calib_delay_only_hint"))).child(
+            ui::check(
                 "classic-calib-delay-only",
                 t("ui.dev.classic_calib_delay_only"),
                 delay_only,
@@ -1613,7 +1611,8 @@ impl Auracast {
                         this.classic_set(Box::new(move |c: &mut ClassicConfig| c.calib_delay_only = v), cx)
                     });
                 },
-            ))
+            ),
+        )
     }
 
     /// The four together follow the Windows volume (their own volumes stay
@@ -1624,18 +1623,12 @@ impl Auracast {
         div()
             .id("classic-master-sync-row")
             .tooltip(crate::ui::stream::tip(t("ui.dev.classic_master_sync_windows_hint")))
-            .child(ui::check(
-                "classic-master-sync-windows",
-                t("ui.state_on"),
-                sync,
-                false,
-                move |v: &bool, _, cx| {
-                    let off = !*v;
-                    let _ = this.update(cx, |this, cx| {
-                        this.classic_set(Box::new(move |c: &mut ClassicConfig| c.master_windows_off = off), cx)
-                    });
-                },
-            ))
+            .child(ui::check("classic-master-sync-windows", t("ui.state_on"), sync, false, move |v: &bool, _, cx| {
+                let off = !*v;
+                let _ = this.update(cx, |this, cx| {
+                    this.classic_set(Box::new(move |c: &mut ClassicConfig| c.master_windows_off = off), cx)
+                });
+            }))
     }
 
     /// Classic surround's delay measurement: the microphone, Start / Stop,
