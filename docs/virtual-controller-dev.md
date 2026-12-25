@@ -44,6 +44,7 @@ free port. These options apply to the preceding `--controller`:
 | `--le` | The adapter also supports Bluetooth LE, including extended advertising. |
 | `--le-legacy` | Like `--le`, but without extended advertising, as on adapters older than Bluetooth 5.0. |
 | `--le-buffers BYTES PACKETS` | Sets the adapter's buffers for LE data. The default is `251 8`. With `0 0`, LE and BR/EDR share the same buffers. |
+| `--le-iso-buffers BYTES PACKETS` | The adapter reports buffers for LE Audio data, so BlueCaster takes it for one that supports LE Audio. It cannot carry LE Audio streams. |
 
 Connect BlueCaster with `--hci-tcp 127.0.0.1:9001`, or a Bumble host with the
 transport `tcp-client:127.0.0.1:9001`. When a host disconnects, its adapter
