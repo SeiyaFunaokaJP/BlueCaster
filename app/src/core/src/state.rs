@@ -6202,10 +6202,22 @@ impl CoreState {
     /// Asks the headphones for this volume (0..127): AVRCP, or VCP for LE
     /// Audio. Nothing without a stream.
     fn request_volume(&self, volume: u8) {
-        // A broadcast's level: its receivers have no volume of ours
-        if bluecaster_core::broadcast_volume::live() {
+        // A broadcast's level: its receivers have no volume of ours. Set it
+        // while the broadcast only comes up too (the front held for its rear),
+        // so the master slider stays settable during the wait.
+        if bluecaster_core::broadcast_volume::live() || self.service.broadcast_is_current() {
             bluecaster_core::broadcast_volume::set_level(volume);
             self.remember_broadcast_volume();
+            // Before it streams (the front held for its rear) there is no
+            // volume loop to report it: show the new level at once so the
+            // slider follows the drag during the wait.
+            if !bluecaster_core::broadcast_volume::live() {
+                let mut stream = self.with_snapshot(|s| s.stream.clone());
+                if stream.volume != Some(volume) {
+                    stream.volume = Some(volume);
+                    self.publish(Event::Stream(stream));
+                }
+            }
             return;
         }
         if let Some(h) = self.service.host() {
@@ -7564,7 +7576,14 @@ impl CoreState {
             }
             Method::AuracastSetFollowVolume { follow } => {
                 self.developer_only()?;
+                let was = bluecaster_core::broadcast_volume::follows();
                 bluecaster_core::broadcast_volume::set_follow(follow);
+                // Turned on by hand: the master volume wins — Windows takes the
+                // master level now (a running broadcast on its next tick, else
+                // the default output right away), so the two are in step.
+                if follow && !was {
+                    bluecaster_core::broadcast_volume::lead_windows_on_follow();
+                }
                 self.remember_broadcast_volume();
                 Ok(Value::Bool(follow && self.service.broadcast_follows()))
             }

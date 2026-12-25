@@ -28,6 +28,10 @@ use auracast::volume::apply;
 
 static FOLLOW: AtomicBool = AtomicBool::new(false);
 static LIVE: AtomicBool = AtomicBool::new(false);
+/// Set when "Follow Windows volume" is turned on by hand: the next time the
+/// level and a device start to follow each other, the master level wins once
+/// (Windows takes it), rather than the broadcast taking the device's volume.
+static LEAD_ONCE: AtomicBool = AtomicBool::new(false);
 
 /// Whether the level follows the Windows volume of the captured device
 pub fn follows() -> bool {
@@ -37,6 +41,24 @@ pub fn follows() -> bool {
 pub fn set_follow(on: bool) {
     if FOLLOW.swap(on, Ordering::Relaxed) != on {
         tracing::info!("broadcast volume: {} the Windows volume", if on { "follows" } else { "no longer follows" });
+    }
+    // No stale master-wins once following is off (a toggle on then off before
+    // any tick consumed it): the next start follows Windows, never blasts it
+    if !on {
+        LEAD_ONCE.store(false, Ordering::Relaxed);
+    }
+}
+
+/// "Follow Windows volume" just turned on by hand: the master volume wins, so
+/// the device's Windows volume takes the master level now (not the other way).
+/// A running broadcast's follow leads its own device on its next tick; with no
+/// broadcast running, the default output is led right away, so the two are
+/// already in step by the time a broadcast starts.
+pub fn lead_windows_on_follow() {
+    LEAD_ONCE.store(true, Ordering::Relaxed);
+    if !live() {
+        // Lead the default output now (its first tick consumes LEAD_ONCE)
+        let _ = Follow::new(EndpointChoice::Default).tick(level());
     }
 }
 
@@ -167,13 +189,27 @@ impl<P: EndpointProvider> Follow<P> {
         };
         let changed = |last: Option<u8>, now: u8| last != Some(now);
         if self.last_windows.is_none() {
-            // On attach — the broadcast's start, or a default-output change /
-            // a returning device: "Follow Windows volume" means Windows leads,
-            // so the broadcast takes the device's current Windows volume and
-            // from then on the two follow each other. It does not push the
-            // slider onto Windows (that jumps a quiet start to the slider's
-            // level); with Follow off this Follow does not run and the slider
-            // is used as-is.
+            if LEAD_ONCE.swap(false, Ordering::Relaxed) {
+                // "Follow Windows volume" was just turned on by hand: the
+                // master volume wins — the device's Windows volume takes the
+                // level now, then the two follow each other.
+                let ok = endpoint.set_volume(crate::volume_sync::level_to_scalar(level));
+                let taken = endpoint.volume().map(scalar_to_level).unwrap_or(level);
+                tracing::info!(
+                    "broadcast volume: follow on by hand — Windows takes the master level, {}%",
+                    crate::volume_sync::percent(level)
+                );
+                tracing::debug!("broadcast volume: master -> Windows {level} on follow: ok {ok}, took {taken}");
+                self.last_windows = Some(taken);
+                self.last_level = Some(level);
+                return Followed { level: None, muted };
+            }
+            // Already following (a broadcast's start, a default-output change,
+            // a returning device): Windows leads, so the broadcast takes the
+            // device's current Windows volume and from then on the two follow
+            // each other — it does not blast the slider's level onto Windows.
+            // (With Follow off this Follow does not run and the slider is used
+            // as-is.)
             tracing::info!("broadcast volume: follows the Windows volume, {}%", crate::volume_sync::percent(windows));
             self.last_windows = Some(windows);
             self.last_level = Some(windows);
