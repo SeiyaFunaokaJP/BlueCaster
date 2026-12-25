@@ -176,10 +176,11 @@ impl Num {
             Num::LeBufferMargin => d.le_buffer_margin = le(7).map(|n| n as u8),
             // Empty or 0: the core's own lead (2 frames), no limit
             Num::LeSendLead => d.le_send_lead = le(4).unwrap_or(0) as u8,
-            // Empty: the module's default; 0: let the controller choose the
-            // event length / keep the aid listening every interval
-            Num::AshaCe => d.asha_ce_length = le(31).map(|n| n as u16),
-            Num::AshaLatency => d.asha_latency = le(49).map(|n| n as u16),
+            // Empty or 0: the module's default (the specification wants a
+            // non-zero connection-event length). Latency is capped at 23, the
+            // most a 1 s supervision timeout allows at the 20 ms interval.
+            Num::AshaCe => d.asha_ce_length = le(31).filter(|&n| n != 0).map(|n| n as u16),
+            Num::AshaLatency => d.asha_latency = le(23).map(|n| n as u16),
             Num::ControllerMedia => o.controller_media_max = le(32).unwrap_or(0) as u8,
             Num::KeepDays => l.keep_days = commit_keep_days(text, l.keep_days),
             Num::DayCap => l.day_cap_mb = commit_day_cap(text, l.day_cap_mb),
@@ -195,7 +196,7 @@ impl Num {
             Num::LeLatencyCToP | Num::LeLatencyPToC | Num::LeRtnCToP | Num::LeRtnPToC => Some(t("codec.auto")),
             Num::LeBufferMargin => Some("3".into()),
             Num::LeSendLead => Some("2".into()),
-            Num::AshaCe => Some("16".into()),
+            Num::AshaCe => Some("12".into()),
             Num::AshaLatency => Some("10".into()),
             Num::MtkCommand | Num::MtkRegister | Num::ControllerMedia | Num::KeepDays | Num::DayCap => None,
         }

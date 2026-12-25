@@ -45,6 +45,16 @@ pub fn command_complete_opcode(packet: &[u8]) -> Option<u16> {
     u16_at(packet, 3)
 }
 
+/// A Command Status event's status and the opcode it is for. A non-zero
+/// status is a command the controller rejected outright, so it yields no
+/// completion event of its own
+pub fn command_status(packet: &[u8]) -> Option<(u8, u16)> {
+    if !event_is(packet, HCI_EVENT_COMMAND_STATUS) {
+        return None;
+    }
+    Some((*packet.get(2)?, u16_at(packet, 4)?))
+}
+
 // ---- GAP ----
 
 /// GAP_EVENT_ADVERTISING_REPORT or GAP_EVENT_EXTENDED_ADVERTISING_REPORT
@@ -849,6 +859,26 @@ mod tests {
         assert_eq!(disconnection_complete(&[0x05, 4, 0, 0x40, 0, 0x13]), Some((0, 0x40, 0x13)));
         let c = cis_can_send_now(&[0x6C, 6, 1, 2, 0x60, 0, 1, 1]).unwrap();
         assert_eq!((c.cig_id, c.cis_id, c.cis_handle, c.stream_index, c.group_complete), (1, 2, 0x60, 1, true));
+
+        // LE Connection Update Complete: LE meta 0x3E, subevent 0x03, then
+        // status, handle, interval, latency and supervision timeout (LE u16s)
+        let p = [0x3E, 10, 0x03, 0, 0x40, 0, 0x10, 0, 0x0A, 0, 0x64, 0];
+        assert_eq!(
+            le_connection_update_complete(&p),
+            Some(LeConnectionUpdateComplete { status: 0, handle: 0x0040, interval: 16, latency: 10, timeout: 100 })
+        );
+        // A rejected update still parses, so the caller can log the failure
+        let p = [0x3E, 10, 0x03, 0x3B, 0x40, 0, 0x10, 0, 0, 0, 0x64, 0];
+        assert_eq!(le_connection_update_complete(&p).unwrap().status, 0x3B);
+        // Wrong event code, wrong subevent, and a truncated packet: no parse
+        assert!(le_connection_update_complete(&[0x3D, 10, 0x03, 0, 0x40, 0, 0x10, 0, 0x0A, 0, 0x64, 0]).is_none());
+        assert!(le_connection_update_complete(&[0x3E, 10, 0x01, 0, 0x40, 0, 0x10, 0, 0x0A, 0, 0x64, 0]).is_none());
+        assert!(le_connection_update_complete(&p[..11]).is_none());
+
+        // Command Status: status, num packets, then the opcode (here 0x2013,
+        // LE Connection Update); a non-zero status is an outright rejection
+        assert_eq!(command_status(&[0x0F, 4, 0x1A, 1, 0x13, 0x20]), Some((0x1A, 0x2013)));
+        assert!(command_status(&[0x0E, 4, 0, 1, 0x13, 0x20]).is_none());
     }
 
     #[test]

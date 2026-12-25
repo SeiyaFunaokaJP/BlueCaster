@@ -2532,7 +2532,7 @@ pub struct DevDebug {
     #[serde(default)]
     pub le_realign_off: bool,
     /// ASHA: connection-event length (0.625 ms units) asked of the controller
-    /// per hearing-aid link; null: the default (16). Applied on reconnect
+    /// per hearing-aid link; null: the default (12). Applied on reconnect
     #[ts(optional = nullable)]
     #[serde(default)]
     pub asha_ce_length: Option<u16>,

@@ -24,7 +24,7 @@ use std::time::Duration;
 
 use bt_api::asha::AshaLink;
 pub use bt_api::asha::{
-    INTERVAL_20_MS, LATENCY, SDU_BYTES, SUPERVISION_TIMEOUT, UUID_AUDIO_CONTROL_POINT, UUID_AUDIO_STATUS,
+    CE_LENGTH, INTERVAL_20_MS, LATENCY, SDU_BYTES, SUPERVISION_TIMEOUT, UUID_AUDIO_CONTROL_POINT, UUID_AUDIO_STATUS,
     UUID_LE_PSM_OUT, UUID_READ_ONLY_PROPERTIES, UUID_SERVICE_ASHA, UUID_VOLUME, level_of_volume, volume_of_level,
 };
 use btstack_sys::events::{cbm_channel_opened, l2cap_channel_closed, l2cap_packet_sent};
@@ -37,14 +37,10 @@ use crate::BtHost;
 
 /// SDUs waiting for one hearing aid (80 ms); the oldest goes when full
 const MAX_QUEUED: usize = 4;
-/// The MAX connection event length asked for: 10 ms (0.625 ms units; min is
-/// 0, see the shim). With a pair, two hearing aids share one 20 ms interval,
-/// so the link must both interleave and, when it is serviced, drain the SDUs
-/// that queued while it waited (MAX_QUEUED). min=0 lets the controller keep
-/// events short and fair; a generous max lets a serviced link burst-drain its
-/// queue in one event instead of one SDU per interval. (A small fixed window
-/// starved whichever link the controller serviced second.)
-const CE_LENGTH: u16 = 16;
+// CE_LENGTH (the per-link connection event length) is bt_api::asha::CE_LENGTH;
+// with a pair, two aids share one 20 ms interval, so a serviced link drains
+// the SDUs that queued while it waited (MAX_QUEUED). The Developer > Debug
+// knob can raise the window to try that; the measurements showed no change.
 /// Link layer PDUs that hold a whole audio SDU: 160 bytes of G.722, the
 /// sequence counter, the SDU length (2) and the L2CAP header (4)
 const DATA_LENGTH: u8 = 167;
