@@ -17,11 +17,27 @@ use hci_transport::usb::{OpenFailure, OpenRefusal};
 use hci_transport::usb_link::Unavailable;
 use ipc::{AdapterHealth, AdapterIssue, Msg, RepairAction};
 
-/// Win32 errors of an open that tell the device is gone
-/// (ERROR_FILE_NOT_FOUND, ERROR_DEVICE_NOT_CONNECTED, ERROR_NO_SUCH_DEVICE)
-const GONE_ERRORS: [u32; 3] = [2, 1167, 433];
-/// ERROR_ACCESS_DENIED: another program has the adapter open
-const IN_USE_ERROR: u32 = 5;
+/// What the system's error code of a failed open tells
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CodeMeaning {
+    /// The device is gone
+    Gone,
+    /// Another program has the adapter open
+    InUse,
+}
+
+/// The code is the system's own: a Win32 error on Windows, an errno elsewhere
+/// (the same numbers on Linux and macOS)
+fn code_meaning(system: System, code: u32) -> Option<CodeMeaning> {
+    let (gone, in_use): (&[u32], u32) = match system {
+        // ERROR_FILE_NOT_FOUND, ERROR_DEVICE_NOT_CONNECTED,
+        // ERROR_NO_SUCH_DEVICE; ERROR_ACCESS_DENIED
+        System::Windows => (&[2, 1167, 433], 5),
+        // ENOENT, ENXIO, ENODEV; EBUSY
+        System::MacOs | System::Linux => (&[2, 6, 19], 16),
+    };
+    if code == in_use { Some(CodeMeaning::InUse) } else { gone.contains(&code).then_some(CodeMeaning::Gone) }
+}
 
 /// The advice for a start that failed with no more to tell. Outside Windows
 /// there is no driver to check: the likely cause is that the user may not
@@ -292,11 +308,12 @@ fn with_drivers(failure: Option<&OpenFailure>, adapters: &[Listed]) -> Option<Ms
         })),
         OpenFailure::Open { instance_id, refusal, code } | OpenFailure::Claim { instance_id, refusal, code } => {
             let claim = matches!(failure, OpenFailure::Claim { .. });
-            if *refusal == OpenRefusal::Busy || *code == Some(IN_USE_ERROR) {
+            let told = code.and_then(|c| code_meaning(System::HERE, c));
+            if *refusal == OpenRefusal::Busy || told == Some(CodeMeaning::InUse) {
                 return Some(msg("error.adapter_in_use"));
             }
             let listed = find(instance_id).is_some_and(|a| a.facts.status.present);
-            if !listed || *refusal == OpenRefusal::Disconnected || code.is_some_and(|c| GONE_ERRORS.contains(&c)) {
+            if !listed || *refusal == OpenRefusal::Disconnected || told == Some(CodeMeaning::Gone) {
                 return Some(msg("error.adapter_gone"));
             }
             if let Some(m) = health_of(instance_id) {
@@ -632,16 +649,37 @@ mod tests {
     }
 
     #[test]
+    fn an_error_code_is_read_as_the_systems_own() {
+        use CodeMeaning::{Gone, InUse};
+        assert_eq!(code_meaning(System::Windows, 5), Some(InUse));
+        for gone in [2, 1167, 433] {
+            assert_eq!(code_meaning(System::Windows, gone), Some(Gone));
+        }
+        assert_eq!(code_meaning(System::Windows, 16), None);
+        for system in [System::MacOs, System::Linux] {
+            // An I/O error there, not "access denied"
+            assert_eq!(code_meaning(system, 5), None);
+            assert_eq!(code_meaning(system, 16), Some(InUse));
+            for gone in [2, 6, 19] {
+                assert_eq!(code_meaning(system, gone), Some(Gone));
+            }
+            assert_eq!(code_meaning(system, 1167), None);
+        }
+    }
+
+    #[test]
     fn a_failed_start_names_the_cause() {
         let ok = listed(facts(DriverKind::WinUsb, running()));
         let open = |refusal, code| OpenFailure::Open { instance_id: ID.into(), refusal, code };
         let claim = |refusal, code| OpenFailure::Claim { instance_id: ID.into(), refusal, code };
         // Another program has it
         assert_eq!(diagnosed(open(OpenRefusal::Busy, None), &ok).as_deref(), Some("error.adapter_in_use"));
-        assert_eq!(diagnosed(open(OpenRefusal::Other, Some(5)), &ok).as_deref(), Some("error.adapter_in_use"));
+        // The codes of the system the tests run on
+        let (in_use, gone) = if cfg!(windows) { (5, 1167) } else { (16, 19) };
+        assert_eq!(diagnosed(open(OpenRefusal::Other, Some(in_use)), &ok).as_deref(), Some("error.adapter_in_use"));
         // Unplugged meanwhile
         assert_eq!(diagnosed(open(OpenRefusal::Disconnected, None), &ok).as_deref(), Some("error.adapter_gone"));
-        assert_eq!(diagnosed(open(OpenRefusal::Other, Some(1167)), &ok).as_deref(), Some("error.adapter_gone"));
+        assert_eq!(diagnosed(open(OpenRefusal::Other, Some(gone)), &ok).as_deref(), Some("error.adapter_gone"));
         assert_eq!(diagnosed(open(OpenRefusal::Other, None), &[]).as_deref(), Some("error.adapter_gone"));
         // WinUSB assigned, Windows still runs the old driver (error 50)
         assert_eq!(
