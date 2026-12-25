@@ -257,6 +257,17 @@ licence, and Windows accepted our test-signed driver.
 | A new stream after a protected one | Not protected |
 | Two cables, one of them protected | The other cable's frames are all identical |
 
+After this change, we also repeated the main tests of [the cable](#the-cable), at both
+ends at once:
+
+- **All 12 formats**, event-driven and timer-driven, 2 s each: 23 of 24 runs were
+  identical. The VM had stalled for 96 ms in the other run.
+- **Restarts on a busy host:** all 50 event-driven rounds were identical. Timer-driven,
+  66 of 75 rounds were identical, and 20 of 25 with the previous version.
+- **Timer-driven runs on a busy host**, alternating between the two versions: 27 of 32
+  runs were identical with the previous version, and 28 of 32 with this one. All
+  failures happened while the host was at least 80 % busy.
+
 ### Lost audio in the VM
 
 **Lost audio is now much rarer, but still happens on a busy host.** A recording
@@ -335,7 +346,7 @@ waiting works, and what waiting cannot fix.
 
 ### Freezes of the guest
 
-The guest has frozen six times, without a blue screen or a crash dump. **Two of the
+The guest has frozen seven times, without a blue screen or a crash dump. **Two of the
 hangs happened without our driver**, so we see VMware on a busy host as the cause.
 
 - **First hang:** the speaker was playing, and Driver Verifier was off. We
@@ -354,10 +365,12 @@ hangs happened without our driver**, so we see VMware on a busy host as the caus
   the processors under load. The guest froze after 1.5 minutes, and again at the
   restart that followed. Driver Verifier was still on, but checked no driver. Our
   driver had been loaded earlier, before the package was removed.
+- **Seventh hang** (2026-12-25): the previous driver version was installed, just before
+  or during a timer-driven test. We did not examine the memory this time.
 
-Pausing the VM ended each of the last four hangs. Our driver was not on any
+Pausing the VM ended each of the last five hangs. Our driver was not on any
 processor's stack in the hangs we examined. The host was 81 to 100 % busy during the
-last four, and VMware shares the host with Hyper-V. Pausing the VM would not clear a
+third to sixth, and VMware shares the host with Hyper-V. Pausing the VM would not clear a
 deadlock inside Windows.
 
 One gap remains. After a fresh start in which our driver was never loaded, the guest
