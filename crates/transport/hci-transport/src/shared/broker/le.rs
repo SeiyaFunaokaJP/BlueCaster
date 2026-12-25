@@ -329,6 +329,14 @@ impl Broker {
         self.queue(io, origin, cmd(physical_op, &params));
     }
 
+    /// The adapter connects to this peer for Windows
+    #[cfg(test)]
+    pub(super) fn create_for_test(&mut self, peer: usize) {
+        let address = LeAddress { kind: 0, addr: self.peers[peer].raw };
+        self.create = Some(Create { op: OP_LE_CREATE, params: vec![0; 25], peer: Some(peer) });
+        self.attempt = Some(Attempt { peer, address, since: (self.clock)(), given_up: false, abandoned: false });
+    }
+
     /// Windows' LE Create Connection Cancel. False: it connects to nothing
     pub(super) fn guest_cancels(&mut self, io: &mut dyn Io, packet: &[u8]) -> bool {
         match &mut self.attempt {
