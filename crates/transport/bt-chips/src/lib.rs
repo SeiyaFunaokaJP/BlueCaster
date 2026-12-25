@@ -8,8 +8,10 @@
 //! - The loaders: [`intel`], [`mediatek`], [`qualcomm`], [`atheros`],
 //!   [`broadcom`], [`realtek_common`] (most Realtek chips),
 //!   [`realtek_btnic`] (Realtek chips in their Windows driver's own
-//!   sequence), and [`mtk_debug_steps`] (Developer > Debug
+//!   sequence), and [`mtk_debug_steps`] (Adapters > Developer
 //!   steps around the MediaTek loader).
+//! - [`mtk_command`]: the command a MediaTek controller needs after HCI init
+//!   to send LE Audio, and Adapters > Developer's typed one.
 //! - [`probe`] and [`script`]: loaders that read what a chip is, or run a
 //!   tester's steps on it.
 //! - [`chips`]: the chip tables (vendor of a USB ID, chip names, firmware
@@ -46,6 +48,7 @@ pub mod driver_package;
 pub mod firmware_pick;
 pub mod intel;
 pub mod mediatek;
+pub mod mtk_command;
 pub mod mtk_debug_steps;
 pub mod probe;
 pub mod qualcomm;
