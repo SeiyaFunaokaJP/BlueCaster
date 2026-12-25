@@ -37,9 +37,14 @@ use crate::BtHost;
 
 /// SDUs waiting for one hearing aid (80 ms); the oldest goes when full
 const MAX_QUEUED: usize = 4;
-/// The connection event length asked for: 7.5 ms (0.625 ms units; the
-/// specification wants it non-zero)
-const CE_LENGTH: u16 = 12;
+/// The MAX connection event length asked for: 10 ms (0.625 ms units; min is
+/// 0, see the shim). With a pair, two hearing aids share one 20 ms interval,
+/// so the link must both interleave and, when it is serviced, drain the SDUs
+/// that queued while it waited (MAX_QUEUED). min=0 lets the controller keep
+/// events short and fair; a generous max lets a serviced link burst-drain its
+/// queue in one event instead of one SDU per interval. (A small fixed window
+/// starved whichever link the controller serviced second.)
+const CE_LENGTH: u16 = 16;
 /// Link layer PDUs that hold a whole audio SDU: 160 bytes of G.722, the
 /// sequence counter, the SDU length (2) and the L2CAP header (4)
 const DATA_LENGTH: u8 = 167;
@@ -340,9 +345,16 @@ fn update_connection(ctx: &mut LeCtx<'_>, device: LeDeviceId, con: u16, tries: u
     if ctx.device_on(device, con).is_none() {
         return;
     }
-    let status = ctx.stack().le_update_connection(con, INTERVAL_20_MS, LATENCY, SUPERVISION_TIMEOUT, CE_LENGTH);
+    // Developer > Debug may override the connection-event length and the
+    // peripheral latency to help a weak controller schedule two hearing-aid
+    // links; unset falls back to the defaults
+    let ce = bt_api::tuning::asha_ce().unwrap_or(CE_LENGTH);
+    let latency = bt_api::tuning::asha_latency().unwrap_or(LATENCY);
+    let status = ctx.stack().le_update_connection(con, INTERVAL_20_MS, latency, SUPERVISION_TIMEOUT, ce);
     match status {
-        0 => debug!("ASHA: device {device}: 20 ms connection interval asked for"),
+        0 => info!(
+            "ASHA: device {device} (handle 0x{con:04x}): asked interval 20 ms, latency {latency}, CE {ce} (×0.625 ms)"
+        ),
         btstack_sys::consts::BTSTACK_ACL_BUFFERS_FULL if tries > 1 => {
             ctx.run_after(UPDATE_RETRY_MS, Box::new(move |ctx| update_connection(ctx, device, con, tries - 1)));
         }

@@ -2243,8 +2243,11 @@ uint8_t bluecaster_l2cap_register_service(uint16_t psm, uint16_t mtu) {
 uint8_t bluecaster_le_update_connection(uint16_t con_handle, uint16_t interval, uint16_t latency, uint16_t timeout,
                                         uint16_t ce_length) {
     if (!hci_can_send_command_packet_now()) return BTSTACK_ACL_BUFFERS_FULL;
-    return hci_send_cmd(&hci_le_connection_update, con_handle, interval, interval, latency, timeout, ce_length,
-                        ce_length);
+    /* ce_length is the MAX connection event length; min is 0 so the
+       controller may use a shorter event and interleave other links (two
+       hearing aids share one 20 ms interval). A larger max lets a serviced
+       link drain its queued SDUs in one event without reserving the interval. */
+    return hci_send_cmd(&hci_le_connection_update, con_handle, interval, interval, latency, timeout, 0, ce_length);
 }
 
 /* LE Set PHY: 2M both ways preferred (BTstack sends it when it can) */

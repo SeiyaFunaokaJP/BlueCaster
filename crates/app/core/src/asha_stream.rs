@@ -129,7 +129,12 @@ fn tear_down(host: &Arc<dyn Host>, playing: Playing) {
     let Playing { stream, audio, .. } = playing;
     audio.stop();
     host.asha_volume_targets(Vec::new(), 0);
-    tracing::info!("ASHA: {}", stream.stats_line());
+    // The CE length and latency in force for this run, so the per-ear counts
+    // can be attributed to the setting that produced them (Developer > Debug)
+    let ce = bt_api::tuning::asha_ce().map_or_else(|| "16(def)".to_string(), |v| v.to_string());
+    let latency =
+        bt_api::tuning::asha_latency().map_or_else(|| format!("{}(def)", bt_api::asha::LATENCY), |v| v.to_string());
+    tracing::info!("ASHA: {} [CE {ce}, latency {latency}]", stream.stats_line());
     stream.stop(&**host);
     host.le_disconnect_all();
 }

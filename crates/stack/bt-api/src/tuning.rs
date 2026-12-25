@@ -167,6 +167,39 @@ pub fn send_lead() -> Option<u8> {
     Some(SEND_LEAD.load(Ordering::Acquire)).filter(|&n| n != 0)
 }
 
+/// Developer > Debug: ASHA connection-event length (0.625 ms units) asked of
+/// the controller for each hearing-aid link; u16::MAX: the module's default
+static ASHA_CE: AtomicU16 = AtomicU16::new(u16::MAX);
+
+/// Sets the ASHA connection-event length (0.625 ms units). A larger value
+/// lets a busy link drain its queue in one event; 0 lets the controller
+/// choose. Read when a hearing aid's connection is set up (reconnect to
+/// apply). None (u16::MAX): the module's own default
+pub fn set_asha_ce(ce: Option<u16>) {
+    ASHA_CE.store(ce.unwrap_or(u16::MAX), Ordering::Release);
+}
+
+/// [`set_asha_ce`]'s value; None: the default
+pub fn asha_ce() -> Option<u16> {
+    Some(ASHA_CE.load(Ordering::Acquire)).filter(|&n| n != u16::MAX)
+}
+
+/// Developer > Debug: ASHA peripheral latency (connection events a hearing
+/// aid may skip); u16::MAX: the module's default
+static ASHA_LATENCY: AtomicU16 = AtomicU16::new(u16::MAX);
+
+/// Sets the ASHA peripheral latency. 0 keeps the aid listening every
+/// interval. Read when a hearing aid's connection is set up (reconnect to
+/// apply). None (u16::MAX): the module's own default
+pub fn set_asha_latency(latency: Option<u16>) {
+    ASHA_LATENCY.store(latency.unwrap_or(u16::MAX), Ordering::Release);
+}
+
+/// [`set_asha_latency`]'s value; None: the default
+pub fn asha_latency() -> Option<u16> {
+    Some(ASHA_LATENCY.load(Ordering::Acquire)).filter(|&n| n != u16::MAX)
+}
+
 /// Developer > Stream > LE Audio: the jitter buffer gives back what it holds beyond its
 /// first prefill
 static BUFFER_TRIM: AtomicBool = AtomicBool::new(false);

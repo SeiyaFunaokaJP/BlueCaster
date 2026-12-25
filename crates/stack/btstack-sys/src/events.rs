@@ -120,6 +120,36 @@ pub fn le_connection_complete(packet: &[u8]) -> Option<LeConnectionComplete> {
     })
 }
 
+/// HCI LE Connection Update Complete subevent code (raw HCI_EVENT_LE_META)
+const HCI_SUBEVENT_LE_CONNECTION_UPDATE_COMPLETE: u8 = 0x03;
+
+/// The connection parameters the controller actually set, from a raw
+/// HCI_EVENT_LE_META / LE Connection Update Complete. `interval` and
+/// `timeout` are in their HCI units (1.25 ms and 10 ms); `latency` is in
+/// connection events. This is what the controller granted, which can differ
+/// from what was asked (the CE-length hint is not reported back)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeConnectionUpdateComplete {
+    pub status: u8,
+    pub handle: u16,
+    pub interval: u16,
+    pub latency: u16,
+    pub timeout: u16,
+}
+
+pub fn le_connection_update_complete(packet: &[u8]) -> Option<LeConnectionUpdateComplete> {
+    if !event_is(packet, HCI_EVENT_LE_META) || packet.get(2)? != &HCI_SUBEVENT_LE_CONNECTION_UPDATE_COMPLETE {
+        return None;
+    }
+    Some(LeConnectionUpdateComplete {
+        status: *packet.get(3)?,
+        handle: u16_at(packet, 4)?,
+        interval: u16_at(packet, 6)?,
+        latency: u16_at(packet, 8)?,
+        timeout: u16_at(packet, 10)?,
+    })
+}
+
 /// GAP_SUBEVENT_CIG_CREATED (HCI_EVENT_META_GAP)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CigCreated {
