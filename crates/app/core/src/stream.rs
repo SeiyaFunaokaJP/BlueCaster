@@ -2536,8 +2536,11 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     // Media keys now, the device's remembered volume below
     host.set_media_keys(inner.media_keys());
 
-    // Remembered headphone volume, set as soon as AVRCP connects
-    let restore = inner.saved_volume(&addr);
+    // Remembered headphone volume, set as soon as AVRCP connects. With none
+    // saved, start at the current Windows volume instead of the headphones'
+    // own (often maximum) level, so a normal connection does not jump the
+    // volume to the top.
+    let restore = inner.saved_volume(&addr).or_else(|| inner.stream_windows_level(&req));
     tracing::debug!("stream: volume to restore {restore:?}");
     host.set_restore_volume(restore);
 
@@ -3492,7 +3495,11 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             }
         }
         if let Some(v) = volume.as_mut() {
-            v.tick(true, &crate::volume_sync::AvrcpHeadphones(&*host));
+            // While a classic measurement runs the speaker is held at the
+            // volume it was set to, so the mic hears every speaker at the
+            // same level: the Windows volume does not pull it meanwhile.
+            let measuring = host.stats().measuring.load(std::sync::atomic::Ordering::Relaxed);
+            v.tick(!measuring, &crate::volume_sync::AvrcpHeadphones(&*host));
         }
         if let Some(k) = assumed_once.tick(inner.state() == StreamState::Streaming, Instant::now()) {
             inner.set_assumed(&addr, k, true);
@@ -4077,7 +4084,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                         continue;
                     }
                 }
-                host.set_restore_volume(inner.saved_volume(&addr));
+                host.set_restore_volume(inner.saved_volume(&addr).or_else(|| inner.stream_windows_level(&req)));
                 host.set_media_keys(inner.media_keys());
                 if stopped() {
                     break;
