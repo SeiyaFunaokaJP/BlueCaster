@@ -47,6 +47,10 @@ pub enum What {
         peer: BdAddr,
         role: Role,
     },
+    /// The host turned scanning on or off, or its time was up
+    LeScanning {
+        on: bool,
+    },
     LeConnected {
         peer: BdAddr,
         handle: u16,
@@ -108,6 +112,7 @@ impl What {
             What::Authenticated { .. } => "authenticated",
             What::Encryption { .. } => "encryption",
             What::RoleChanged { .. } => "role_changed",
+            What::LeScanning { .. } => "le_scanning",
             What::LeConnected { .. } => "le_connected",
             What::LeDisconnected { .. } => "le_disconnected",
             What::LeEncryption { .. } => "le_encryption",

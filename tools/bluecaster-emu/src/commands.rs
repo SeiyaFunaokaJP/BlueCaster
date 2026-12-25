@@ -285,6 +285,7 @@ pub fn note(note: &Note) -> Value {
         What::LeSduLate { handle, sequence, by, count } => {
             json!({"handle": handle, "sequence": sequence, "by": seconds(*by), "count": count})
         }
+        What::LeScanning { on } => json!({"on": on}),
         What::RoleChanged { peer, role: r } => json!({"peer": peer.to_string(), "role": role(*r)}),
         What::Fault { id, name } => json!({"fault": id.0, "kind": name}),
         What::HostMistake(what) => json!({"what": what}),
