@@ -3,7 +3,7 @@
 //!
 //! The virtual controller answers Windows' initialization itself; the
 //! broker gets the rest of Windows' commands and data. Windows connects to
-//! the selected LE peripherals, and to any classic device that is not this
+//! the selected LE peripherals (or to all, [`nearby`]), and to any classic device that is not this
 //! host's ([`classic`]), at most [`MAX_LINKS`] at a time. A classic device
 //! that connects by itself goes to its owner ([`incoming`]). What both hosts
 //! set of the adapter's own presence is merged ([`on_air`]). Physical ACL
@@ -20,8 +20,9 @@ use std::time::{Duration, Instant};
 use super::{HostDevices, SharedPeerLink};
 use classic::{Classic, Owner};
 use credits::Credits;
-use identities::Identities;
+use identities::{Identities, LeAddress};
 use le::{Attempt, Create};
+use nearby::Nearby;
 use on_air::OnAir;
 
 mod classic;
@@ -29,6 +30,7 @@ mod credits;
 mod identities;
 mod incoming;
 mod le;
+mod nearby;
 mod on_air;
 
 /// Windows' links at a time, LE and classic: each takes airtime from audio
@@ -82,11 +84,15 @@ fn is_create(op: u16) -> bool {
     op == OP_LE_CREATE || op == OP_LE_EXT_CREATE
 }
 
-/// Whose device it is matters for this packet: Windows' classic page, or a
-/// device's own connection
+/// Whose device it is matters for this packet: a scan or connection of
+/// Windows', or a device's own connection
 pub(crate) fn asks_for_owner(packet: &[u8]) -> bool {
     match packet.first() {
-        Some(&CMD) => u16_at(packet, 1) == OP_CREATE_CONNECTION,
+        Some(&CMD) => {
+            let op = u16_at(packet, 1);
+            matches!(op, OP_CREATE_CONNECTION | OP_LE_ADD_ACCEPT | OP_LE_SCAN_ENABLE | OP_LE_EXT_SCAN_ENABLE)
+                || is_create(op)
+        }
         Some(&EVENT) => packet.get(1) == Some(&0x04),
         _ => false,
     }
@@ -184,6 +190,8 @@ pub(crate) trait Io {
 /// A selected peripheral: what the radio saw of it, and its link to Windows
 #[derive(Debug, Clone)]
 pub(crate) struct Peer {
+    /// On the user's list; else one Windows chose itself ([`nearby`])
+    pub listed: bool,
     /// The address it was selected by
     pub raw: [u8; 6],
     /// The address it was heard from last (`raw` until then): another one
@@ -213,6 +221,7 @@ pub(crate) struct Peer {
 impl Peer {
     fn new(raw: [u8; 6]) -> Self {
         Peer {
+            listed: true,
             raw,
             on_air: raw,
             identity: None,
@@ -284,6 +293,7 @@ pub(crate) struct Broker {
     guest_le_mask: u64,
     accept_list: HashSet<[u8; 6]>,
     identities: Identities,
+    nearby: Nearby,
     classic: Classic,
     credits: Credits,
     on_air: OnAir,
@@ -316,6 +326,7 @@ impl Broker {
             guest_le_mask: 0,
             accept_list: HashSet::new(),
             identities: Identities::default(),
+            nearby: Nearby::default(),
             classic: Classic::default(),
             credits: Credits::default(),
             on_air: OnAir::default(),
@@ -495,6 +506,7 @@ impl Broker {
                 self.random_address = None;
                 self.guest_le_mask = 0;
                 self.identities.reset();
+                self.nearby.scan(false);
                 return false;
             }
             OP_LE_SET_RANDOM_ADDRESS => {
@@ -507,12 +519,16 @@ impl Broker {
                 b[..n].copy_from_slice(&p[..n]);
                 self.guest_le_mask = u64::from_le_bytes(b);
             }
+            OP_LE_SCAN_ENABLE | OP_LE_EXT_SCAN_ENABLE => self.nearby.scan(p.first() == Some(&1)),
             OP_LE_CLEAR_ACCEPT => self.accept_list.clear(),
             OP_LE_ADD_ACCEPT | OP_LE_REMOVE_ACCEPT if p.len() == 7 => {
                 let mut raw = [0u8; 6];
                 raw.copy_from_slice(&p[1..7]);
                 if op == OP_LE_ADD_ACCEPT {
                     self.accept_list.insert(raw);
+                    if self.nearby.all && self.peer(&raw).is_none() && !self.hidden(raw) {
+                        self.adopt(LeAddress { kind: p[0] & 1, addr: raw });
+                    }
                 } else {
                     self.accept_list.remove(&raw);
                 }
@@ -590,11 +606,13 @@ impl Broker {
         }
     }
 
-    /// Each selected peripheral as Diagnostics shows it
+    /// Each selected peripheral as Diagnostics shows it, and the other ones
+    /// while they are connected
     pub(crate) fn snapshot(&self) -> Vec<SharedPeerLink> {
         let now = (self.clock)();
         self.peers
             .iter()
+            .filter(|p| p.listed || p.handle.is_some())
             .map(|p| {
                 let connected = p.handle.is_some();
                 SharedPeerLink {
@@ -871,7 +889,6 @@ pub(crate) fn discovery_event(ext: bool, body: &[u8]) -> Vec<u8> {
 mod tests {
     use std::sync::{Arc, Mutex};
 
-    use super::identities::LeAddress;
     use super::*;
 
     pub(super) const PEER: &str = "01:23:45:67:89:AB";

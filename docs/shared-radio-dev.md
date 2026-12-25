@@ -32,7 +32,8 @@ instead.
 
 1. Select the adapter.
 2. Scan for the peripherals, or type an address, and add them to the list (up to
-   eight).
+   eight). Or turn on **Let Windows see all nearby peripherals**: then none has to be
+   on the list (see [Unlisted peripherals](#unlisted-peripherals)).
 3. Turn on **Share LE peripherals with Windows (Intel and MediaTek only)**.
 4. Start a new classic connection and pair the peripherals in Windows Settings.
 
@@ -54,7 +55,8 @@ resolvable ones, see [Private addresses](#private-addresses).
 ### Effect on other features
 
 - **LE Audio and hearing aids** stay off while sharing is set up (developer mode,
-  sharing on, peripherals listed). BlueCaster then runs a classic-only stack.
+  sharing on, and peripherals listed or all of them visible to Windows).
+  BlueCaster then runs a classic-only stack.
   `Settings::le_audio` and `Settings::hearing_aids` both check
   `Settings::shared_radio`.
 - **Connect Bluetooth keyboards and mice through BlueCaster** gives the stack sole
@@ -150,6 +152,30 @@ Nobody has checked yet whether Windows sends 0x2027 to this controller. The trac
 it, by opcode only. If Windows doesn't send it, the broker cannot recognize a listed
 peripheral once its address changes.
 
+## Unlisted peripherals
+
+By default, Windows sees only the LE peripherals on the list. With **Let Windows see all
+nearby peripherals** on (`shared_radio_all` in the settings), it sees every LE device
+that isn't BlueCaster's and can connect to it. The limit of three connections stays.
+`shared/broker/nearby.rs` does this:
+
+- **Reports.** A busy room can produce over a thousand advertising reports a second.
+  Windows gets a new device's report at once, a known one's once a second, and at most
+  50 a second in total (up to 100 in the first second of a scan). New devices have
+  priority. The limit doesn't apply to listed peripherals. While Windows isn't scanning,
+  it gets no reports of unlisted devices.
+- **BlueCaster's devices** stay hidden: its audio devices, the ones it is connected to,
+  and those it has a link key for that Windows doesn't. Windows' attempt to connect to one
+  gets Unacceptable BD_ADDR (0x0F). BlueCaster's device is recognized by its public
+  address only. If it advertises with a private address, Windows can see it.
+- **Changing addresses** work even if Windows doesn't send 0x2027: Windows then gets the
+  addresses on the air and can recognize its devices itself.
+- **Diagnostics > Sharing** shows an unlisted device while it is connected.
+
+In the emulator, about 1,400 reports a second beside an SBC stream left no gap of more
+than 11 ms between audio packets. That measures the broker, not a real adapter's radio
+time.
+
 ## Classic devices
 
 Windows can search for classic devices, connect to them, pair with them and exchange data. The code is in `shared/broker/classic.rs`. So far only the emulator tests it, with a keyboard and mouse and with file transfers, both when Windows connects and when the device does. Nobody has tried it with Windows and a real adapter yet.
@@ -236,7 +262,7 @@ Windows is told of four classic buffers of the adapter's own size, up to 1021 by
 ## Known limits
 
 - The headset microphone does not work while sharing: the shared transport carries no voice (SCO) audio.
-- Sharing starts only when at least one LE peripheral is listed, even if only classic devices are used.
+- Sharing starts only when an LE peripheral is listed or Windows may see all of them, even if only classic devices are used.
 - Any program on this PC can connect to the USB/IP port and see that a virtual controller is there. Only the usbip-win2 driver can attach the controller. BlueCaster refuses all other programs.
 - The virtual controller is attached to Windows once per stack start. After Windows detaches it (`usbip detach`), sharing resumes only at the next stack start.
 - Outside the tested configuration: LE Audio sharing, and multiple physical adapters with identical USB IDs.

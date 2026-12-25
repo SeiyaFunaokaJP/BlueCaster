@@ -351,8 +351,12 @@ mod tests {
         assert_eq!(missing_for(&config(TransportConfig::Tcp("127.0.0.1:1".into()))), None);
         assert_eq!(missing_for(&usb()), None);
         let refused = |c: StackConfig| start_own(c, Arc::default()).err();
-        let shared =
-            TransportConfig::SharedRadio { adapter: "8087:0032".into(), peers: vec![], link: Default::default() };
+        let shared = TransportConfig::SharedRadio {
+            adapter: "8087:0032".into(),
+            peers: vec![],
+            all: false,
+            link: Default::default(),
+        };
         assert_eq!(refused(config(shared)), Some(InitFailure::NotSupported));
         let mut realtek = usb();
         realtek.host.realtek_adapter = Some((0x2357, 0x0604));

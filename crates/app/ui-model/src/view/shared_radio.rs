@@ -30,13 +30,13 @@ pub const HISTORY_MS: f64 = HISTORY as f64 * 1000.0;
 pub const SHARING_GAP_MS: f64 = 3000.0;
 
 /// Sharing runs, or starts with the next classic connection: developer
-/// mode, sharing on and peripherals listed
+/// mode, sharing on, and peripherals listed or Windows may see all devices
 pub fn sharing_on(s: &Settings) -> bool {
     s.developer_mode
         && s.dev_features.peripherals
         && s.shared_radio_enabled
         && !s.shared_radio_adapter.is_empty()
-        && !s.shared_radio_peers.is_empty()
+        && (s.shared_radio_all || !s.shared_radio_peers.is_empty())
 }
 
 /// The shared radio transport is currently running (not stopped)
@@ -261,6 +261,16 @@ pub fn can_add_typed(peers: &[SharedRadioPeer], typed: &str) -> bool {
 pub fn peer_title(p: &SharedRadioPeer) -> String {
     let name = p.name.trim();
     if name.is_empty() { p.address.clone() } else { name.to_owned() }
+}
+
+/// The devices connected to Windows that are not on the list (Windows may
+/// see them all)
+pub fn unlisted_links<'a>(
+    peers: &[SharedRadioPeer],
+    status: Option<&'a SharedRadioStatus>,
+) -> Vec<&'a SharedRadioLink> {
+    let links = status.map(|r| r.peers.as_slice()).unwrap_or_default();
+    links.iter().filter(|l| l.connected && !is_listed(peers, &l.address)).collect()
 }
 
 /// The line under a listed peripheral: its address (when its name is the
@@ -551,6 +561,8 @@ mod tests {
         assert!(!sharing_on(&Settings { developer_mode: false, ..sharing() }));
         assert!(!sharing_on(&Settings { shared_radio_enabled: false, ..sharing() }));
         assert!(!sharing_on(&Settings { shared_radio_peers: vec![], ..sharing() }));
+        // Windows sees all devices: none has to be listed
+        assert!(sharing_on(&Settings { shared_radio_peers: vec![], shared_radio_all: true, ..sharing() }));
         // Offered in developer mode with Features > Peripherals, as the
         // core applies it
         assert!(shared_radio_offered(&sharing()));
@@ -721,6 +733,18 @@ mod tests {
             "AC:8E:BD:28:83:A3 · Connected to Windows"
         );
         assert_eq!(peer_line(&peers[1], None), "Not connected");
+    }
+
+    #[test]
+    fn unlisted_devices_show_while_connected() {
+        let r = status(
+            "connected",
+            vec![link("AC:8E:BD:28:83:A3", true), link("C0:11:22:33:44:55", true), link("C0:11:22:33:44:66", false)],
+        );
+        let peers = sharing().shared_radio_peers;
+        let found = unlisted_links(&peers, Some(&r));
+        assert_eq!(found.iter().map(|l| l.address.as_str()).collect::<Vec<_>>(), ["C0:11:22:33:44:55"]);
+        assert!(unlisted_links(&[], None).is_empty());
     }
 
     #[test]

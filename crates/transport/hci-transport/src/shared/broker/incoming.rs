@@ -87,6 +87,11 @@ impl Incoming {
         self.paired = devices;
     }
 
+    /// Paired with BlueCaster, and not with Windows
+    pub(super) fn only_ours(&self, addr: Address) -> bool {
+        self.paired.contains(&addr) && !self.windows.contains(&addr)
+    }
+
     /// The adapter was reset: its requests are gone. Those Windows heard of
     pub(super) fn reset(&mut self) -> Vec<Address> {
         self.requests.drain(..).filter(|r| r.owner == Owner::Windows).map(|r| r.addr).collect()
@@ -124,7 +129,7 @@ impl Broker {
         } else if c.windows_device(addr)
             || c.windows_wants(addr)
             || c.incoming.windows.contains(&addr)
-            || self.peer(&addr).is_some()
+            || self.peer(&addr).is_some_and(|i| self.peers[i].listed)
         {
             to(Owner::Windows, "connection request: Windows' device")
         } else if c.incoming.paired.contains(&addr) {

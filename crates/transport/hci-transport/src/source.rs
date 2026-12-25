@@ -27,6 +27,8 @@ pub enum TransportConfig {
         adapter: String,
         /// The peripherals Windows may connect to, "XX:XX:XX:XX:XX:XX"
         peers: Vec<String>,
+        /// Windows may see and connect to all others too
+        all: bool,
         /// How the adapter is reached: WinUSB or BlueCaster's driver, as
         /// the core picked for it (its firmware loader takes the same link)
         link: LinkMethod,
@@ -60,6 +62,8 @@ pub struct EmulatedShare {
     pub adapter: String,
     /// The peripherals the stand-in for Windows may connect to
     pub peers: Vec<String>,
+    /// It may see and connect to all others too
+    pub all: bool,
     /// The loopback port the virtual controller is served on (USB/IP)
     pub port: u16,
     /// Where the broker's trace goes
@@ -99,10 +103,11 @@ impl TransportSource for Transport {
         match &self.config {
             TransportConfig::Tcp(addr) => Box::new(TcpH4::new(addr.clone())),
             TransportConfig::SystemController(name) => Box::new(HciSocketTransport::new(name.clone())),
-            TransportConfig::SharedRadio { adapter, peers, link } => Box::new(
+            TransportConfig::SharedRadio { adapter, peers, all, link } => Box::new(
                 SharedRadio::new(adapter, peers, self.on_shared_radio.clone())
                     .with_devices(self.devices.clone())
                     .with_mediatek(needs.mediatek)
+                    .with_all(*all)
                     .with_link(*link),
             ),
             #[cfg(debug_assertions)]
@@ -161,7 +166,12 @@ mod tests {
     }
 
     fn shared(adapter: &str) -> Transport {
-        transport(TransportConfig::SharedRadio { adapter: adapter.into(), peers: Vec::new(), link: LinkMethod::Driver })
+        transport(TransportConfig::SharedRadio {
+            adapter: adapter.into(),
+            peers: Vec::new(),
+            all: false,
+            link: LinkMethod::Driver,
+        })
     }
 
     #[test]

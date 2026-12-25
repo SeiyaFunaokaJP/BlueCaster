@@ -31,6 +31,7 @@ const DISALLOWED: u8 = 0x0C;
 const LIMITED_RESOURCES: u8 = 0x0D;
 const UNSUPPORTED: u8 = 0x11;
 const INVALID_PARAMETERS: u8 = 0x12;
+const UNACCEPTABLE_ADDRESS: u8 = 0x0F;
 /// LE Enhanced Connection Complete, in Windows' event mask
 const ENHANCED_COMPLETE: u64 = 1 << 9;
 
@@ -106,9 +107,10 @@ impl Broker {
     }
 
     /// Every advertising report of a physical LE Meta event: the selected
-    /// peripherals' are noted and offered to Windows' scan
+    /// peripherals' are noted and offered to Windows' scan, and those of all
+    /// others while they are shared
     pub(crate) fn advertising(&mut self, io: &mut dyn Io, packet: &[u8]) {
-        if self.peers.is_empty() {
+        if self.peers.is_empty() && !self.nearby.all {
             return;
         }
         for_each_advertisement(packet, |ext, body| {
@@ -118,16 +120,36 @@ impl Broker {
             // Extended: 0xFF, no address
             let Some(address) = body.get(at..).and_then(LeAddress::read).filter(|_| body[at] <= 3) else { return };
             let identity = self.identities.heard(address);
-            let Some(i) = self.peer_at(address, identity).filter(|_| body.len() > rssi_at) else { return };
+            let found = self.peer_at(address, identity);
+            if body.len() <= rssi_at || (found.is_none() && !self.nearby.all) {
+                return;
+            }
+            if found.is_none_or(|i| !self.peers[i].listed) {
+                let hidden = self.hidden(address.addr) || identity.is_some_and(|i| self.hidden(i.addr));
+                let kind = if ext { u16_at(body, 0) } else { u16::from(body[0]) };
+                if hidden || !self.nearby.passes((self.clock)(), address, kind) {
+                    if let Some(i) = found.filter(|_| !hidden) {
+                        self.reported(io, i, address, ext, body);
+                    }
+                    return;
+                }
+            }
             let mut report = body.to_vec();
             if let (shown, true) = self.shown(address) {
                 report[at] = 2 | shown.kind;
                 report[at + 1..at + 7].copy_from_slice(&shown.addr);
             }
             io.advertisement(&discovery_event(ext, &report));
-            let connectable = if ext { body[0] & 1 != 0 } else { body[0] <= 1 };
-            self.heard(io, i, address, body[rssi_at] as i8, connectable);
+            if let Some(i) = found {
+                self.reported(io, i, address, ext, body);
+            }
         });
+    }
+
+    fn reported(&mut self, io: &mut dyn Io, i: usize, address: LeAddress, ext: bool, body: &[u8]) {
+        let connectable = if ext { body[0] & 1 != 0 } else { body[0] <= 1 };
+        let rssi = if ext { body[13] } else { body[body.len() - 1] };
+        self.heard(io, i, address, rssi as i8, connectable);
     }
 
     /// A selected peripheral advertised
@@ -186,8 +208,15 @@ impl Broker {
         let peer = if p[layout.filter] != 0 {
             None
         } else {
-            let asked = LeAddress::read(&p[layout.peer..]);
-            let found = asked.and_then(|a| self.peer_at(a, self.identities.resolve(a)));
+            let Some(asked) = LeAddress::read(&p[layout.peer..]) else { return };
+            let mut found = self.peer_at(asked, self.identities.resolve(asked));
+            if self.nearby.all && found.is_none_or(|i| !self.peers[i].listed) {
+                if self.hidden(asked.addr) {
+                    self.deny(io, op, UNACCEPTABLE_ADDRESS);
+                    return;
+                }
+                found = found.or_else(|| self.adopt(asked));
+            }
             let Some(i) = found.filter(|&i| self.peers[i].address_type.is_some()) else {
                 self.deny(io, op, UNKNOWN_CONNECTION);
                 return;
@@ -220,6 +249,11 @@ impl Broker {
             self.create = None;
             self.deny(io, op, UNKNOWN_CONNECTION);
         }
+    }
+
+    /// Windows' connection is, or would be, to this peer
+    pub(super) fn connecting_to(&self, i: usize) -> bool {
+        self.attempt.is_some_and(|a| a.peer == i) || self.create.as_ref().is_some_and(|c| c.peer == Some(i))
     }
 
     /// This host scans, or does so again after Windows' connection

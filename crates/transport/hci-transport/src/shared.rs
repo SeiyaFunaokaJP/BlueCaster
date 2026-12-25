@@ -222,6 +222,8 @@ pub struct SharedRadio {
     adapter: String,
     /// The LE peripherals Windows may connect to, "XX:XX:XX:XX:XX:XX"
     peers: Vec<String>,
+    /// It may connect to any other one too ([`Self::with_all`])
+    all: bool,
     on_status: Option<SharedRadioHook>,
     /// Whose device an address is ([`Self::with_devices`])
     devices: Option<Arc<dyn DeviceBook>>,
@@ -247,6 +249,7 @@ impl SharedRadio {
         Self {
             adapter: adapter.into(),
             peers: peers.to_vec(),
+            all: false,
             on_status,
             devices: None,
             mediatek: Vec::new(),
@@ -270,7 +273,7 @@ impl SharedRadio {
     #[cfg(debug_assertions)]
     pub fn emulated(share: &EmulatedShare, on_status: Option<SharedRadioHook>) -> Self {
         let controller = share.controller.clone();
-        let mut radio = Self::new(&share.adapter, &share.peers, on_status);
+        let mut radio = Self::new(&share.adapter, &share.peers, on_status).with_all(share.all);
         radio.opener = Box::new(move |_| Box::new(crate::TcpH4::new(controller.clone())));
         radio.presenter = Some(Box::new(presenter::Emulator { port: share.port }));
         radio.trace.clone_from(&share.trace);
@@ -288,6 +291,12 @@ impl SharedRadio {
     /// one of them connects
     pub fn with_devices(mut self, devices: Option<Arc<dyn DeviceBook>>) -> Self {
         self.devices = devices;
+        self
+    }
+
+    /// Windows sees all LE devices nearby, not only the listed ones
+    pub fn with_all(mut self, all: bool) -> Self {
+        self.all = all;
         self
     }
 
@@ -434,8 +443,10 @@ impl SharedRadio {
         selector.mediatek = self.mediatek.clone();
         selector.link = self.link;
         let mut broker = Broker::new(&self.peers, Box::new(Instant::now));
+        broker.share_all(self.all);
         if let Some(devices) = &self.devices {
             broker.set_windows_devices(&devices.windows());
+            broker.set_host_devices(&devices.host());
         }
         let peers = broker.snapshot();
         status.update(|s| s.peers = peers);
@@ -694,6 +705,7 @@ mod tests {
             controller: String::new(),
             adapter: "1209:0001".into(),
             peers: vec!["00:A2:D0:00:00:20".into()],
+            all: false,
             port,
             trace: None,
         };
