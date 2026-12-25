@@ -20,10 +20,12 @@ from bumble import hci, rfcomm
 from bumble import hid as bumble_hid
 from bumble.core import (
     BT_BR_EDR_TRANSPORT,
+    BT_HUMAN_INTERFACE_DEVICE_SERVICE,
     BT_L2CAP_PROTOCOL_ID,
     BT_OBEX_OBJECT_PUSH_SERVICE,
     BT_OBEX_PROTOCOL_ID,
     BT_RFCOMM_PROTOCOL_ID,
+    AdvertisingData,
 )
 from bumble.device import Device
 from bumble.host import Host
@@ -299,6 +301,7 @@ class DebugPeer(Central):
         self.rfcomm = self.serving = self.inbox = None
         self.input_lock, self.push_lock = asyncio.Lock(), asyncio.Lock()
         self.stay_away = False
+        self.scans = None       # (connectable, discoverable) as set_scan has it
         self.finished = asyncio.Event()
 
     async def start(self):
@@ -325,6 +328,8 @@ class DebugPeer(Central):
         def on_disconnection(reason):
             if role is not None:
                 role.link_down()
+            if self.hid_host is not None and about['transport'] == 'classic':
+                self.hid_host.l2cap_ctrl_channel = self.hid_host.l2cap_intr_channel = None
             self.record.event('disconnected', **about, reason=f'0x{reason:02X}')
             if role is self.roles['hogp'] and role.active and not self.stay_away:
                 asyncio.ensure_future(quietly(role.advertise()))
@@ -417,8 +422,23 @@ class DebugPeer(Central):
 
     async def _update_scan(self):
         on = not self.stay_away and (self.roles['hid'].active or self.serving is not None)
-        await self.device.set_discoverable(on)
-        await self.device.set_connectable(on)
+        connectable, discoverable = self.scans or (on, on)
+        services = ([BT_HUMAN_INTERFACE_DEVICE_SERVICE] if self.roles['hid'].active else []) + (
+            [BT_OBEX_OBJECT_PUSH_SERVICE] if self.serving is not None else [])
+        self.device.inquiry_response = bytes(AdvertisingData(
+            [(AdvertisingData.COMPLETE_LOCAL_NAME, PEER_NAME.encode())]
+            + [(AdvertisingData.COMPLETE_LIST_OF_16_BIT_SERVICE_CLASS_UUIDS, b''.join(s.to_bytes() for s in services))
+               for _ in services[:1]])).ljust(240, b'\0')
+        await self.device.set_discoverable(discoverable)
+        await self.device.set_connectable(connectable)
+
+    async def cmd_set_scan(self, connectable=None, discoverable=None):
+        """Takes classic connections, and can be found by an inquiry; nothing given: while a role or serve needs it"""
+        if (connectable is None) != (discoverable is None):
+            raise CommandError('give both, or none')
+        self.scans = None if connectable is None else (bool(connectable), bool(discoverable))
+        await self._update_scan()
+        return {'connectable': self.device.connectable, 'discoverable': self.device.discoverable}
 
     def _classic_link(self, address):
         if address is None:

@@ -29,6 +29,14 @@ two debug peers against each other.
     in the adapter than its share of the buffers
   - share-classic-audio: a file and the classic keyboard while BlueCaster
     streams to a headset. Windows' connection to the headset is refused
+  - share-incoming: a classic device that connects by itself. BlueCaster gets
+    it while nobody knows it; once paired with the stand-in, the stand-in
+    does, and its reports arrive
+  - share-incoming-push: the device finds the PC, with BlueCaster's name and
+    the services of both, and sends a file to the stand-in
+  - share-incoming-audio: both while BlueCaster streams to a headset
+  - share-incoming-headset: BlueCaster's headset connects by itself, and plays,
+    while the stand-in takes connections and can be found
   - share-gaps: what the broker does not pass yet. Passes while that is so.
     Also checks that the virtual controller answers every command
     The share cases need a debug build (--shared-radio-emu)
@@ -69,6 +77,10 @@ CASES = {
     'share-classic-keyboard': (None, 0, ['--shared-radio-emu']),
     'share-classic-push': (None, 0, ['--shared-radio-emu']),
     'share-classic-audio': (None, 0, ['--shared-radio-emu']),
+    'share-incoming': (None, 0, ['--shared-radio-emu']),
+    'share-incoming-push': (None, 0, ['--shared-radio-emu']),
+    'share-incoming-audio': (None, 0, ['--shared-radio-emu']),
+    'share-incoming-headset': (None, 0, ['--shared-radio-emu']),
     'share-gaps': (None, 0, ['--shared-radio-emu']),
 }
 # case: (scenario, beside a stream to a headset)
@@ -79,8 +91,18 @@ SHARE_CASES = {
     'share-classic-keyboard': ('share-classic-keyboard', False),
     'share-classic-push': ('share-classic-push', False),
     'share-classic-audio': ('share-classic-audio', True),
+    'share-incoming': ('share-incoming', False),
+    'share-incoming-push': ('share-incoming-push', False),
+    'share-incoming-audio': ('share-incoming-audio', True),
+    'share-incoming-headset': ('share-incoming-headset', True),
     'share-gaps': ('share-gaps', False),
 }
+# More options of the headset and of BlueCaster: here the headset connects by
+# itself, once the stand-in can be found
+SHARE_OPTIONS = {'share-incoming-headset': (['--pages-first', '12'], ['--listen-idle'])}
+# Those in which the classic device pairs with the stand-in: BlueCaster
+# remembers that it is Windows'
+SHARE_PAIRS = ('share-incoming', 'share-incoming-push', 'share-incoming-audio')
 # Those that also run on the controllers of bluecaster-emu (--rust-controller)
 RUST_CONTROLLER_CASES = ['peer-typing-le', 'share-typing', 'share-reconnect', 'share-audio']
 SHARE_SECONDS = 180     # at most: the core is stopped once the scenario ended
@@ -227,6 +249,7 @@ def run_share(rt, args, case, out, port):
     tap = rt.free_port(port + 40)
     log_path = os.path.join(out, 'bluecaster.log')
     procs, clients, failures, detail, core, controllers = [], {}, [], 'no reports', None, None
+    of_headset, of_core = SHARE_OPTIONS.get(case, ([], []))
     try:
         if audio:
             if args.rust_controller:
@@ -237,19 +260,23 @@ def run_share(rt, args, case, out, port):
                 beside = rt.free_port(port + 60)
                 options = ['--dual-mode', '--le-link', '--second-port', str(beside)]
             procs.append(rt.start_sink(port, os.path.join(out, 'headset.pklg'), os.path.join(out, 'headset.log'),
-                                       extra=['--codecs', 'sbc', *options]))
+                                       extra=['--codecs', 'sbc', *options, *of_headset]))
             proc, clients['device'] = start_peer(rt, out, 'device', port, '--transport', f'tcp-client:127.0.0.1:{beside}')
-            job = ['-d', HEADSET_ADDRESS, '-c', 'sbc', '--test-tone', '--duration', str(SHARE_SECONDS)]
+            job = ['-d', HEADSET_ADDRESS, '-c', 'sbc', '--test-tone', '--duration', str(SHARE_SECONDS), *of_core]
         else:
             proc, clients['device'], controllers = start_device(rt, args, out, 'device', port)
             job = ['--scan', str(SHARE_SECONDS)]
         procs.append(proc)
-        os.makedirs(config)
+        devices = os.path.join(config, 'devices')
+        os.makedirs(devices)
+        with open(os.path.join(devices, 'devices.txt'), 'w', encoding='utf-8', newline='\n') as f:
+            f.write(f'{HEADSET_ADDRESS}|Headset\n')
         with open(os.path.join(config, 'settings.json'), 'w', encoding='utf-8') as f:
             json.dump({'debug_mode': True, 'dev_features': {'peripherals': True}, 'shared_radio_enabled': True,
                        'shared_radio_adapter': '1209:0001',     # never opened
                        'shared_radio_peers': [{'address': a, 'name': ''} for a in (
-                           clients['device'].do('state')['address'], STATIC_ADDRESS)]}, f)
+                           [STATIC_ADDRESS] if case.startswith('share-incoming')
+                           else [clients['device'].do('state')['address'], STATIC_ADDRESS])]}, f)
 
         with open(log_path, 'w', encoding='utf-8') as log:
             core = subprocess.Popen(
@@ -271,6 +298,10 @@ def run_share(rt, args, case, out, port):
             if got != sent:
                 at = next((i for i, (g, w) in enumerate(zip(got, sent)) if g != w), min(len(got), len(sent)))
                 failures.append(f'report {at + 1} on: {got[at:at + 3]}, sent {sent[at:at + 3]}')
+            if case in SHARE_PAIRS:
+                remembered = rt.read_text(os.path.join(devices, 'shared_radio_paired.txt')).split()
+                if remembered != [clients['device'].do('state')['address']]:
+                    failures.append(f'remembered as paired with Windows: {remembered}')
             files = clients['windows'].do('log', kind='file_sent')['entries']
             failures += check_pushes(files)
             if files:

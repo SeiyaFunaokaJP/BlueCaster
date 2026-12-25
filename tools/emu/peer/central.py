@@ -47,13 +47,23 @@ def summary(entries):
         for out in e['out']:
             count(ways, f'{e["from"]} -> {out["to"]}')
             if e['from'] == 'controller' and out.get('event') in LINK_EVENTS:
-                count(events.setdefault(out['event'], {}), out['to'])
+                count(events.setdefault(out['event'], {'bluecaster': 0, 'windows': 0}), out['to'])
             if out['to'] == 'windows' and e['from'] == 'windows' and out.get('status', '0x00') != '0x00':
                 count(refused, f'{e.get("opcode")} status {out["status"]}')
         if e.get('virtual_controller') == 'no answer':
             count(unanswered, name(e))
     return {'packets': len(entries), 'ways': ways, 'events': events, 'unanswered': unanswered,
             'unanswered_count': sum(unanswered.values()), 'refused': refused}
+
+
+def services(data):
+    """The 16-bit service UUIDs of an inquiry response, in its order"""
+    found = []
+    for kind in (AdvertisingData.INCOMPLETE_LIST_OF_16_BIT_SERVICE_CLASS_UUIDS,
+                 AdvertisingData.COMPLETE_LIST_OF_16_BIT_SERVICE_CLASS_UUIDS):
+        for raw in data.get_all(kind, raw=True):
+            found += [f'0x{int.from_bytes(raw[i:i + 2], "little"):04x}' for i in range(0, len(raw) - 1, 2)]
+    return found
 
 
 class Central:
@@ -97,7 +107,8 @@ class Central:
 
         def seen(address, class_of_device, data, rssi):
             found[address.to_string(False)] = {'class_of_device': f'0x{class_of_device:06x}', 'rssi': rssi,
-                                               'name': data.get(AdvertisingData.COMPLETE_LOCAL_NAME)}
+                                               'name': data.get(AdvertisingData.COMPLETE_LOCAL_NAME),
+                                               'services': services(data)}
         self.device.on('inquiry_result', seen)
         try:
             await self.device.start_discovery()
