@@ -5,6 +5,8 @@ use std::io::Write;
 use std::path::Path;
 use std::time::Duration;
 
+use bluecaster_emu_headset::codecs::Codec;
+use bluecaster_emu_headset::description::Description;
 use serde_json::{Value, json};
 
 use super::client::Client;
@@ -67,6 +69,8 @@ pub enum PeerCase {
         /// Beside a stream to a headset
         audio: bool,
     },
+    /// Only `run_test.py --peer` runs it, for this reason
+    PythonOnly(&'static str),
 }
 
 /// What a scenario of the shared adapter is about
@@ -95,6 +99,7 @@ pub fn run(stage: &Stage, case: PeerCase, port: u16) -> Result<Outcome, String> 
         }
         PeerCase::DryRun => dry_run(stage, port),
         PeerCase::Share { scenario, what, audio } => share(stage, port, scenario, what, audio),
+        PeerCase::PythonOnly(reason) => Ok(Outcome { skipped: Some(reason), ..Outcome::default() }),
     }
 }
 
@@ -144,7 +149,7 @@ fn device_beside(stage: &Stage, name: &str, port: u16) -> Result<Device, String>
     Ok(Device { programs: vec![running, controllers], client, port: ports[0] })
 }
 
-/// The same beside an emulated headset, which is Python in any case
+/// The same beside emulated headphones
 fn device_and_headset(stage: &Stage, name: &str, port: u16) -> Result<Device, String> {
     let codecs = ["--codecs", "sbc"].map(String::from);
     let headset = |port, more: &[String]| {
@@ -159,8 +164,13 @@ fn device_and_headset(stage: &Stage, name: &str, port: u16) -> Result<Device, St
         return Ok(Device { programs: vec![running, headset], client, port });
     }
     let adapters = [format!("{BLUECASTER_ADDRESS} --le"), format!("{PEER_ADDRESS} --le"), SINK_ADDRESS.to_string()];
-    let (controllers, ports) = stage.controllers(&adapters.each_ref().map(String::as_str))?;
-    let headset = headset(ports[0], &["--rust-controller".to_string(), ports[2].to_string()])?;
+    let (controllers, ports, control) = stage.controlled(&adapters.each_ref().map(String::as_str))?;
+    let headset = if stage.options.python_headset {
+        headset(ports[0], &["--rust-controller".to_string(), ports[2].to_string()])?
+    } else {
+        let what = Description { codecs: Some(vec![Codec::Sbc]), ..Description::default() };
+        stage.headset("headset", &format!("tcp:{}", local(ports[2])), &control, &what)?
+    };
     let (running, client) = start(stage, name, port, Some(&local(ports[1])), &[])?;
     Ok(Device { programs: vec![running, headset, controllers], client, port: ports[0] })
 }
@@ -392,10 +402,6 @@ fn judge_input(log: &str, sent: Vec<String>, record: Option<&str>) -> Result<Out
 }
 
 fn share(stage: &Stage, port: u16, scenario: &str, what: Shared, audio: bool) -> Result<Outcome, String> {
-    if audio && !stage.options.python.exists() && !stage.options.by_name {
-        let skipped = Some("needs the emulated headset, which is written in Python (--python)");
-        return Ok(Outcome { skipped, ..Outcome::default() });
-    }
     let config = stage.out.join("config");
     let trace = stage.out.join("broker.jsonl").to_string_lossy().into_owned();
     let tap = stage.free_port(port.saturating_add(40))?.to_string();

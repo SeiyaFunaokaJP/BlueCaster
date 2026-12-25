@@ -181,6 +181,7 @@ commands! {
     LE_SET_EXTENDED_SCAN_ENABLE 0x2042 Some((37, 6)), Complete;
     LE_EXTENDED_CREATE_CONNECTION 0x2043 Some((37, 7)), Status;
     LE_SET_PRIVACY_MODE 0x204E Some((39, 2)), Complete;
+    LE_READ_BUFFER_SIZE_V2 0x2060 Some((41, 5)), Complete;
 }
 
 /// Commands of LE, and those that turn it on

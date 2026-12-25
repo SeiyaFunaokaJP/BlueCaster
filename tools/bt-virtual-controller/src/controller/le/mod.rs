@@ -218,6 +218,12 @@ impl Controller {
                 let (length, packets) = self.config.le.as_ref().and_then(|c| c.buffers).unwrap_or_default();
                 ok.u16(length).u8(packets)
             }
+            cmd::LE_READ_BUFFER_SIZE_V2 => {
+                let config = self.config.le.as_ref();
+                let (length, packets) = config.and_then(|c| c.buffers).unwrap_or_default();
+                let (iso_length, iso_packets) = config.and_then(|c| c.iso_buffers).unwrap_or_default();
+                ok.u16(length).u8(packets).u16(iso_length).u8(iso_packets)
+            }
             cmd::LE_READ_LOCAL_FEATURES => ok.bytes(&self.le_features()),
             cmd::LE_READ_SUPPORTED_STATES => ok.bytes(&SUPPORTED_STATES.to_le_bytes()),
             cmd::LE_RAND => {

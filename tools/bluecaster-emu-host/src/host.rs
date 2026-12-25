@@ -4,9 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::classic::Classic;
+use crate::classic_smp::Deriving;
 use crate::gatt_server::Database;
 use crate::hci::{COMMAND_BITS, command as cmd, event as ev, h4};
-use crate::keys::KeyStore;
+use crate::keys::{KeyStore, PeerKeys};
 use crate::l2cap::{Channel, ChannelId};
 use crate::le::Le;
 use crate::rfcomm::Multiplexer;
@@ -63,6 +64,20 @@ pub enum Event {
     PairingFailed {
         link: Link,
         reason: String,
+    },
+    /// The other side wants LE keys made from the link key of BR/EDR; what
+    /// comes of it follows from [`Host::set_le_keys`]
+    LeKeysAsked(Link),
+    /// Both sides have those keys now ([`Host::keys_of`])
+    LeKeysMade {
+        link: Link,
+        /// Who the other side is: the address its keys are kept for
+        device: Address,
+    },
+    LeKeysFailed {
+        link: Link,
+        /// Of SMP (Core Vol 3 Part H, 3.5.5)
+        reason: u8,
     },
     /// The user is to type the passkey the other device shows
     /// ([`Host::enter_passkey`])
@@ -212,6 +227,10 @@ pub(crate) struct LinkState {
     pub authenticating: Option<Ticket>,
     pub encrypting: Option<Ticket>,
     pub pairing: Option<Pairing>,
+    /// BR/EDR: encrypted with AES, as only Secure Connections has it
+    pub aes: bool,
+    /// LE keys are being made from the link key
+    pub deriving: Option<Deriving>,
     pub att: AttState,
 }
 
@@ -241,6 +260,8 @@ impl LinkState {
             authenticating: None,
             encrypting: None,
             pairing: None,
+            aes: false,
+            deriving: None,
             att: AttState { mtu: ATT_MTU, open: None, waiting: VecDeque::new() },
         }
     }
@@ -292,6 +313,10 @@ impl Host {
     }
 
     /// Changes who this device is over LE, for pairings from now on
+    pub fn identity(&self) -> &Identity {
+        &self.config.identity
+    }
+
     pub fn set_identity(&mut self, identity: Identity) {
         self.config.identity = identity;
     }
@@ -313,6 +338,11 @@ impl Host {
     /// private one of a paired device
     pub fn identity_of(&self, handle: u16) -> Option<Address> {
         self.links.get(&handle).map(|l| l.identity)
+    }
+
+    /// The keys of a paired device, by its identity address
+    pub fn keys_of(&self, device: Address) -> Option<&PeerKeys> {
+        self.keys.get(device)
     }
 
     // --- What the owner of the host moves
@@ -599,7 +629,9 @@ impl Host {
     }
 
     fn on_encryption_change(&mut self, mut r: Reader<'_>) -> Option<()> {
-        let (status, handle, on) = (r.u8()?, r.handle()?, r.u8()? != 0);
+        let (status, handle, kind) = (r.u8()?, r.handle()?, r.u8()?);
+        const AES: u8 = 2;
+        let on = kind != 0;
         let link = self.links.get_mut(&handle)?;
         let ticket = link.encrypting.take();
         if status != 0 {
@@ -610,6 +642,7 @@ impl Host {
             return Some(());
         }
         link.link.encrypted = on;
+        link.aes = kind == AES;
         let link = link.link;
         self.tell(Event::EncryptionChanged(link));
         self.done(ticket);

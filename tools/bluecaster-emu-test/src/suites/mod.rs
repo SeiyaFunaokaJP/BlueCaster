@@ -14,6 +14,7 @@ use crate::case::Case;
 pub struct Needs {
     pub controllers: bool,
     pub peer: bool,
+    pub headset: bool,
     pub decoder: bool,
     pub python: bool,
 }

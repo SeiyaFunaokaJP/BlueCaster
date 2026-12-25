@@ -6,8 +6,8 @@ use bluecaster_emu_host::gatt_server::{Characteristic, Service, property};
 use bluecaster_emu_host::keys::KeyStore;
 use bluecaster_emu_host::sdp::{self, Element, Record, attribute, uuid};
 use bluecaster_emu_host::{
-    Address, Advertising, Config, Event, Failure, Host, Identity, IoCapability, OwnAddress, PairingRules, Reply,
-    Ticket, data,
+    Address, Advertising, Config, Event, Failure, Host, Identity, IoCapability, LeKeys, OwnAddress, PairingRules,
+    Reply, Ticket, data,
 };
 use bt_virtual_controller::{BdAddr, Config as ControllerConfig, ControllerId, LeConfig, Link};
 
@@ -440,4 +440,54 @@ fn a_refused_connect_can_be_tried_again() {
         assert_eq!(answer(&mut host), 1);
         assert_eq!(host.result(ticket), Some(Err(Failure::Status(UNACCEPTABLE_ADDRESS))));
     }
+}
+
+/// A paired BR/EDR link; `rule`: what the second host does about LE keys
+fn encrypted_link(rule: LeKeys) -> (Two, u16) {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    two.hosts[1].set_le_keys(rule);
+    let link = two.connect();
+    two.ask(0, |h| h.authenticate(link)).unwrap();
+    two.ask(0, |h| h.encrypt(link)).unwrap();
+    (two, link)
+}
+
+#[test]
+fn le_keys_are_made_from_the_link_key() {
+    let (mut two, link) = encrypted_link(LeKeys::Made);
+    two.hosts[0].ask_le_keys(link);
+    two.run();
+    for host in 0..2 {
+        assert!(two.has(host, |e| matches!(e, Event::LeKeysMade { .. })));
+    }
+    let keys = two.hosts[0].keys_of(Address::public(B)).unwrap();
+    let others = two.hosts[1].keys_of(Address::public(A)).unwrap();
+    assert!(keys.long_term_key.is_some() && keys.long_term_key == others.long_term_key);
+    assert_eq!((keys.identity_key, others.identity_key), (Some([2; 16]), Some([1; 16])));
+    // They are good for a link over LE
+    let (le_link, _) = two.connect_le(OwnAddress::Public);
+    assert_eq!(two.ask(0, |h| h.encrypt(le_link)), Ok(Reply::Done));
+    two.assert_no_problems();
+}
+
+#[test]
+fn le_keys_are_not_always_given() {
+    let (mut two, link) = encrypted_link(LeKeys::Refused);
+    two.hosts[0].ask_le_keys(link);
+    two.run();
+    assert!(two.has(0, |e| matches!(e, Event::LeKeysFailed { reason: 5, .. })));
+    for (rule, asked) in [(LeKeys::Ignored, true), (LeKeys::NotListed, false)] {
+        let (mut two, link) = encrypted_link(rule);
+        two.hosts[0].ask_le_keys(link);
+        two.sleep(5);
+        assert_eq!(two.has(1, |e| matches!(e, Event::LeKeysAsked(_))), asked);
+        assert!(!two.has(0, |e| matches!(e, Event::LeKeysMade { .. } | Event::LeKeysFailed { .. })));
+    }
+    // Without encryption there is no key to make them from
+    let mut two = Two::new([JUST_WORKS; 2]);
+    two.hosts[1].set_le_keys(LeKeys::Made);
+    let link = two.connect();
+    two.hosts[0].ask_le_keys(link);
+    two.run();
+    assert!(two.has(0, |e| matches!(e, Event::LeKeysFailed { reason: 0x0E, .. })));
 }

@@ -7,6 +7,8 @@
 
 use std::time::Duration;
 
+use bluecaster_emu_headset::description::Description;
+
 use crate::hid::HidCase;
 use crate::pairing::Look;
 use crate::peer::cases::PeerCase;
@@ -34,8 +36,12 @@ pub enum Counterpart {
     /// `bluecaster-emu` with an adapter for each address (and its options
     /// behind it)
     Controllers(&'static [&'static str]),
-    /// `tools/emu/emu_sink.py`: emulated headphones, with their own adapter
-    /// and the one for BlueCaster. Log `sink.log`, capture `sink.pklg`
+    /// `bluecaster-emu-headset`: emulated headphones that are and do this, on
+    /// an adapter in reach of BlueCaster's. Log `sink.log`, capture
+    /// `sink.pklg`
+    Headset(Box<Description>),
+    /// `tools/emu/emu_sink.py` with these options: the same, but it brings the
+    /// adapters itself
     PythonSink(Vec<String>),
 }
 
@@ -103,6 +109,8 @@ pub struct StreamCheck {
     pub eq: &'static [EqPoint],
     /// Audio the case may lose on top of the usual 10 %
     pub may_lose_s: f64,
+    /// The headphones say what they counted, which must be what they captured
+    pub counted: bool,
 }
 
 #[derive(Debug, Clone)]
