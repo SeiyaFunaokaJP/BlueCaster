@@ -116,6 +116,9 @@ pub struct Auracast {
     classic: Option<ClassicStatus>,
     classic_on: bool,
     classic_asking: bool,
+    /// Restart sets both broadcasts of a 5.1-on-two-adapters up again (the
+    /// rear too), not only the front
+    restart_both: bool,
     /// The recording device the delays are measured with (empty: the first)
     classic_mic: String,
     front_shift: Entity<ChannelShift>,
@@ -274,6 +277,7 @@ impl Auracast {
             classic: None,
             classic_on: false,
             classic_asking: false,
+            restart_both: false,
             classic_mic: String::new(),
             front_shift: cx.new(|cx| ChannelShift::for_target(channel_shift::Target::Classic { rear: false }, cx)),
             rear_shift: cx.new(|cx| ChannelShift::for_target(channel_shift::Target::Classic { rear: true }, cx)),
@@ -550,7 +554,8 @@ impl Auracast {
         if self.classic_on || !self.session.read(cx).s.live(&st) {
             return;
         }
-        let task = app::run(app::request::<bool>(Method::AuracastRestart, cx), cx);
+        let method = if self.restart_both { Method::AuracastRestartBoth } else { Method::AuracastRestart };
+        let task = app::run(app::request::<bool>(method, cx), cx);
         cx.spawn(async move |_, _cx: &mut AsyncApp| {
             let _ = task.await;
         })
@@ -796,14 +801,38 @@ impl Render for Auracast {
         .disabled(if classic_on { !live && !self.classic_ready() } else { c.start_disabled(live) })
         .on_click(cx.listener(|this, _, _, cx| this.start_stop(cx)));
 
-        // Quick restart beside Stop: bring both broadcasts (5.1 on two
-        // adapters) up again together, without the wait gate
+        // Quick restart beside Stop: set the running broadcast up again in
+        // place. The "restart both" check sets the rear up again too (5.1 on
+        // two adapters), re-aligning both; off, only the front is.
         let restart = (live && !classic_on).then(|| {
-            ui::button("auracast-restart", t("ui.dev.auracast_restart"), ButtonKind::Default)
-                .icon(icon(IconName::ArrowReset))
-                .loading(s.asking)
-                .tooltip(t("ui.dev.auracast_restart_hint"))
-                .on_click(cx.listener(|this, _, _, cx| this.restart(cx)))
+            let this = cx.entity().downgrade();
+            let both = self.restart_both;
+            div()
+                .flex()
+                .items_center()
+                .gap(theme::S2)
+                .child(
+                    ui::button("auracast-restart", t("ui.dev.auracast_restart"), ButtonKind::Default)
+                        .icon(icon(IconName::ArrowReset))
+                        .loading(s.asking)
+                        .tooltip(t("ui.dev.auracast_restart_hint"))
+                        .on_click(cx.listener(|this, _, _, cx| this.restart(cx))),
+                )
+                .child(
+                    div()
+                        .id("auracast-restart-both-wrap")
+                        .tooltip(crate::ui::stream::tip(t("ui.dev.auracast_restart_both_hint")))
+                        .child(ui::check(
+                            "auracast-restart-both",
+                            t("ui.dev.auracast_restart_both"),
+                            both,
+                            s.asking,
+                            move |v: &bool, _, cx| {
+                                let v = *v;
+                                let _ = this.update(cx, |this, _| this.restart_both = v);
+                            },
+                        )),
+                )
         });
         let action = div().flex().items_center().gap(theme::S2).children(restart).child(start);
 

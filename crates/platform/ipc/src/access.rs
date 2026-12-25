@@ -108,6 +108,7 @@ pub fn access(m: &Method) -> Access {
         | Method::AuracastSetFollowVolume { .. }
         | Method::AuracastFollowVolume
         | Method::AuracastRestart
+        | Method::AuracastRestartBoth
         | Method::AuracastVolume
         | Method::AuracastLastStart
         | Method::MeasureSignal

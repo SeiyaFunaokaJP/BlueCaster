@@ -4346,11 +4346,19 @@ pub enum Method {
     #[serde(rename = "auracast.follow_volume")]
     AuracastFollowVolume,
     /// Quick restart: the running broadcast is set up again in place (like
-    /// auracast.set_quality, but with no change), so a 5.1-on-two-adapters
-    /// re-syncs its front and rear without dropping the receivers. True when
-    /// a broadcast was streaming to take it. Developer mode.
+    /// auracast.set_quality, but with no change), without dropping the
+    /// receivers. On a 5.1-on-two-adapters this sets up only the front BIG
+    /// (the rear keeps playing as the reference); see AuracastRestartBoth to
+    /// set both up again. True when a broadcast was streaming to take it.
+    /// Developer mode.
     #[serde(rename = "auracast.restart")]
     AuracastRestart,
+    /// Like AuracastRestart, but on a 5.1-on-two-adapters it also asks the
+    /// rear's process to set its BIG up again, so the front and the rear are
+    /// both re-aligned together (keeping the receivers' links). True when a
+    /// broadcast was streaming to take it. Developer mode.
+    #[serde(rename = "auracast.restart_both")]
+    AuracastRestartBoth,
     /// -> u8: the broadcast's level (0..127), as last set and kept across
     /// restarts: the next broadcast starts at it
     #[serde(rename = "auracast.volume")]

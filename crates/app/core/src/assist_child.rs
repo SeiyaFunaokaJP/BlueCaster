@@ -154,6 +154,10 @@ struct WireBroadcast {
     /// Receivers let to control the player move the broadcast's volume
     #[serde(default)]
     sync_volume: bool,
+    /// Rises to ask the rear here to set its BIG up again in place (the
+    /// "restart both": re-align the rear with the front, keeping its links)
+    #[serde(default)]
+    rear_restart: u64,
 }
 
 /// [`BroadcastGroup`] on the pipe
@@ -207,6 +211,7 @@ fn broadcast_of(host: Option<&dyn Host>) -> WireBroadcast {
         rear_config: None,
         silenced: Some(bt_api::on_air::silenced_receivers()),
         sync_volume: crate::auracast_assist::sync_master_volume(),
+        rear_restart: crate::surround_rear::rear_restart_gen(),
     }
 }
 
@@ -736,6 +741,7 @@ pub fn run_child(args: &[String]) -> i32 {
         }
     };
     let mut last: Option<Vec<Receiver>> = None;
+    let mut last_restart = broadcast.rear_restart;
     loop {
         match rx.recv_timeout(REPORT_EVERY) {
             Ok(ToChild::Broadcast(b)) => {
@@ -748,6 +754,17 @@ pub fn run_child(args: &[String]) -> i32 {
                 {
                     tracing::warn!("Auracast: the rear ended: {why}");
                     core.send(&FromChild::Rear { error: Some(why) });
+                }
+                // "Restart both": the core asked the rear to set its BIG up
+                // again in place, to re-align it with the front
+                if b.rear_restart != last_restart {
+                    last_restart = b.rear_restart;
+                    if let Some(r) = rear_run.as_mut()
+                        && let Err(why) = r.restart(&*host)
+                    {
+                        tracing::warn!("Auracast: the rear ended: {why}");
+                        core.send(&FromChild::Rear { error: Some(why) });
+                    }
                 }
             }
             Ok(ToChild::Ask(a)) => {
@@ -840,6 +857,7 @@ mod tests {
             rear_config: None,
             silenced: None,
             sync_volume: false,
+            rear_restart: 0,
         };
         let msg = ToChild::Broadcast(w.clone());
         let back: ToChild = serde_json::from_slice(&line_of(&msg)).unwrap();

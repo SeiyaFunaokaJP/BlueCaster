@@ -4,6 +4,7 @@
 //! rear's configuration as it crosses the pipe to that process.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use le_audio::broadcast::{self, BroadcastConfig, BroadcastLayout};
@@ -78,6 +79,22 @@ fn want_rear(config: &BroadcastConfig) {
 
 pub fn wanted_rear() -> Option<WireConfig> {
     WANTED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Bumped to ask the rear's process to set its BIG up again in place: a
+/// "restart both" that re-aligns the front and rear BIGs together (where
+/// the plain restart sets only the front up again). The feed carries the
+/// number; the process restarts the rear when it rises.
+static REAR_RESTART: AtomicU64 = AtomicU64::new(0);
+
+/// Ask the running rear to set its BIG up again (re-align with the front).
+pub fn ask_rear_restart() {
+    REAR_RESTART.fetch_add(1, Ordering::Relaxed);
+}
+
+/// The rear-restart number now, carried in the feed to the rear's process.
+pub fn rear_restart_gen() -> u64 {
+    REAR_RESTART.load(Ordering::Relaxed)
 }
 
 /// The process of start `start` ended: a rear starting or up is gone

@@ -7594,10 +7594,21 @@ impl CoreState {
             Method::AuracastRestart => {
                 self.developer_only()?;
                 // Set the running broadcast up again in place, no change (like
-                // auracast.set_quality) — a 5.1-on-two-adapters re-syncs its
-                // front and rear BIGs without dropping the receivers' links.
+                // auracast.set_quality), without dropping the receivers' links.
+                // On a 5.1-on-two-adapters this sets up only the front BIG; the
+                // rear keeps playing as the reference.
                 let taken = self.service.change_broadcast(|_le| {});
                 tracing::info!("IPC: auracast.restart: {}", if taken { "taken" } else { "no broadcast streams" });
+                Ok(Value::Bool(taken))
+            }
+            Method::AuracastRestartBoth => {
+                self.developer_only()?;
+                // Restart both: ask the rear's process to set its BIG up again
+                // too (it does so on its next feed), then set the front up
+                // again — the two re-align together, keeping the links.
+                bluecaster_core::surround_rear::ask_rear_restart();
+                let taken = self.service.change_broadcast(|_le| {});
+                tracing::info!("IPC: auracast.restart_both: {}", if taken { "taken" } else { "no broadcast streams" });
                 Ok(Value::Bool(taken))
             }
             Method::AuracastVolume => {
