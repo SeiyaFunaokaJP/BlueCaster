@@ -621,6 +621,7 @@ Run with Driver Verifier on, as in the
 
 **Still open:**
 
+0. Everything under "Repeat after every change" below, with commit `5c0b35143`.
 1. `loop shared event 60` with someone signed in to the guest. Sign in at the VM's
    console, then run on the host
    `.\vm.ps1 run 'C:\bc-test\audio\audio-check.exe loop shared event 60'`.

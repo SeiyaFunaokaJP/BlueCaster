@@ -168,8 +168,10 @@ and I/O verification of Driver Verifier on. Windows used 4 virtual processors. T
 driver caused no blue screen. The guest froze several times, also without the
 driver, see [Freezes of the guest](#freezes-of-the-guest).
 
-The current version was tested on 2026-12-25. Results marked with † are from the
-version before, in which the cable did not wait for late programs yet.
+**The newest driver change has not run in the VM yet.** Commit `5c0b35143` changes when
+a wait ends and when a playing stream starts. The results are from the version just
+before it, tested on 2026-12-25. Results marked with † are older still: the cable did
+not wait for late programs yet.
 
 Nobody was signed in to the guest. This limits what we know about shared mode;
 see [Not tested](#not-tested).
@@ -237,9 +239,8 @@ to 2.5 s. The slowest one we noted took 5 s. With 64 cables:
 its own still loses packets. In three hours on a busy host, that was 0.3 s of audio.
 An hour on an idle host lost nothing. [Cable time](../../docs/virtual-audio-driver-dev.md#cable-time)
 explains why. Before the change, event-driven runs of 20 s or more often lost audio
-in the VM. No sample ever had
-a wrong value. Some arrived too late, and the recording had silence or a jump
-there.
+in the VM. No sample ever had a wrong value. Some arrived too late, and the recording
+had silence or a jump there.
 
 The VM itself stands still at times. `audio-check stalls` measures this without
 any audio. Each time, all four processors stop together.
