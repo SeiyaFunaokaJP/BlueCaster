@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use bluecaster_emu_headset::description::Description;
 
+use crate::hearing_aid::HearingAidCase;
 use crate::hid::HidCase;
+use crate::le_pairing::LePairingCase;
 use crate::pairing::Look;
 use crate::peer::cases::PeerCase;
 use crate::tone::EqPoint;
@@ -152,6 +154,10 @@ pub enum Steps {
     Peer(PeerCase),
     /// A keyboard and mouse against BlueCaster's own support for them
     Hid(HidCase),
+    /// Pairing over LE and what it leaves for BR/EDR
+    LePairing(LePairingCase),
+    /// Audio to hearing aids over ASHA
+    HearingAid(HearingAidCase),
 }
 
 #[derive(Debug, Clone)]

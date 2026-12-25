@@ -3,7 +3,9 @@
 pub mod b2b;
 pub mod codec_table;
 pub mod codecs;
+pub mod hearing_aid;
 pub mod hid;
+pub mod le_pairing;
 pub mod peer;
 
 use crate::args::Options;
@@ -15,6 +17,7 @@ pub struct Needs {
     pub controllers: bool,
     pub peer: bool,
     pub headset: bool,
+    pub hearing_aid: bool,
     pub decoder: bool,
     pub python: bool,
 }
@@ -38,7 +41,14 @@ pub struct Chosen {
 }
 
 pub fn all(options: &Options) -> Vec<Suite> {
-    vec![b2b::suite(options), codecs::suite(options), peer::suite(options), hid::suite()]
+    vec![
+        b2b::suite(options),
+        codecs::suite(options),
+        peer::suite(options),
+        hid::suite(),
+        le_pairing::suite(),
+        hearing_aid::suite(),
+    ]
 }
 
 /// The cases with these names; all without a name. Every name must fit a case
@@ -82,6 +92,12 @@ pub(crate) fn needs_windows<'a>(mut args: impl Iterator<Item = &'a str>) -> Opti
         "--hid-helper-record" => Some("needs Windows: the input helper is a Windows process with a named pipe"),
         _ => None,
     })
+}
+
+/// Why a case of LE Audio, or of what comes with it, cannot run on this
+/// system, or None
+pub(crate) fn needs_le_audio() -> Option<&'static str> {
+    (!cfg!(windows)).then_some("needs Windows: BlueCaster's own stack, used elsewhere, has no LE Audio yet")
 }
 
 #[cfg(test)]
