@@ -51,6 +51,8 @@ mod tests {
 
     #[test]
     fn windows_devices_are_remembered() {
+        // The key file is the program's, as at its start
+        crate::os_hooks::install_this_pc();
         let dir = std::env::temp_dir().join(format!("bc-shared-devices-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let book = SharedDevices::new(dir.clone());
