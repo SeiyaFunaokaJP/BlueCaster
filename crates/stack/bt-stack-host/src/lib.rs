@@ -66,9 +66,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bt_api::{HostEvent, InitFailure};
-use bt_chips::{mtk_command, quirks};
+use bt_chips::{broadcom_voice, mtk_command, quirks};
 use bt_hci::{TransportKind, TransportSource};
-use bt_stack::{Canceller, Fault, LocalEndpoint, Setup, Stack, StartError, Tuning};
+use bt_stack::{Canceller, Fault, LocalEndpoint, Refusal, Setup, Stack, StartError, Tuning, VoiceError};
 use hid_types::HidCounters;
 use media_queue::LinkStats;
 
@@ -177,7 +177,25 @@ fn prepare_mediatek(stack: &Stack, le_audio: bool) {
     } else {
         tracing::info!("debug command {packet:02X?} sent (MediaTek controller)");
     }
-    // Opcode, length, parameters
+    send_packet(stack, &packet);
+}
+
+/// The same for a Broadcom controller whose voice links go over USB: it
+/// sends their audio to its PCM pins until it is told otherwise.
+fn prepare_broadcom(stack: &Stack, usb: bool, voice: bool) {
+    if !usb || !voice || stack.controller().manufacturer != broadcom_voice::COMPANY_ID {
+        return;
+    }
+    // The adapter or the link to it may have no isochronous pipes
+    if stack.check_voice() == Err(VoiceError::Refused(Refusal::NoPath)) {
+        return;
+    }
+    tracing::info!("Broadcom controller: voice over USB command (0xFC1C) sent");
+    send_packet(stack, &broadcom_voice::SCO_OVER_USB);
+}
+
+/// A command packet: opcode, length, parameters
+fn send_packet(stack: &Stack, packet: &[u8]) {
     stack.send_command(u16::from_le_bytes([packet[0], packet[1]]), packet[3..].to_vec());
 }
 
@@ -207,8 +225,9 @@ impl StackHost {
         } = config;
         let adapter = firmware.as_ref().and_then(|f| f.adapter);
         let loader = firmware::setup(firmware);
+        let over_usb = transport.kind() == TransportKind::Usb;
         // An adapter that got no firmware from here
-        let bare = transport.kind() == TransportKind::Usb && loader.is_none();
+        let bare = over_usb && loader.is_none();
         let shares_radio = transport.kind() == TransportKind::SharedRadio;
         let (events, events_out) = mpsc::channel();
         let shared = Arc::new(Shared::new(events.clone(), stats.clone()));
@@ -267,6 +286,7 @@ impl StackHost {
             return Err(InitFailure::NotSupported);
         }
         prepare_mediatek(&stack, le_audio);
+        prepare_broadcom(&stack, over_usb, voice);
         stack.set_cross_keys(cross_keys);
         if let Some(le) = c.le.as_ref().filter(|_| le_audio) {
             let (count, len) = (le.iso_packets, le.iso_len);
