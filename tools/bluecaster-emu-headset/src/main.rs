@@ -9,7 +9,8 @@ use std::sync::mpsc::channel;
 
 use bluecaster_emu_headset::description::Description;
 use bluecaster_emu_headset::headset::{self, Headset, say};
-use bluecaster_emu_headset::jobs::{self, Control};
+use bluecaster_emu_headset::jobs::{self, Adapters, Control};
+use bluecaster_emu_headset::links;
 use bluecaster_emu_host::capture::Capture;
 use bluecaster_emu_host::keys::KeyStore;
 use bluecaster_emu_host::runtime::Runtime;
@@ -71,14 +72,15 @@ fn run(args: Args) -> Result<(), String> {
     let (sender, waiting) = channel();
     let runtime = Runtime::start(link, host, Headset::new(description, sender), capture.transpose()?)?;
     let faults = runtime.clone();
-    let control = args
-        .control
-        .map(|address| Control::connect(&address, move |kind| faults.with(|headset, _| headset.on_fault(kind))));
-    let control = control.transpose()?;
+    let control = args.control.map(|address| {
+        Control::connect(&address, move |kind, rule| faults.with(|headset, _| headset.on_fault(kind, rule)))
+    });
+    let adapters = Adapters::new(control.transpose()?);
+    links::prepare(&runtime, &adapters)?;
     runtime.with(|headset, host| headset.turn_on(host));
     let address = runtime.with(|_, host| host.address());
     say(&format!("READY tcp:{} address={address}", args.transport));
-    jobs::run(waiting, &runtime, control);
+    jobs::run(waiting, &runtime, &adapters);
     Ok(())
 }
 
