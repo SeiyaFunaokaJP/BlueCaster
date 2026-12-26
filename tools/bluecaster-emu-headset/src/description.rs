@@ -121,6 +121,8 @@ pub struct Links {
     pub ignores_channels_until_encrypted: bool,
     /// The first channel is accepted, but they never configure it
     pub leaves_first_channel_unconfigured: bool,
+    /// They forget the PC, and the key of its pairing, once a link ended
+    pub forgets_the_pc: bool,
     /// Before they accept OPEN they reject a DISCOVER nobody sent
     pub stray_reject: bool,
 }

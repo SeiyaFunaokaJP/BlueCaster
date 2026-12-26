@@ -15,6 +15,7 @@ pub mod multi_table;
 pub mod peer;
 pub mod scan;
 pub mod sink;
+pub mod stack;
 pub mod voice;
 
 use crate::args::Options;
@@ -67,6 +68,7 @@ pub fn all(options: &Options) -> Vec<Suite> {
         auracast::suite(),
         le_pairing::suite(),
         hearing_aid::suite(),
+        stack::suite(options),
     ]
 }
 

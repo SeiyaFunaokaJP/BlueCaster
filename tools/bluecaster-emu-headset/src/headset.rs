@@ -787,6 +787,9 @@ impl Headset {
                 host.start_advertising(advertising);
             }
         } else {
+            if self.description.links.forgets_the_pc {
+                host.set_link_key(link.address, None);
+            }
             self.tell_earbuds(host, |e, out| e.unlinked(out));
             if self.description.links.pages_after_disconnect.is_some()
                 && !std::mem::replace(&mut self.own.paged_back, true)

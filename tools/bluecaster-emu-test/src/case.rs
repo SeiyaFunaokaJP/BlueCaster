@@ -19,6 +19,7 @@ use crate::pairing::Look;
 use crate::peer::cases::PeerCase;
 use crate::sink::SinkCase;
 use crate::suites::multi_table::Row;
+use crate::suites::stack;
 use crate::tone::EqPoint;
 use crate::voice::VoiceCase;
 
@@ -256,6 +257,8 @@ pub enum Steps {
     Auracast(AuracastCase),
     /// Audio to hearing aids over ASHA
     HearingAid(HearingAidCase),
+    /// BlueCaster's own Bluetooth stack without the core
+    Stack(&'static stack::Row),
 }
 
 #[derive(Debug, Clone)]
