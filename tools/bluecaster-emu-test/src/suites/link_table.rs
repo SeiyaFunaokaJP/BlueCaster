@@ -330,7 +330,9 @@ pub const ROWS: &[Row] = &[
     },
     Row {
         name: "restart-on-link",
-        sink: &["--disconnect-delay", "0.5"],
+        // The late encryption keeps the first connection from getting further
+        // than the link before the core starts again
+        sink: &["--disconnect-delay", "0.5", "--encryption-change-delay", "0.1"],
         core: &["--duration", "3", "--restart-on-link"],
         checks: &[
             log("Starting again.*HCI disconnection.*state Streaming"),
