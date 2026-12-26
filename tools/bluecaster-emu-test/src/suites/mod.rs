@@ -5,6 +5,7 @@ pub mod codec_table;
 pub mod codecs;
 pub mod hearing_aid;
 pub mod hid;
+pub mod le_audio;
 pub mod le_pairing;
 pub mod peer;
 
@@ -18,6 +19,7 @@ pub struct Needs {
     pub peer: bool,
     pub headset: bool,
     pub hearing_aid: bool,
+    pub le_headset: bool,
     pub decoder: bool,
     pub python: bool,
 }
@@ -46,6 +48,7 @@ pub fn all(options: &Options) -> Vec<Suite> {
         codecs::suite(options),
         peer::suite(options),
         hid::suite(),
+        le_audio::suite(),
         le_pairing::suite(),
         hearing_aid::suite(),
     ]

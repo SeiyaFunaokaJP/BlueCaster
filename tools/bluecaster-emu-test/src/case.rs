@@ -11,6 +11,7 @@ use bluecaster_emu_headset::description::Description;
 
 use crate::hearing_aid::HearingAidCase;
 use crate::hid::HidCase;
+use crate::le_audio::LeAudioCase;
 use crate::le_pairing::LePairingCase;
 use crate::pairing::Look;
 use crate::peer::cases::PeerCase;
@@ -156,6 +157,8 @@ pub enum Steps {
     Hid(HidCase),
     /// Pairing over LE and what it leaves for BR/EDR
     LePairing(LePairingCase),
+    /// Audio to LE Audio headphones
+    LeAudio(LeAudioCase),
     /// Audio to hearing aids over ASHA
     HearingAid(HearingAidCase),
 }

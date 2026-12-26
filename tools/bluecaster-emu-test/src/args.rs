@@ -17,6 +17,7 @@ any text (\"huawei-*\"). SUITE/CASE selects from one suite only (\"b2b/*\").
   --peer FILE          bluecaster-emu-peer, the debug peer (default: this program's folder, then target/release)
   --headset FILE       bluecaster-emu-headset, the emulated headphones (default: like the others)
   --hearing-aid FILE   bluecaster-emu-hearing-aid (default: like the others)
+  --le-headset FILE    bluecaster-emu-le-headset, LE Audio headphones (default: like the others)
   --python-peer        the peer cases with the debug peer written in Python
   --python-headset     the cases with headphones use those written in Python
   --decoder FILE       bluecaster_decode (default: build/a2dp_decode, as CMake builds it)
@@ -41,6 +42,7 @@ pub struct Options {
     /// `tools/emu/emu_sink.py` instead of `headset`
     pub python_headset: bool,
     pub hearing_aid: PathBuf,
+    pub le_headset: PathBuf,
     pub decoder: PathBuf,
     pub python: PathBuf,
     /// `tools/emu`
@@ -102,6 +104,7 @@ impl Default for Options {
             headset: workspace_program(&repository, "bluecaster-emu-headset"),
             python_headset: false,
             hearing_aid: workspace_program(&repository, "bluecaster-emu-hearing-aid"),
+            le_headset: workspace_program(&repository, "bluecaster-emu-le-headset"),
             decoder: decoder(&repository),
             python: python(&emu),
             out: emu.join("out"),
@@ -134,6 +137,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Request, String> {
             "--peer" => options.peer = path(&value()?)?,
             "--headset" => options.headset = path(&value()?)?,
             "--hearing-aid" => options.hearing_aid = path(&value()?)?,
+            "--le-headset" => options.le_headset = path(&value()?)?,
             "--python-headset" => options.python_headset = true,
             "--python-peer" => options.python_peer = true,
             "--decoder" => options.decoder = path(&value()?)?,

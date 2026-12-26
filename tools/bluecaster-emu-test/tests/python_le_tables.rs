@@ -1,13 +1,14 @@
-//! The cases of LE pairing and hearing aids are those of `tools/emu`, for as
-//! long as both exist.
+//! The cases of LE pairing, LE Audio and hearing aids are those of
+//! `tools/emu`, for as long as both exist.
 
 use std::process::Command;
 
 use bluecaster_emu_test::args::Options;
 use bluecaster_emu_test::case::Count;
 use bluecaster_emu_test::hearing_aid::{Behavior, HearingAidCase, LEFT, Layout, VOLUME};
+use bluecaster_emu_test::le_audio::{Layout as Devices, LeAudioCase};
 use bluecaster_emu_test::le_pairing::{LePairingCase, LinkKey};
-use bluecaster_emu_test::suites::{hearing_aid, le_pairing};
+use bluecaster_emu_test::suites::{hearing_aid, le_audio, le_pairing};
 use serde_json::{Value, json};
 
 /// Runs a script beside the Python tests, which needs only the standard library
@@ -108,4 +109,59 @@ print(json.dumps({'cases': {name: [case, name in a.AGAIN] for name, case in a.CA
     assert_eq!((&table["left"], &table["volume"]), (&json!(LEFT), &json!(VOLUME)));
     let rust = hearing_aid::CASES.iter().map(|(name, case)| (*name, hearing_aid_case(case))).collect();
     assert_same(table["cases"].clone(), rust);
+}
+
+/// The modules of `le_audio_tests` whose cases are only in Python yet, and how
+/// many they have
+const ONLY_IN_PYTHON: &[(&str, usize)] =
+    &[("csip", 8), ("vcp", 6), ("mcp", 8), ("ccp", 4), ("tmap_gmap", 7), ("mic", 9), ("gatt_cache", 5)];
+
+fn le_audio_case(case: &LeAudioCase) -> Value {
+    let layout = match case.layout {
+        Devices::Stereo => "stereo",
+        Devices::TwoAse => "two-ase",
+        Devices::Earbuds => "earbuds",
+        Devices::Mono => "mono",
+    };
+    json!({
+        "layout": layout,
+        "config": case.config,
+        "tones": case.tones,
+        "sink_args": case.sink,
+        "bluecaster_args": case.args,
+        "streams": case.streams,
+        "lossy": case.lossy,
+        "duration": case.seconds.unwrap_or(0),
+        "min_audio": case.least_audio,
+        "expect_error": case.error,
+        "bond_first": case.bond_first,
+        // What no case in Rust needs yet
+        "first_address_only": false,
+        "max_underruns": 0,
+        "play_on_s": 0,
+    })
+}
+
+/// What the cases look at besides is in functions there: not compared
+#[test]
+fn le_audio_cases_are_those_of_le_audio_tests() {
+    let table = python(
+        "
+import dataclasses, json
+import le_audio_tests as t
+cases = lambda m: {c.name: {k: v for k, v in dataclasses.asdict(c).items() if k not in ('name', 'tags')}
+                   for c in getattr(m, 'CASES', [])}
+print(json.dumps({m.__name__.split('.')[-1]: cases(m) for m in t.MODULES}))
+",
+    );
+    let mut ported = serde_json::Map::new();
+    for (module, cases) in table.as_object().expect("the modules") {
+        let cases = cases.as_object().expect("a table").clone();
+        match ONLY_IN_PYTHON.iter().find(|(name, _)| name == module) {
+            Some((_, count)) => assert_eq!(cases.len(), *count, "{module}"),
+            None => ported.extend(cases),
+        }
+    }
+    let rust = le_audio::CASES.iter().map(|(name, case)| (*name, le_audio_case(case))).collect();
+    assert_same(ported.into(), rust);
 }

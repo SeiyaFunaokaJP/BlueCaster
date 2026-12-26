@@ -22,6 +22,7 @@ mod g722;
 pub mod headphones;
 pub mod hearing_aid;
 pub mod hid;
+pub mod le_audio;
 pub mod le_pairing;
 mod os;
 pub mod pairing;
