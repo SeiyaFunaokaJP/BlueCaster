@@ -126,6 +126,20 @@ pub fn scan(probe_winusb: bool, filter: bool) -> (Vec<Adapter>, usize) {
                 d.driver_kind == DriverKind::Bluetooth,
                 &d.driver,
             );
+            // Earlier versions listed some hubs, so one may be on WinUSB; it
+            // is not listed now, and so not restored from the Adapters page
+            if d.is_hub() && d.driver_kind.is_bluecaster() {
+                static WARNED: std::sync::Once = std::sync::Once::new();
+                WARNED.call_once(|| {
+                    tracing::warn!(
+                        "adapter: {:04X}:{:04X} is a USB hub on driver {:?}, not an adapter: devices on it do not work \
+                         until its original driver is restored in Device Manager",
+                        d.vid,
+                        d.pid,
+                        d.driver_kind
+                    );
+                });
+            }
             // A chip maker's VID alone (a vendor-class adapter without a
             // driver) unless the device says it is something else: a CSR
             // headset charging, a MediaTek phone, or a debug interface with
@@ -196,6 +210,11 @@ pub fn scan(probe_winusb: bool, filter: bool) -> (Vec<Adapter>, usize) {
 /// Bluetooth, a Realtek chip of the firmware tables, or a chip maker's VID
 /// unless its class says otherwise
 fn is_candidate(d: &UsbDevice, realtek: bool, by_vid: bool) -> bool {
+    // A hub is never an adapter, even one given WinUSB by hand: it would
+    // take the hub and every device below it offline
+    if d.is_hub() {
+        return false;
+    }
     d.looks_like_bluetooth() || realtek || (by_vid && !d.other_class())
 }
 
@@ -1505,6 +1524,48 @@ mod tests {
         assert!(listed(&unknown, false));
         // A Realtek chip of the firmware tables is never hidden
         assert!(hidden_by_filter(&unknown, true).is_none());
+    }
+
+    /// A chip maker's VID on a hub is not an adapter (0A5C:4500)
+    #[test]
+    fn a_hub_with_a_bluetooth_vendors_vid_is_no_candidate() {
+        // Broadcom's USB 2.0 Hub of a BCM2046 module: usbhub3's node carries
+        // no class triple, only the USB20_HUB compatible ID
+        let hub = UsbDevice {
+            instance_id: r"USB\VID_0A5C&PID_4500\6&d679fee&0&1".into(),
+            compatible_ids: vec![r"USB\USB20_HUB".into()],
+            driver: DriverInfo { service: "USBHUB3".into(), class_name: "USB".into(), ..Default::default() },
+            driver_kind: DriverKind::classify("USBHUB3", "USB"),
+            ..device(0x0A5C, 0x4500, None)
+        };
+        assert_eq!(hub.driver_kind, DriverKind::Other);
+        assert!(hub.is_hub());
+        assert!(chips::is_bluetooth_vendor_vid(0x0A5C, 0x4500));
+        assert!(!is_candidate(&hub, false, true), "a hub is never a candidate");
+        assert_eq!(hidden_by_filter(&hub, false), None); // behavior unchanged
+
+        // A vendor-class adapter is still taken
+        let bt400 = UsbDevice {
+            usb_class: Some(UsbClass::VENDOR_BLUETOOTH),
+            driver_kind: DriverKind::Other,
+            ..device(0x0B05, 0x17CB, None)
+        };
+        assert!(!bt400.is_hub());
+        assert!(is_candidate(&bt400, false, true));
+
+        // A hub bound to WinUSB manually is still refused (the fallback):
+        // looks_like_bluetooth() is true for any WinUSB device
+        let mut bound = hub.clone();
+        bound.driver_kind = DriverKind::WinUsb;
+        bound.probe = Some(Ok(InterfaceProbe {
+            class: UsbClass { class: 0x09, subclass: 0, protocol: 0 },
+            num_endpoints: 1,
+            hci_endpoints: false,
+        }));
+        assert!(bound.looks_like_bluetooth());
+        assert!(!is_candidate(&bound, false, true));
+        // A Realtek chip named by the firmware tables does not rescue it either
+        assert!(!is_candidate(&hub, true, true));
     }
 
     #[test]
