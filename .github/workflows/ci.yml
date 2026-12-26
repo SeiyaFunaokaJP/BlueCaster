@@ -238,35 +238,25 @@ jobs:
       - name: Unit tests
         timeout-minutes: 20
         run: cargo nextest run --workspace $NOT_ON_LINUX --exclude bt-store --locked --profile ci
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
       - name: Audio capture (PipeWire)
         # In a session of their own; the tests share its default device
         timeout-minutes: 10
-        run: >
-          python tools/emu/pipewire_session.py
-          cargo test --locked -p audio-capture --test pipewire -- --test-threads 1
-      - name: Bumble environment
-        run: python tools/emu/setup_env.py
+        run: |
+          cargo build --release --locked -p bluecaster-emu-test
+          target/release/bluecaster-emu-pipewire \
+            cargo test --locked -p audio-capture --test pipewire -- --test-threads 1
       - name: bluecaster_decode (decoder tool)
         run: |
           cmake -S tools/a2dp_decode -B build/a2dp_decode -DCMAKE_BUILD_TYPE=Release
           cmake --build build/a2dp_decode --parallel
       - name: bluecaster-core
         run: cargo build --release --locked -p bluecaster-core-exe
-      - name: run_test.py --codecs (PipeWire)
-        run: >
-          tools/emu/.venv/bin/python tools/emu/run_test.py
-          --codecs sbc-system-sound sbc-own-device
-          --bluecaster target/release/bluecaster-core
-          --out emu-out
       - name: bluecaster-emu-test codecs
-        # Emulated headphones, without Python
-        if: ${{ !cancelled() }}
+        # Emulated headphones. The last two capture what another program plays
+        # in a PipeWire session of the test's own
         run: |
           cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-test
-          target/release/bluecaster-emu-test codecs/sbc codecs/aac \
+          target/release/bluecaster-emu-test codecs/sbc codecs/aac codecs/sbc-system-sound codecs/sbc-own-device \
             --decoder build/a2dp_decode/bluecaster_decode --out emu-out-codecs
       - name: bluecaster-emu-test b2b
         # Two copies of the core on the virtual adapters, without Python

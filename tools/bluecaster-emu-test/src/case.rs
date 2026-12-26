@@ -229,6 +229,9 @@ pub struct Plan {
     /// Started in this order; the last one's end is the end of the case
     pub cores: Vec<Core>,
     pub agent_kill: Option<AgentKill>,
+    /// The cores run in a PipeWire session in which another program plays the
+    /// test tone
+    pub system_sound: bool,
     pub checks: Vec<Check>,
 }
 

@@ -70,6 +70,7 @@ fn case(options: &Options, name: &'static str, codec: &str, said: &'static str, 
         files: Vec::new(),
         cores: vec![receiver, sender],
         agent_kill: None,
+        system_sound: false,
         checks: vec![Check::CoreToCore { codec: said }],
     };
     let folder = format!("sink-{name}");

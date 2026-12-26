@@ -70,6 +70,7 @@ fn case(options: &Options, row: &Row, port: u16) -> Case {
         files: row.settings.map(|json| ("config/settings.json", json)).into_iter().collect(),
         cores: vec![core],
         agent_kill: None,
+        system_sound: false,
         checks: row.checks.iter().copied().map(Check::Pattern).collect(),
     };
     let skip = needs_windows(row.core.iter().copied());

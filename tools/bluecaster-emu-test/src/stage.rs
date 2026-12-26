@@ -9,6 +9,7 @@ use bluecaster_emu_headset::description::Description;
 
 use crate::args::Options;
 use crate::case::{After, AgentKill, Case, Core, Counterpart, ExitCheck, Headset, Plan, Steps, Until};
+use crate::pipewire::{SPEAKERS, Session};
 use crate::process::{Command, Exit, Programs, Running, kill, wait_for};
 use crate::runner::Console;
 use crate::{
@@ -156,12 +157,13 @@ impl<'a> Stage<'a> {
 
     /// Starts a core. Its log is `<name>.log`
     pub fn core(&self, name: &str, config: &Path, args: &[String], env: &[(&str, &str)]) -> Result<Running, String> {
-        let mut command =
+        self.programs.start(&self.core_command(config, args, env), &self.out.join(format!("{name}.log")))
+    }
+
+    fn core_command(&self, config: &Path, args: &[String], env: &[(&str, &str)]) -> Command {
+        let command =
             Command::new(&self.options.bluecaster).args(args).env("BLUECASTER_CONFIG_DIR", config.as_os_str());
-        for (name, value) in env {
-            command = command.env(name, value);
-        }
-        self.programs.start(&command, &self.out.join(format!("{name}.log")))
+        env.iter().fold(command, |command, (name, value)| command.env(name, *value))
     }
 }
 
@@ -259,9 +261,13 @@ fn run_plan(stage: &Stage, port: u16, plan: &Plan) -> Result<Outcome, String> {
             (vec![stage.python("emu_sink.py", "sink", port, args)?.0], vec![port])
         }
     };
+    let session = plan.system_sound.then(|| Session::start(&stage.out)).transpose()?;
+    // Plays for longer than any case takes
+    let play = |s: &Session| s.play_test_tone(&stage.out, stage.options.duration + 60);
+    let mut player = session.as_ref().map(play).transpose()?;
     let mut cores = Vec::new();
     for core in &plan.cores {
-        let started = start(stage, plan, core, &ports, &mut cores, &mut outcome)?;
+        let started = start(stage, plan, session.as_ref(), core, &ports, &mut cores, &mut outcome)?;
         cores.push(started);
     }
     let last = cores.last().and_then(|c| c.exit).ok_or("a case needs a core that ends")?;
@@ -270,6 +276,16 @@ fn run_plan(stage: &Stage, port: u16, plan: &Plan) -> Result<Outcome, String> {
     }
     devices.iter_mut().for_each(Running::stop);
     checks::run(stage, &plan.checks, last, &mut outcome);
+    if let Some((session, player)) = session.as_ref().zip(player.as_mut()) {
+        if let Some(exit) = player.ended() {
+            outcome.failures.push(format!("the player ended early ({exit})"));
+        }
+        let default = session.default_device();
+        if default.as_deref() != Some(SPEAKERS) {
+            let name = default.unwrap_or("none".to_string());
+            outcome.failures.push(format!("the default output device is {name} afterwards"));
+        }
+    }
     Ok(outcome)
 }
 
@@ -277,6 +293,7 @@ fn run_plan(stage: &Stage, port: u16, plan: &Plan) -> Result<Outcome, String> {
 fn start<'p>(
     stage: &Stage,
     plan: &Plan,
+    session: Option<&Session>,
     core: &'p Core,
     ports: &[u16],
     before: &mut [Started],
@@ -298,8 +315,10 @@ fn start<'p>(
     if let Some(folder) = &socket_folder {
         env.push(("XDG_RUNTIME_DIR", folder));
     }
-    let mut running = stage.core(core.name, &stage.out.join(core.config), &args, &env)?;
+    let command = stage.core_command(&stage.out.join(core.config), &args, &env);
+    let command = session.map_or(command.clone(), |s| s.command(command));
     let log = stage.out.join(format!("{}.log", core.name));
+    let mut running = stage.programs.start(&command, &log)?;
     let over = AtomicBool::new(false);
     let exit = match core.until {
         Until::Says(text, limit) => {

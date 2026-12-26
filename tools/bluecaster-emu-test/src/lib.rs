@@ -20,6 +20,8 @@
 //! - [`hid`]: BlueCaster's keyboards and mice against that peer
 //! - [`le_pairing`], [`le_audio`], [`auracast`], [`hearing_aid`]: the cases of
 //!   those suites
+//! - [`pipewire`]: a sound system for the cases that capture the system's
+//!   sound on Linux, also for other tests (`bluecaster-emu-pipewire`)
 //! - [`watch`]: what the virtual adapters tell during a case
 
 pub mod args;
@@ -38,6 +40,7 @@ pub mod multi;
 mod os;
 pub mod pairing;
 pub mod peer;
+pub mod pipewire;
 pub mod pklg;
 pub mod process;
 pub mod replay;

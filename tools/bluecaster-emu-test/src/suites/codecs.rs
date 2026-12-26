@@ -14,6 +14,7 @@ use crate::case::{
     After, AgentKill, Case, Check, Core, Counterpart, ExitCheck, Headset, Plan, Steps, StreamCheck, Until,
 };
 use crate::headphones::describe;
+use crate::pipewire;
 
 /// Configurations whose audio is not decoded: the codecs have no open-source
 /// decoder. Their frame headers are checked
@@ -50,7 +51,7 @@ pub fn strings(lists: &[&[&str]]) -> Vec<String> {
 
 fn skip(row: &Row) -> Option<&'static str> {
     if row.system_sound {
-        return Some("needs a PipeWire session, which so far only run_test.py starts (on Linux)");
+        return pipewire::missing();
     }
     needs_windows(row.core.iter().flat_map(|l| l.iter().copied()))
 }
@@ -62,9 +63,11 @@ fn case(options: &Options, row: &Row, port: u16) -> Case {
     let mut args: Vec<_> = ["--cli", "--hci-tcp", "127.0.0.1:{port}", "-d", SINK_ADDRESS, "-c", row.codec]
         .iter()
         .chain(&["--duration", "{duration}", "--hci-capture-keep", "audio", "--hci-capture", "{out}/bluecaster.pklg"])
-        .chain(&["--test-tone"])
         .map(|a| a.to_string())
         .collect();
+    if !row.system_sound {
+        args.push("--test-tone".to_string());
+    }
     args.extend(own.iter().cloned());
     if let Some(size) = options.max_packet {
         args.extend(["--max-packet".to_string(), size.to_string()]);
@@ -100,6 +103,7 @@ fn case(options: &Options, row: &Row, port: u16) -> Case {
             after: Duration::from_secs_f64(share * f64::from(options.duration)),
             core: row.agent_first.then_some(AGENT),
         }),
+        system_sound: row.system_sound,
         checks: checks(options, row, &own),
     };
     Case { name: row.name, folder: row.name.to_string(), port, skip: skip(row), steps: Steps::Plan(Box::new(plan)) }

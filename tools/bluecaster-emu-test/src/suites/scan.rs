@@ -81,6 +81,7 @@ fn case(options: &Options, row: &Row, port: u16) -> Case {
         files: Vec::new(),
         cores: vec![core],
         agent_kill: None,
+        system_sound: false,
         checks: vec![Check::Scan(row.check)],
     };
     Case { name: row.name, folder: format!("scan-{}", row.name), port, skip: None, steps: Steps::Plan(Box::new(plan)) }
