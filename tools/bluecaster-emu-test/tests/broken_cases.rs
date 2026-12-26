@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use bluecaster_emu_headset::description::Description;
 use bluecaster_emu_test::args::{self, Options, Request};
+use bluecaster_emu_test::auracast::AuracastCase;
 use bluecaster_emu_test::case::{Case, Check, Counterpart, Plan, Steps, Until};
 use bluecaster_emu_test::process::{Command, Exit, Programs};
 use bluecaster_emu_test::runner::{self, Console};
@@ -395,6 +396,21 @@ fn with_the_real_programs() {
     let failures = run(&other);
     println!("another codec from the phone: {failures:#?}");
     assert!(failures.len() == 1 && failures[0].starts_with("codec \"AAC, "), "{failures:?}");
+
+    // Other broadcasts than the cases expect
+    let broadcast = |name: &str, change: fn(&mut AuracastCase)| {
+        let mut case = find(&options, name);
+        let Steps::Auracast(auracast) = &mut case.steps else { panic!("no broadcast") };
+        change(auracast);
+        run(&case)
+    };
+    let failures = broadcast("auracast-matrix-single", |c| c.args = &["--auracast-layout", "single-located"]);
+    println!("another layout: {failures:#?}");
+    assert!(failures.len() == 1 && failures[0].contains(": allocations "), "{failures:?}");
+    let failures = broadcast("auracast-stereo", |c| c.args = &["--auracast-mono"]);
+    println!("a mono broadcast: {failures:#?}");
+    assert!(failures.iter().any(|f| f.starts_with("BIG 0: (BIS, ")), "{failures:?}");
+    assert!(failures.iter().any(|f| f.contains("SDUs on 1 BIS, expected 2")), "{failures:?}");
 
     // A core that does not start to stream
     let mut early = find(&options, "b2b-sbc");

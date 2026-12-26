@@ -80,11 +80,12 @@ pub(super) fn check(cache: Cache, left: &Left) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Late;
     use super::*;
+    use crate::watch::Late;
 
     fn failures(cache: Cache, log: &str, sink: &str) -> usize {
-        let left = Left { bluecaster: log.into(), sinks: vec![sink.into()], addresses: Vec::new(), late: Late::new() };
+        let left =
+            Left { bluecaster: log.into(), sinks: vec![sink.into()], addresses: Vec::new(), late: Late::default() };
         check(cache, &left).len()
     }
 

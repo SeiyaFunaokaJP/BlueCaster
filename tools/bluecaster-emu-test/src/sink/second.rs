@@ -19,6 +19,9 @@ const CHILD_ENDS: Duration = Duration::from_secs(8);
 /// How long the samples of the diagnostics are read: less than the phone plays
 const DIAGNOSTICS: Duration = Duration::from_secs(5);
 
+/// The tool runs, in the process with this number
+pub const STARTED: &str = r"(?m)^sink: on, discoverable, second adapter process (\d+)\r?$";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum What {
     /// The phone plays to it
@@ -75,7 +78,7 @@ impl Scene<'_> {
 
     /// The process that the log names, which has to be the only one
     fn child(&self) -> Result<u32, String> {
-        let line = regex(r"(?m)^sink: on, discoverable, second adapter process (\d+)\r?$");
+        let line = regex(STARTED);
         let found = wait_for(Duration::from_secs(40), || line.captures(&self.log())?[1].parse().ok());
         let id: u32 = found.ok_or("the tool did not start on the second adapter")?;
         let children = self.children();

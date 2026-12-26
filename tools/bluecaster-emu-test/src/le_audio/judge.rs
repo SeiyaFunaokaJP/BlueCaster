@@ -16,12 +16,6 @@ const END_GAP_S: f64 = 0.3;
 const LOST_WITH_LINK: u64 = 8;
 /// SDUs of a stream that BlueCaster may give up as too late
 const GIVEN_UP: u32 = 2;
-/// How a late SDU is told. A case with only these runs once more
-const LATE: &str = "reached the controller after their SDU interval began";
-
-pub fn only_late(failures: &[String]) -> bool {
-    !failures.is_empty() && failures.iter().all(|f| f.contains(LATE))
-}
 
 /// A report of `bluecaster_decode --le-audio`, summed over its streams
 #[derive(Debug, Default, PartialEq)]
@@ -184,12 +178,7 @@ pub fn judge(
             detail.extend(judge_tones(case, &received.wavs, failures));
         }
     }
-    for (handle, (count, worst)) in &left.late {
-        failures.push(format!(
-            "CIS 0x{handle:X}: {count} SDU(s) {LATE} (worst {:.1} ms; the queue of a real controller would have run empty)",
-            worst * 1000.0
-        ));
-    }
+    failures.extend(left.late.failures());
     let config = sent.map(|s| s.config.as_str()).unwrap_or_default();
     detail.extend(judge_pace(case, seconds, &left.bluecaster, config, failures));
     judge_log(case, &left.bluecaster, failures);
@@ -344,7 +333,7 @@ CIG 1 removed
 ";
 
     fn left(log: &str) -> Left {
-        Left { bluecaster: log.into(), sinks: Vec::new(), addresses: Vec::new(), late: Late::new() }
+        Left { bluecaster: log.into(), sinks: Vec::new(), addresses: Vec::new(), late: Late::default() }
     }
 
     fn judged(case: &LeAudioCase, log: &str) -> Vec<String> {
@@ -374,11 +363,10 @@ CIG 1 removed
 
     #[test]
     fn late_sdus_fail_on_their_own() {
-        let late = Late::from([(0x60, (2, 0.0051))]);
+        let mut late = Late::default();
+        late.add(0x60, 0.0051);
         let failures = judge(&CASE, 5, &Left { late, ..left(LOG) }, None, None).failures;
-        assert!(failures.len() == 1 && failures[0].starts_with("CIS 0x60: 2 SDU(s)"), "{failures:?}");
-        assert!(only_late(&failures) && !only_late(&[]));
-        assert!(!only_late(&[failures[0].clone(), "x".into()]));
+        assert!(failures.len() == 1 && failures[0].starts_with("stream 0x60: 1 SDU(s)"), "{failures:?}");
     }
 
     #[test]

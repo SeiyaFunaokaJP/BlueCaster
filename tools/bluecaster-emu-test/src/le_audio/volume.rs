@@ -122,15 +122,15 @@ pub(super) fn check(volume: Volume, left: &Left) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Late;
     use super::*;
+    use crate::watch::Late;
 
     fn left(more: &str, steps: &[u32], sinks: &[&str]) -> Left {
         let steps: String =
             steps.iter().map(|n| format!("simulated Windows volume set to {n}/127 (by VolumeSync)\n")).collect();
         let sinks = sinks.iter().map(|s| format!("VCS: Volume State read: volume 100\n{s}")).collect();
         let bluecaster = format!("VCP: group volume 100/255 (50/127)\n{steps}{more}");
-        Left { bluecaster, sinks, addresses: Vec::new(), late: Late::new() }
+        Left { bluecaster, sinks, addresses: Vec::new(), late: Late::default() }
     }
 
     const WRITTEN: &str = "VCS: BlueCaster wrote SET_ABSOLUTE_VOLUME 181 (counter 0): volume 181, mute 1, counter 1\n";

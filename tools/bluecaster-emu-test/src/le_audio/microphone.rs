@@ -187,8 +187,8 @@ fn decoded_frames(log: &str, arrived: i64, failures: &mut Vec<String>) -> Option
 
 #[cfg(test)]
 mod tests {
-    use super::super::Late;
     use super::*;
+    use crate::watch::Late;
 
     const LOG: &str = "\
 LE Audio plan: sinks follow the microphone: 32_2_2
@@ -218,7 +218,7 @@ LE Audio: microphone: 198 frames out (198 decoded, 0 concealed), 200 SDUs, 0 lat
 
     fn failures(log: &str, sink: &str, reports: [&Decoded; 2], recording: &Path) -> Vec<String> {
         let sinks = vec![sink.to_string()];
-        let left = Left { bluecaster: log.into(), sinks, addresses: Vec::new(), late: Late::new() };
+        let left = Left { bluecaster: log.into(), sinks, addresses: Vec::new(), late: Late::default() };
         MICROPHONE.check(&left, reports.map(Some), recording).0
     }
 

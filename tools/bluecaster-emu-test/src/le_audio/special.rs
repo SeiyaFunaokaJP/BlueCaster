@@ -248,8 +248,8 @@ fn noise(sound: &Sound) -> Vec<f64> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Late;
     use super::*;
+    use crate::watch::Late;
 
     const NEW: &str = "4A:00:00:00:00:01";
 
@@ -264,7 +264,7 @@ mod tests {
     fn failures(special: Special, log: &str) -> Vec<String> {
         let sinks = vec![format!("BlueCaster LE: new address {NEW}\n")];
         let left =
-            Left { bluecaster: log.into(), sinks, addresses: vec!["40:00:00:00:00:01".into()], late: Late::new() };
+            Left { bluecaster: log.into(), sinks, addresses: vec!["40:00:00:00:00:01".into()], late: Late::default() };
         let mut outcome = Outcome::default();
         special.check(&left, [None; 2], &mut outcome);
         outcome.failures

@@ -165,8 +165,8 @@ pub(super) fn check(set: Set, left: &Left) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Late;
     use super::*;
+    use crate::watch::Late;
 
     const A: &str = "00:A2:D0:00:00:12";
     const B: &str = "00:A2:D0:00:00:13";
@@ -185,7 +185,7 @@ mod tests {
             ),
             format!("R: CSIS lock at 7.000002: {LOCKED}\nR: CSIS lock at 9.4: {RELEASED}\n"),
         ];
-        Left { bluecaster, sinks, addresses: vec![A.into(), B.into()], late: Late::new() }
+        Left { bluecaster, sinks, addresses: vec![A.into(), B.into()], late: Late::default() }
     }
 
     #[test]

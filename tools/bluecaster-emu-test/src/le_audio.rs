@@ -20,16 +20,13 @@ mod set;
 mod special;
 mod volume;
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
-
-use bluecaster_emu_host::control::Control;
 
 use crate::process::{Command, Exit, Running};
 use crate::stage::{DEVICE_START, Outcome, Stage};
 use crate::suites::codecs::strings;
 use crate::tone::Tones;
+use crate::watch::{Late, Watch, again_if_late};
 use crate::{BLUECASTER_ADDRESS, read_text};
 
 pub use cache::Cache;
@@ -105,27 +102,11 @@ struct Left {
     sinks: Vec<String>,
     /// The address each device advertised with first
     addresses: Vec<String>,
-    /// The streams with SDUs that came too late: how many, and by how much at
-    /// most
     late: Late,
 }
 
-/// By connection handle: how many SDUs, and the seconds of the worst
-type Late = BTreeMap<u64, (u64, f64)>;
-
 pub fn run(stage: &Stage, case: &LeAudioCase) -> Result<Outcome, String> {
-    let first = once(stage, case)?;
-    if stage.options.jobs > 1 || !judge::only_late(&first.failures) {
-        return Ok(first);
-    }
-    // The machine held BlueCaster up for a few milliseconds. With more than
-    // one job, every failed case runs again anyway
-    let folder = stage.out.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    crate::runner::keep_first_try(&stage.options.out, &folder);
-    std::fs::create_dir_all(&stage.out).map_err(|e| format!("{}: {e}", stage.out.display()))?;
-    let mut again = once(stage, case)?;
-    again.detail.push_str(" | second try, the first one had only late SDUs");
-    Ok(again)
+    again_if_late(stage, || once(stage, case))
 }
 
 fn once(stage: &Stage, case: &LeAudioCase) -> Result<Outcome, String> {
@@ -134,19 +115,9 @@ fn once(stage: &Stage, case: &LeAudioCase) -> Result<Outcome, String> {
     let adapters = [own].into_iter().chain(setup.devices.iter().map(|d| format!("{} {}", d.address, devices::ADAPTER)));
     let (mut controllers, ports, control) =
         stage.controlled(&adapters.collect::<Vec<_>>().iter().map(String::as_str).collect::<Vec<_>>())?;
-    let late = Arc::new(Mutex::new(Late::new()));
-    let told = late.clone();
-    let control = Control::connect(&control, move |event| {
-        // Those of BlueCaster's adapter
-        if event["event"] == "le_sdu_late" && event["controller"] == 0 {
-            let mut late = told.lock().unwrap_or_else(|e| e.into_inner());
-            let (count, worst) = late.entry(event["handle"].as_u64().unwrap_or_default()).or_default();
-            *count += 1;
-            *worst = worst.max(event["by"].as_f64().unwrap_or_default());
-        }
-    })?;
+    let watch = Watch::start(&control)?;
     for fault in &setup.faults {
-        control.ask(fault)?;
+        watch.control.ask(fault)?;
     }
 
     let file = |number: usize, ending: &str| {
@@ -199,12 +170,11 @@ fn once(stage: &Stage, case: &LeAudioCase) -> Result<Outcome, String> {
     sinks.iter_mut().for_each(Running::stop);
     controllers.stop();
 
-    let late = late.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let left = Left {
         bluecaster: read_text(&stage.out.join("bluecaster.log")),
         sinks: (0..sinks.len()).map(|i| read_text(&file(i, "log"))).collect(),
         addresses,
-        late,
+        late: watch.noted().late,
     };
     if let Some(error) = case.error {
         failures.extend(judge::refused(exit, error, &left.bluecaster));

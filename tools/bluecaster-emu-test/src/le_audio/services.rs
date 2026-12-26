@@ -501,15 +501,15 @@ pub(super) fn check_calls(did: Calls, left: &Left) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Late;
     use super::*;
+    use crate::watch::Late;
 
     const MEDIA: &str = include_str!("fixtures/mcp-control.txt");
     const CALLS: &str = include_str!("fixtures/ccp-terminate.txt");
 
     fn left(bluecaster: &str, sink: &str) -> Left {
         let addresses = vec!["00:A2:D0:00:00:12".into()];
-        Left { bluecaster: bluecaster.into(), sinks: vec![sink.into()], addresses, late: Late::new() }
+        Left { bluecaster: bluecaster.into(), sinks: vec![sink.into()], addresses, late: Late::default() }
     }
 
     fn media_log() -> String {

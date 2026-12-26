@@ -7,6 +7,7 @@ use std::time::Duration;
 use bluecaster_emu_headset::description::Description;
 
 use crate::args::Options;
+use crate::auracast::Listener;
 use crate::process::{Command, Running};
 use crate::runner::Console;
 use crate::stage::{self, DEVICE_START, Stage};
@@ -16,6 +17,7 @@ use crate::{BLUECASTER_ADDRESS, SINK_ADDRESS, replay};
 /// BlueCaster's second adapter
 pub const SECOND_ADDRESS: &str = "00:A2:D0:00:00:04";
 const PHONE_ADDRESS: &str = "00:A2:D0:00:00:03";
+const RECEIVER_ADDRESS: &str = "00:A2:D0:00:00:20";
 pub const SECOND_HEADSET_ADDRESS: &str = "00:A2:D0:00:00:05";
 
 /// A stream for the phone to play
@@ -81,12 +83,17 @@ pub struct Around {
     pub headset: Option<Description>,
     pub second_headset: Option<Description>,
     pub phone: Option<Phone>,
+    /// An Auracast receiver, whose log is `receiver.log`: the number of the
+    /// SDU it tells a digest of
+    pub receiver: Option<u32>,
     /// BlueCaster has a second adapter, which the phone plays to
     pub second_adapter: bool,
 }
 
 pub struct Devices {
     running: Vec<Running>,
+    /// The address of the adapters' control channel
+    pub control: String,
     port: u16,
     second_port: Option<u16>,
 }
@@ -107,6 +114,7 @@ impl Devices {
         addresses.extend(around.headset.as_ref().map(|_| SINK_ADDRESS));
         addresses.extend(around.second_headset.as_ref().map(|_| SECOND_HEADSET_ADDRESS));
         addresses.extend(around.phone.as_ref().map(|_| PHONE_ADDRESS));
+        addresses.extend(around.receiver.map(|_| RECEIVER_ADDRESS));
         let adapters: Vec<String> = addresses.iter().map(|a| format!("{a} {}", stage::LE_AUDIO_ADAPTER)).collect();
         let adapters: Vec<&str> = adapters.iter().map(String::as_str).collect();
         let (controllers, ports, control) = stage.controlled(&adapters)?;
@@ -127,8 +135,14 @@ impl Devices {
                 .args(phone.args(target));
             running.push(stage.programs.start_ready(&command, &stage.out.join("phone.log"), DEVICE_START)?.0);
         }
+        if let Some(digest_of) = around.receiver {
+            let port = *ports.last().ok_or("no adapter for the receiver")?;
+            let listener =
+                Listener { file: "receiver".into(), port, digest_of, follows: "", code: None, assisted: false };
+            running.push(listener.start(stage)?.0);
+        }
         running.push(controllers);
-        Ok(Devices { running, port: ports[0], second_port: around.second_adapter.then(|| ports[1]) })
+        Ok(Devices { running, control, port: ports[0], second_port: around.second_adapter.then(|| ports[1]) })
     }
 
     /// BlueCaster's adapter

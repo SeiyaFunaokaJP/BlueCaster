@@ -4,11 +4,12 @@
 use std::process::Command;
 
 use bluecaster_emu_test::args::Options;
+use bluecaster_emu_test::auracast::AuracastCase;
 use bluecaster_emu_test::case::Count;
 use bluecaster_emu_test::hearing_aid::{Behavior, HearingAidCase, LEFT, Layout, VOLUME};
 use bluecaster_emu_test::le_audio::{Layout as Devices, LeAudioCase};
 use bluecaster_emu_test::le_pairing::{LePairingCase, LinkKey};
-use bluecaster_emu_test::suites::{hearing_aid, le_audio, le_pairing};
+use bluecaster_emu_test::suites::{auracast, hearing_aid, le_audio, le_pairing};
 use serde_json::{Value, json};
 
 /// Runs a script beside the Python tests, which needs only the standard library
@@ -151,4 +152,41 @@ print(json.dumps({c.name: {**case(c), 'play_on_s': float(c.play_on_s)}
     );
     let rust = le_audio::CASES.iter().map(|(name, case)| (*name, le_audio_case(case))).collect();
     assert_same(table, rust);
+}
+
+fn auracast_case(case: &AuracastCase) -> Value {
+    let broadcasts: Vec<Value> = case
+        .broadcasts
+        .iter()
+        .map(|b| {
+            let suffix = (!b.suffix.is_empty()).then_some(b.suffix);
+            json!([suffix, b.rate, b.octets, b.streams, b.labels, b.sizes])
+        })
+        .collect();
+    json!({
+        "broadcasts": broadcasts,
+        "rtn": case.retransmissions,
+        "bluecaster_args": case.args,
+        "code": case.code,
+        "log": case.logs,
+        "assisted": case.assisted,
+        "duration": case.seconds,
+        "digest_seq": case.digest_of,
+    })
+}
+
+#[test]
+fn auracast_cases_are_those_of_auracast_py() {
+    let table = python(
+        "
+import dataclasses, json
+import le_audio_tests.auracast as a
+def row(case):
+    fields = {f.name: getattr(case, f.name) for f in dataclasses.fields(case) if f.name != 'name'}
+    fields['broadcasts'] = [[getattr(b, f.name) for f in dataclasses.fields(b)] for b in case.broadcasts]
+    return fields
+print(json.dumps({'auracast-' + case.name: row(case) for case in a.CASES}))
+",
+    );
+    assert_same(table, auracast::CASES.iter().map(|(name, case)| (*name, auracast_case(case))).collect());
 }
