@@ -49,7 +49,7 @@ mod wire;
 
 pub use address::Address;
 pub use classic_smp::LeKeys;
-pub use crypto::private_address;
+pub use crypto::{private_address, set_key_for};
 pub use host::{Config, Event, Host, Identity, Link, StreamId};
 pub use iso::IsoDirection;
 pub use l2cap::{ChannelAnswer, ChannelId, ChannelRequest, CloseRequest};

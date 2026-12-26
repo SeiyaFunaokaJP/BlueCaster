@@ -600,7 +600,9 @@ impl Application for Peer {
             | Event::IsoUp { .. }
             | Event::IsoDown { .. }
             | Event::IsoData { .. }
-            | Event::IsoSent { .. } => {}
+            | Event::IsoSent { .. }
+            | Event::WriteAsked { .. }
+            | Event::Read { .. } => {}
             Event::Problem(problem) => self.event("problem", json!({"error": problem})),
             // Not asked for here
             Event::ChannelRequested(_) | Event::CloseHeld(_) | Event::Searched(_) | Event::EarlySent { .. } => {}

@@ -157,7 +157,20 @@ pub enum Event {
         handle: u16,
         value: Vec<u8>,
     },
-    /// A GATT client turned the notifications of a value on or off
+    /// It wants to write one of [`Host::ask_before_writing`]:
+    /// [`Host::answer_write`]
+    WriteAsked {
+        link: Link,
+        handle: u16,
+        value: Vec<u8>,
+    },
+    /// A GATT client got a value, or its first part
+    Read {
+        link: Link,
+        handle: u16,
+    },
+    /// A GATT client turned the notifications or indications of a value on or
+    /// off
     Subscribed {
         link: Link,
         handle: u16,

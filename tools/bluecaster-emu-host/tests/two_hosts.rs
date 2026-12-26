@@ -597,6 +597,61 @@ fn gatt_values_are_protected_and_told() {
     assert!(two.has(0, |e| matches!(e, Event::Notified { handle: 3, value, .. } if *value == [8, 9])));
 }
 
+#[test]
+fn the_application_can_answer_writes_and_indicate() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let changed = two.hosts[1].add_generic_attribute_service(true);
+    let value = Characteristic {
+        uuid: 0x2B7E,
+        properties: property::READ | property::WRITE | property::NOTIFY,
+        protected: false,
+        value: vec![5; 40],
+        descriptors: Vec::new(),
+    };
+    let handle = two.hosts[1].add_service(Service { uuid: 0x1844, characteristics: vec![value] })[0];
+    assert_eq!((changed, handle), (3, 11));
+    two.hosts[1].ask_before_writing(handle);
+    two.hosts[1].set_own_mtu(30);
+    let (link, _) = two.connect_le(OwnAddress::Public);
+    let ask = |two: &mut Two, request: &[u8]| match two.ask(0, |h| h.att_request(link, request)) {
+        Ok(Reply::Bytes(answer)) => answer,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(ask(&mut two, &[2, 200, 0]), [3, 30, 0]);
+    assert_eq!(ask(&mut two, &[0x0A, 11, 0]).len(), 30, "as much as fits");
+    assert!(two.has(1, |e| matches!(e, Event::Read { handle: 11, .. })));
+    // The answer is the application's, and so is the value
+    for (result, answer) in [(Err(0x80), &[1, 0x12, 11, 0, 0x80][..]), (Ok(()), &[0x13])] {
+        let ticket = two.hosts[0].att_request(link, &[0x12, 11, 0, 4, 9]);
+        two.run();
+        assert_eq!(two.hosts[0].result(ticket), None);
+        assert!(two.has(1, |e| matches!(e, Event::WriteAsked { handle: 11, value, .. } if *value == [4, 9])));
+        let other = two.other_link();
+        two.hosts[1].answer_write(other, 11, result);
+        two.run();
+        assert_eq!(two.hosts[0].result(ticket), Some(Ok(Reply::Bytes(answer.to_vec()))));
+    }
+    two.hosts[1].store_value(11, &[1]);
+    assert_eq!(ask(&mut two, &[0x0A, 11, 0]), [0x0B, 1]);
+
+    assert_eq!(ask(&mut two, &[0x12, 4, 0, 2, 0]), [0x13]);
+    assert!(two.has(1, |e| matches!(e, Event::Subscribed { handle: 3, on: true, .. })));
+    let other = two.other_link();
+    two.hosts[1].indicate(other, changed, &[1, 0, 0xFF, 0xFF]);
+    two.run();
+    assert!(two.has(0, |e| matches!(e, Event::Notified { handle: 3, value, .. } if *value == [1, 0, 0xFF, 0xFF])));
+    // The hash changes with the services
+    let first = ask(&mut two, &[0x0A, 8, 0]);
+    two.hosts[1].add_service(Service { uuid: 0xFFF0, characteristics: Vec::new() });
+    let second = ask(&mut two, &[0x0A, 8, 0]);
+    assert!(first.len() == 17 && second.len() == 17 && first != second);
+    two.hosts[1].ignore_att_requests();
+    assert_eq!(ask(&mut two, &[2, 200, 0]), [3, 30, 0]);
+    let ticket = two.hosts[0].att_request(link, &[0x0A, 11, 0]);
+    two.run();
+    assert_eq!(two.hosts[0].result(ticket), None);
+}
+
 /// As by an adapter that is shared: the command itself is refused
 #[test]
 fn a_refused_connect_can_be_tried_again() {
