@@ -394,13 +394,22 @@ jobs:
           --decoder build/a2dp_decode/Release/bluecaster_decode.exe
           --out emu-out
       # The other suites also run when an earlier one failed
+      # The cases that bluecaster-emu-test does not have yet
       - name: run_test.py --le-audio
         if: ${{ !cancelled() }}
         run: >
-          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --le-audio --jobs 4
+          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --jobs 4
           --bluecaster target/release/bluecaster-core.exe
           --decoder build/a2dp_decode/Release/bluecaster_decode.exe
           --out emu-out-le
+          --le-audio
+          csip-set csip-encrypted-sirk csip-missing-member csip-both-named csip-link-loss csip-lock-denied csip-no-lock csip-bonded-no-rsi
+          vcp-set vcp-remote vcp-change-counter vcp-earbuds vcp-press-during-write vcp-press-before-write
+          mcp-read mcp-control mcp-unsupported mcp-ccid mcp-long-read mcp-resume mcp-read-agent mcp-control-agent
+          ccp-read ccp-incoming-accept ccp-terminate ccp-invalid
+          tmap-role gmap-low-latency gmap-earbuds gmap-off gmap-not-ugt gmap-not-ugt-10ms gmap-media-context
+          mic-stereo mic-earbuds mic-mono-16k mic-rate-16k mic-ll-game mic-ll-game-refused mic-any-chip mic-manual-game mic-stereo-agent
+          gatt-cache gatt-cache-changed gatt-cache-no-hash gatt-cache-no-hash-changed gatt-silent
       # Auracast: the broadcast layouts against one sink per broadcast
       - name: run_test.py --auracast
         if: ${{ !cancelled() }}
@@ -427,12 +436,12 @@ jobs:
           tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --scan --jobs 4
           --bluecaster target/release/bluecaster-core.exe
           --out emu-out-scan
-      - name: bluecaster-emu-test le-pairing, asha
-        # Pairing over LE and hearing aids, without Python
+      - name: bluecaster-emu-test le-audio, le-pairing, asha
+        # LE Audio headphones, pairing over LE and hearing aids, without Python
         if: ${{ !cancelled() }}
         run: |
-          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-hearing-aid -p bluecaster-emu-test
-          target/release/bluecaster-emu-test.exe "le-pairing/*" "asha/*" --jobs 4 --out emu-out-hearing-aid
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-hearing-aid -p bluecaster-emu-le-headset -p bluecaster-emu-test
+          target/release/bluecaster-emu-test.exe "le-audio/*" "le-pairing/*" "asha/*" --jobs 4 --decoder build/a2dp_decode/Release/bluecaster_decode.exe --out emu-out-low-energy
       # The A2DP sink tool (with its child process on a second controller)
       # and more headphones at once: both start further stacks and paths
       - name: run_test.py --sink --multi
