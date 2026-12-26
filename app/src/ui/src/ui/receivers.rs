@@ -79,6 +79,10 @@ pub struct RxRow {
     pub volume: Option<u8>,
     /// The Auracast screen: its receiver chosen on its row
     pub pick: Option<Picker>,
+    /// A rear place of a two-broadcast layout: with no receiver, it offers a
+    /// "wait for it" toggle for a hand-tuned speaker. False where the gate
+    /// has no effect (a front channel, a single-broadcast layout).
+    pub waitable: bool,
 }
 
 impl RxRow {
@@ -92,6 +96,7 @@ impl RxRow {
             status: Some(s.clone()),
             volume: s.volume.or(kept),
             pick: None,
+            waitable: false,
         }
     }
 }
@@ -486,11 +491,13 @@ impl Render for ReceiverList {
                         .tooltip(crate::ui::stream::tip(receiver_status_text(s)))
                         .child(line)
                 });
-                // No receiver chosen: in place of the (useless) volume slider,
-                // a "wait for connection" toggle for a hand-tuned speaker (a
-                // subwoofer caught by hand) and a "connected" button that
-                // confirms it, so the front broadcast waits for it
-                let wait_controls = none.then(|| {
+                // No receiver chosen, on a rear place of a two-broadcast
+                // layout: in place of the (useless) volume slider, a "wait for
+                // connection" toggle for a hand-tuned speaker (a subwoofer
+                // caught by hand) and a "connected" button that confirms it, so
+                // the front broadcast waits for it. Not for a front channel or
+                // a single-broadcast layout, where the gate does nothing.
+                let wait_controls = (none && r.waitable).then(|| {
                     let chans = r.channels.clone();
                     let flagged =
                         !chans.is_empty() && chans.iter().all(|c| self.wait.iter().any(|w| w.eq_ignore_ascii_case(c)));
@@ -813,6 +820,7 @@ mod voice_tests {
                     status: None,
                     volume: None,
                     pick: None,
+                    waitable: false,
                 };
                 list.set(vec![row], true, cx);
                 list

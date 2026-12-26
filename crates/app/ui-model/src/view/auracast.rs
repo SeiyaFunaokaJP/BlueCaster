@@ -791,6 +791,23 @@ impl Choices {
         self.receivers.get(slot.key).and_then(|v| v.first())
     }
 
+    /// Whether a place with no receiver may be marked "wait for it" — a
+    /// hand-tuned rear speaker the front broadcast holds for. The gate only
+    /// bites on the rear half (the rear and the subwoofer) of a layout sent
+    /// as two broadcasts, where that rear plays on the assistant's adapter
+    /// while the front waits. A front channel, or a layout sent as one
+    /// broadcast, ignores the gate, so the toggle would do nothing there.
+    pub fn slot_can_wait(&self, slot: &Slot) -> bool {
+        let two_broadcasts = match self.channels {
+            Channels::Split | Channels::Matrix => true,
+            Channels::Single => self.single == SingleLayout::SurroundPair,
+            Channels::Stereo | Channels::Mono => false,
+        };
+        two_broadcasts
+            && !slot.channels.is_empty()
+            && slot.channels.iter().all(|c| c.starts_with('R') || c.eq_ignore_ascii_case("SUB"))
+    }
+
     /// Sets the one receiver of a slot (None: none)
     pub fn set_receiver(&mut self, key: &str, pick: Option<ReceiverPick>) {
         match pick {

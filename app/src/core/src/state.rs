@@ -5867,8 +5867,11 @@ impl CoreState {
         } else {
             Vec::new()
         };
-        bluecaster_core::surround_rear::arm_gate(wait);
+        // begin_stream clears the gate; arm this broadcast's wait right after
+        // (the rear is still "Starting" here, so own_part holds the front
+        // regardless until the rear is up — no early front during the gap)
         self.begin_stream(req, None);
+        bluecaster_core::surround_rear::arm_gate(wait);
         self.start_assistants(jobs, rear.map(|(spec, wire)| (spec, wire, start)));
         Ok(())
     }
@@ -5979,6 +5982,11 @@ impl CoreState {
 
     fn begin_stream(&self, req: StreamRequest, profile: Option<String>) {
         *self.manual_disconnect.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        // Any stream starting (headphones, classic, a fresh broadcast) drops a
+        // stale front-wait gate: a broadcast re-arms it right after this, while
+        // switching to headphones leaves it clear, so its "Connected" can no
+        // longer be pressed for a broadcast that is gone.
+        bluecaster_core::surround_rear::arm_gate(Vec::new());
         // Measurements' channel options were for the stream before
         pipeline::measure::set_transform(None);
         *self.starting_profile.lock().unwrap_or_else(|e| e.into_inner()) = profile.clone();
@@ -6379,8 +6387,6 @@ impl CoreState {
     /// still connects the session again (the console's user changed)
     pub(crate) fn end_stream(&self) {
         *self.manual_disconnect.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-        // No front to hold any more: drop any rear channels left to confirm
-        bluecaster_core::surround_rear::arm_gate(Vec::new());
         let service = self.service.clone();
         let ticket = service.ticket();
         // The receivers are told first, while the broadcast is still up
@@ -6393,6 +6399,12 @@ impl CoreState {
                 a.stop_within(limit);
             }
             service.disconnect_for(ticket);
+            // Only now, with the session stopped: no front to hold any more,
+            // so drop any rear channels left to confirm. Clearing the gate
+            // before this would let `own_part` see an empty gate while the
+            // rear is still up and air the front during the teardown —
+            // exactly what the gate is there to prevent.
+            bluecaster_core::surround_rear::arm_gate(Vec::new());
         });
     }
 
@@ -7634,8 +7646,10 @@ impl CoreState {
                 let was = bluecaster_core::broadcast_volume::follows();
                 bluecaster_core::broadcast_volume::set_follow(follow);
                 // Turned on by hand: the master volume wins — Windows takes the
-                // master level now (a running broadcast on its next tick, else
-                // the default output right away), so the two are in step.
+                // master level the next time a broadcast and its device follow
+                // each other (a running broadcast on its next tick, otherwise
+                // the next broadcast as it starts). Nothing is broadcasting
+                // leaves the Windows volume alone.
                 if follow && !was {
                     bluecaster_core::broadcast_volume::lead_windows_on_follow();
                 }
@@ -7658,11 +7672,16 @@ impl CoreState {
             }
             Method::AuracastRestartBoth => {
                 self.developer_only()?;
-                // Restart both: ask the rear's process to set its BIG up again
-                // too (it does so on its next feed), then set the front up
-                // again — the two re-align together, keeping the links.
-                bluecaster_core::surround_rear::ask_rear_restart();
+                // Restart both: set the front up again first; only if that took
+                // and the front is not still held for a hand-tuned rear (the
+                // gate), ask the rear to set its BIG up again too, so the two
+                // re-align together. Asking the rear first would restart it on
+                // its own — interrupting a subwoofer that is still being tuned
+                // while the front waits, or when there is no broadcast at all.
                 let taken = self.service.change_broadcast(|_le| {});
+                if taken && bluecaster_core::surround_rear::gate_pending().is_empty() {
+                    bluecaster_core::surround_rear::ask_rear_restart();
+                }
                 tracing::info!("IPC: auracast.restart_both: {}", if taken { "taken" } else { "no broadcast streams" });
                 Ok(Value::Bool(taken))
             }

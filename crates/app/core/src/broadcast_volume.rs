@@ -49,17 +49,18 @@ pub fn set_follow(on: bool) {
     }
 }
 
-/// "Follow Windows volume" just turned on by hand: the master volume wins, so
-/// the device's Windows volume takes the master level now (not the other way).
-/// A running broadcast's follow leads its own device on its next tick; with no
-/// broadcast running, the default output is led right away, so the two are
-/// already in step by the time a broadcast starts.
+/// "Follow Windows volume" just turned on by hand: the next time the level
+/// and a device start to follow each other the master volume wins, so the
+/// device's Windows volume takes the master level (not the other way). A
+/// running broadcast's follow leads its own device on its next tick.
+///
+/// With no broadcast running the Windows volume is left alone: the core's
+/// [`level`] is the last broadcast's, not the slider's shown in the UI, and
+/// the source device is not known here, so leading now would blast the wrong
+/// device to a stale level. The next broadcast leads Windows with the right
+/// level and device as it starts.
 pub fn lead_windows_on_follow() {
     LEAD_ONCE.store(true, Ordering::Relaxed);
-    if !live() {
-        // Lead the default output now (its first tick consumes LEAD_ONCE)
-        let _ = Follow::new(EndpointChoice::Default).tick(level());
-    }
 }
 
 /// A broadcast runs: the stream's volume is its level

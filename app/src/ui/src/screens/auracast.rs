@@ -804,6 +804,10 @@ impl Render for Auracast {
         // Quick restart beside Stop: set the running broadcast up again in
         // place. The "restart both" check sets the rear up again too (5.1 on
         // two adapters), re-aligning both; off, only the front is.
+        // The front is still held for a hand-tuned rear (the gate): restart
+        // does nothing for a front that has not started, and "restart both"
+        // would interrupt the subwoofer while it is being tuned — so it waits
+        let waiting_front = !self.waiting.is_empty();
         let restart = (live && !classic_on).then(|| {
             let this = cx.entity().downgrade();
             let both = self.restart_both;
@@ -815,6 +819,7 @@ impl Render for Auracast {
                     ui::button("auracast-restart", t("ui.dev.auracast_restart"), ButtonKind::Default)
                         .icon(icon(IconName::ArrowReset))
                         .loading(s.asking)
+                        .disabled(waiting_front)
                         .tooltip(t("ui.dev.auracast_restart_hint"))
                         .on_click(cx.listener(|this, _, _, cx| this.restart(cx))),
                 )
@@ -826,7 +831,7 @@ impl Render for Auracast {
                             "auracast-restart-both",
                             t("ui.dev.auracast_restart_both"),
                             both,
-                            s.asking,
+                            s.asking || waiting_front,
                             move |v: &bool, _, cx| {
                                 let v = *v;
                                 let _ = this.update(cx, |this, _| this.restart_both = v);
@@ -1872,6 +1877,7 @@ impl Auracast {
                 volume: st.as_ref().and_then(|s| s.volume).or_else(|| kept(&address)),
                 status: st,
                 pick: Some(Picker { key: key.to_owned(), value: address.clone(), choices, locked, on_pick }),
+                waitable: c.slot_can_wait(&slot),
             });
             if address.is_empty() {
                 continue;

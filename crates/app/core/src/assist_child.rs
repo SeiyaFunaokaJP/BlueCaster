@@ -158,6 +158,13 @@ struct WireBroadcast {
     /// "restart both": re-align the rear with the front, keeping its links)
     #[serde(default)]
     rear_restart: u64,
+    /// 5.1 on two adapters: the hand-tuned rear channels still to be
+    /// confirmed before the front starts. The gate is a static in the core;
+    /// the assistants' process needs it so its front assistants keep waiting
+    /// instead of failing after the broadcast-start timeout (the front is
+    /// held, not gone).
+    #[serde(default)]
+    gate: Vec<String>,
 }
 
 /// [`BroadcastGroup`] on the pipe
@@ -212,6 +219,7 @@ fn broadcast_of(host: Option<&dyn Host>) -> WireBroadcast {
         silenced: Some(bt_api::on_air::silenced_receivers()),
         sync_volume: crate::auracast_assist::sync_master_volume(),
         rear_restart: crate::surround_rear::rear_restart_gen(),
+        gate: crate::surround_rear::gate_pending(),
     }
 }
 
@@ -608,6 +616,9 @@ impl Fed {
         s.at = now;
         crate::auracast_assist::set_fed_silenced(b.silenced.clone());
         crate::auracast_assist::set_sync_master_volume(b.sync_volume);
+        // The gate is the core's; keep this process's in step so its front
+        // assistants keep waiting while a hand-tuned channel is unconfirmed
+        crate::surround_rear::sync_gate(b.gate.clone());
     }
 }
 
@@ -858,6 +869,7 @@ mod tests {
             silenced: None,
             sync_volume: false,
             rear_restart: 0,
+            gate: vec!["SUB".into()],
         };
         let msg = ToChild::Broadcast(w.clone());
         let back: ToChild = serde_json::from_slice(&line_of(&msg)).unwrap();
@@ -868,6 +880,10 @@ mod tests {
         assert_eq!(fed.public(), [1, 2, 3, 4, 5, 6]);
         assert!(fed.set_up_within(Duration::from_secs(10)));
         assert!(!fed.set_up_within(Duration::from_secs(1)));
+        // The gate crossed the pipe: this process holds the front too
+        assert_eq!(crate::surround_rear::gate_pending(), vec!["SUB".to_string()]);
+        fed.set(&WireBroadcast { gate: Vec::new(), ..w });
+        assert!(crate::surround_rear::gate_pending().is_empty());
     }
 
     #[test]

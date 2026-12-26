@@ -1837,6 +1837,9 @@ fn assist(
     // The last Reconnect acted on: another within KICK_AGAIN is left (each
     // one takes the source off and on again: silence on that speaker)
     let mut last_kick: Option<Instant> = None;
+    // A Re-pair asked while connected: forces the reconnect below once,
+    // after the link and bond were dropped (down_checks may be reset first)
+    let mut repair_now = false;
     while !stopped() {
         let mut idle = true;
         let mut kicked = take_kick(i);
@@ -1854,6 +1857,26 @@ fn assist(
                     (down_checks, reconnect_at) = (down_checks.max(2), None);
                 }
             }
+        }
+        // A deliberate Re-pair once the receiver has connected (before that,
+        // connect_later handles it): drop the link and the bond, then connect
+        // anew, so a speaker that lost its pairing bonds from scratch. Unlike
+        // Reconnect it is not rate-limited — it is asked by hand for a reason.
+        if take_repair(i) {
+            out(&format!("Assistant {who}: re-pairing as asked"));
+            if host.le_connected(id) {
+                host.le_disconnect(id);
+            }
+            if let Some(addr) = bt_api::parse_addr(who)
+                && host.forget_le_bond(addr)
+            {
+                out(&format!("Assistant {who}: dropped its bond, pairing anew"));
+            }
+            // A fresh pairing, not the "unlinked look" (it did not close the
+            // link by itself): a normal connect once the bond is gone
+            (left, repair_now, unlinked) = (false, true, false);
+            (down_checks, reconnect_at) = (down_checks.max(2), None);
+            (lost_since, resyncs, last_resync) = (None, 0, None);
         }
         // Muted or unmuted from the app: off its BIS (PA kept) or back on
         if let Some(m) = take_mute(i) {
@@ -2137,8 +2160,8 @@ fn assist(
             link_check = Instant::now();
             down_checks = if host.le_connected(id) { 0 } else { down_checks + 1 };
         }
-        if !left && down_checks >= 2 && reconnect_at.is_none_or(|t| Instant::now() >= t) {
-            if reconnect_at.is_none() {
+        if !left && (repair_now || (down_checks >= 2 && reconnect_at.is_none_or(|t| Instant::now() >= t))) {
+            if reconnect_at.is_none() && !repair_now {
                 let reason = host.le_down_reason(id);
                 unlinked = playing_since.is_some() && reason == Some(REMOTE_USER_TERMINATED);
                 if unlinked {
@@ -2154,6 +2177,7 @@ fn assist(
             match connect_as(host, i, who, stopped, turn, out, Some(g.broadcast_id), unlinked) {
                 Some(mut l) => {
                     unlinked = false;
+                    repair_now = false;
                     read = std::mem::take(&mut l.kept);
                     (id, cp) = (l.id, l.cp);
                     link = l;
@@ -2172,6 +2196,9 @@ fn assist(
                     }
                 }
                 None => {
+                    // The forced re-pair try is spent; down_checks (>=2) keeps
+                    // the ordinary retry going from here
+                    repair_now = false;
                     let every = if unlinked { UNLINKED_LOOK_EVERY } else { RECONNECT_EVERY };
                     reconnect_at = Some(Instant::now() + every);
                 }
