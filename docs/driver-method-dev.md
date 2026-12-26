@@ -490,4 +490,4 @@ proven itself. This is a direction, not a plan with dates.
    BTstack is still the default, and the environment variable
    `BLUECASTER_STACK=rust` selects the Rust stack for development. The Rust
    stack cannot share an adapter with Windows. The
-   [architecture page](architecture.md) describes it.
+   [architecture page](architecture.md) describes the Rust stack.

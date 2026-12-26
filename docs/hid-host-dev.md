@@ -90,8 +90,8 @@ Turning the feature off:
 | IPC (`hid.*`), settings rules | `crates/platform/ipc/src/protocol.rs`, `core/src/state.rs` |
 | UI | `ui/src/screens/hid_host.rs`, `hid_enable_dialog.rs` |
 
-The files in `bt-host` and `btstack-sys` are used only with BTstack.
-BlueCaster's own Bluetooth stack has its own code for the same parts:
+Only BTstack uses the files in `bt-host` and `btstack-sys`.
+BlueCaster's own Bluetooth stack has separate code for these parts:
 
 | Part | Where |
 | --- | --- |
