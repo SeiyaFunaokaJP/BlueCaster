@@ -242,6 +242,7 @@ fn it_tells_what_it_is() {
 fn every_command_it_lists_is_carried_out() {
     let mut net = Net::bare(1, |c| {
         c.secure_connections = true;
+        c.sco = Some((60, 8));
         c.le = Some(LeConfig { iso_buffers: Some((960, 24)), ..LeConfig::default() });
     });
     let listed = net.done(A, READ_LOCAL_SUPPORTED_COMMANDS, &[]);

@@ -44,12 +44,17 @@ commands! {
     READ_REMOTE_EXTENDED_FEATURES 0x041C Some((2, 6)), Status;
     READ_REMOTE_VERSION 0x041D Some((2, 7)), Status;
     READ_CLOCK_OFFSET 0x041F Some((3, 0)), Status;
+    SETUP_SYNCHRONOUS_CONNECTION 0x0428 Some((16, 3)), Status;
+    ACCEPT_SYNCHRONOUS_CONNECTION_REQUEST 0x0429 Some((16, 4)), Status;
+    REJECT_SYNCHRONOUS_CONNECTION_REQUEST 0x042A Some((16, 5)), Status;
     IO_CAPABILITY_REQUEST_REPLY 0x042B Some((18, 7)), Complete;
     USER_CONFIRMATION_REQUEST_REPLY 0x042C Some((19, 0)), Complete;
     USER_CONFIRMATION_REQUEST_NEGATIVE_REPLY 0x042D Some((19, 1)), Complete;
     USER_PASSKEY_REQUEST_REPLY 0x042E Some((19, 2)), Complete;
     USER_PASSKEY_REQUEST_NEGATIVE_REPLY 0x042F Some((19, 3)), Complete;
     IO_CAPABILITY_REQUEST_NEGATIVE_REPLY 0x0434 Some((20, 3)), Complete;
+    ENHANCED_SETUP_SYNCHRONOUS_CONNECTION 0x043D Some((29, 3)), Status;
+    ENHANCED_ACCEPT_SYNCHRONOUS_CONNECTION_REQUEST 0x043E Some((29, 4)), Status;
 
     SNIFF_MODE 0x0803 Some((4, 2)), Status;
     EXIT_SNIFF_MODE 0x0804 Some((4, 3)), Status;
@@ -84,6 +89,8 @@ commands! {
     READ_AUTOMATIC_FLUSH_TIMEOUT 0x0C27 Some((9, 4)), Complete;
     WRITE_AUTOMATIC_FLUSH_TIMEOUT 0x0C28 Some((9, 5)), Complete;
     READ_TRANSMIT_POWER_LEVEL 0x0C2D Some((10, 2)), Complete;
+    READ_SYNCHRONOUS_FLOW_CONTROL_ENABLE 0x0C2E Some((10, 3)), Complete;
+    WRITE_SYNCHRONOUS_FLOW_CONTROL_ENABLE 0x0C2F Some((10, 4)), Complete;
     READ_LINK_SUPERVISION_TIMEOUT 0x0C36 Some((11, 0)), Complete;
     WRITE_LINK_SUPERVISION_TIMEOUT 0x0C37 Some((11, 1)), Complete;
     READ_CURRENT_IAC_LAP 0x0C39 Some((11, 3)), Complete;
@@ -198,6 +205,20 @@ commands! {
 /// Commands of LE, and those that turn it on
 pub fn is_le(opcode: u16) -> bool {
     opcode >> 10 == 0x08 || matches!(opcode, READ_LE_HOST_SUPPORT | WRITE_LE_HOST_SUPPORT)
+}
+
+/// The commands of SCO and eSCO connections
+pub fn is_synchronous(opcode: u16) -> bool {
+    matches!(
+        opcode,
+        SETUP_SYNCHRONOUS_CONNECTION
+            | ACCEPT_SYNCHRONOUS_CONNECTION_REQUEST
+            | REJECT_SYNCHRONOUS_CONNECTION_REQUEST
+            | ENHANCED_SETUP_SYNCHRONOUS_CONNECTION
+            | ENHANCED_ACCEPT_SYNCHRONOUS_CONNECTION_REQUEST
+            | READ_SYNCHRONOUS_FLOW_CONTROL_ENABLE
+            | WRITE_SYNCHRONOUS_FLOW_CONTROL_ENABLE
+    )
 }
 
 /// The commands isochronous channels came with (version 5.2)

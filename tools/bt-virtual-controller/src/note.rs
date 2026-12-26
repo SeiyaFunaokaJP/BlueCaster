@@ -47,6 +47,19 @@ pub enum What {
         peer: BdAddr,
         role: Role,
     },
+    /// A synchronous connection, for voice; `extended`: eSCO. `air_mode`: 2
+    /// CVSD, 3 transparent
+    SyncUp {
+        peer: BdAddr,
+        handle: u16,
+        extended: bool,
+        air_mode: u8,
+    },
+    SyncDown {
+        peer: BdAddr,
+        handle: u16,
+        reason: u8,
+    },
     /// The host turned scanning on or off, or its time was up
     LeScanning {
         on: bool,
@@ -112,6 +125,8 @@ impl What {
             What::Authenticated { .. } => "authenticated",
             What::Encryption { .. } => "encryption",
             What::RoleChanged { .. } => "role_changed",
+            What::SyncUp { .. } => "sync_up",
+            What::SyncDown { .. } => "sync_down",
             What::LeScanning { .. } => "le_scanning",
             What::LeConnected { .. } => "le_connected",
             What::LeDisconnected { .. } => "le_disconnected",
