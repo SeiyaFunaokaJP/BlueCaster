@@ -145,7 +145,7 @@ fn bond_of(b: &Bond, addr: LeAddr) -> Option<ImportedLeBond> {
         key_size: b.key_size,
         ediv: b.ediv,
         rand: b.rand,
-        authenticated: false,
+        authenticated: b.authenticated,
         secure_connection: b.secure_connections,
     })
 }
