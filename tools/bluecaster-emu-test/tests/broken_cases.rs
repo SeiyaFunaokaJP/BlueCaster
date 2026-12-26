@@ -370,7 +370,9 @@ fn with_the_real_programs() {
         headset(&mut silent, |what| what.buttons = None);
         let failures = run(&silent);
         println!("no button pressed: {failures:#?}");
-        assert!(failures.iter().any(|f| f.starts_with("0 media_button events")), "{failures:?}");
+        for part in ["avrcp keys: 6 of 6", "AVRCP operation 0x49 released", "Headphone button: FastForward released"] {
+            assert!(failures.iter().any(|f| f.contains(part) && f.ends_with(" missing")), "{part}: {failures:?}");
+        }
         let mut hidden = find(&options, "scan/eir");
         headset(&mut hidden, |what| what.hides_name = true);
         let failures = run(&hidden);
