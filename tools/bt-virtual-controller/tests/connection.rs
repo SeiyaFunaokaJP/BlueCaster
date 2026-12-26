@@ -299,3 +299,21 @@ fn a_reset_ends_the_links() {
     assert_eq!(net.event(A, event::DISCONNECTION_COMPLETE)[3], error::CONNECTION_TIMEOUT);
     assert_eq!(net.link.controllers()[B].scans(), (false, false));
 }
+
+#[test]
+fn a_link_can_end_unnoticed_by_one_side() {
+    let mut net = Net::new();
+    let (_, stale) = net.connect(A, B);
+    assert!(net.link.end_unnoticed_by(ControllerId(B), address(A)));
+    net.wait(ms(0));
+    assert_eq!(net.event(A, event::DISCONNECTION_COMPLETE)[3], error::REMOTE_USER_TERMINATED);
+    net.silent(B);
+    // What it sends is lost, and frees its buffer
+    net.acl(B, stale, 0, b"hello");
+    assert_eq!(u16_at(&net.event(B, event::NUMBER_OF_COMPLETED_PACKETS), 1), stale);
+    net.silent(A);
+    // A new connection has another handle
+    let (_, new) = net.connect(A, B);
+    assert_ne!(new, stale);
+    assert!(!net.link.end_unnoticed_by(ControllerId(B), address(2)));
+}

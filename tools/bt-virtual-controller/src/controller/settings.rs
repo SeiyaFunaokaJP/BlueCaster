@@ -32,6 +32,8 @@ const VALUES: &[(u16, u16, &[u8])] = &[
 
 /// The general inquiry access code
 const GIAC: u32 = 0x9E_8B33;
+/// The general and the limited one
+const ACCESS_CODES: u8 = 2;
 /// Bits 0 to 44 (7.3.1)
 const DEFAULT_EVENT_MASK: u64 = 0x0000_1FFF_FFFF_FFFF;
 
@@ -160,6 +162,10 @@ impl Controller {
             cmd::WRITE_CURRENT_IAC_LAP => {
                 let count = r.u8().filter(|&n| n > 0)?;
                 self.settings.access_codes = (0..count).map(|_| r.u24()).collect::<Option<_>>()?;
+            }
+            cmd::READ_NUMBER_OF_SUPPORTED_IAC => {
+                self.complete(opcode, ok().u8(ACCESS_CODES));
+                return Some(());
             }
             cmd::READ_CURRENT_IAC_LAP => {
                 let codes = &self.settings.access_codes;
