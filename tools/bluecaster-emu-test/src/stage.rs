@@ -13,13 +13,14 @@ use crate::process::{Command, Exit, Programs, Running, kill, wait_for};
 use crate::runner::Console;
 use crate::{
     BLUECASTER_ADDRESS, checks, clients, hearing_aid, hid, le_audio, le_pairing, multi, peer, read_text, regex, sink,
+    voice,
 };
 
 /// How long an emulated device may take to start. A cold start of the Python
 /// ones takes seconds
 pub const DEVICE_START: Duration = Duration::from_secs(30);
 /// How long the agent that is to be killed may take to start
-const AGENT_START: Duration = Duration::from_secs(60);
+pub const AGENT_START: Duration = Duration::from_secs(60);
 /// How long an agent that stays may take to go back to waiting
 const AGENT_WAITS: Duration = Duration::from_secs(5);
 
@@ -182,6 +183,7 @@ pub fn run(options: &Options, case: &Case, console: &Console) -> Outcome {
             Steps::Hid(case) => hid::run(&stage, case),
             Steps::Multi(row) => multi::run(&stage, row),
             Steps::Sink(case) => sink::run(&stage, *case),
+            Steps::Voice(case) => voice::run(&stage, case),
             Steps::LePairing(case) => le_pairing::run(&stage, case),
             Steps::LeAudio(case) => le_audio::run(&stage, case),
             Steps::HearingAid(case) => hearing_aid::run(&stage, case),
@@ -344,15 +346,20 @@ fn start<'p>(
     Ok(Started { core, running, exit })
 }
 
+/// The process of the session agent that a core started, by its log
+pub fn started_agent(log: &str) -> Option<u32> {
+    let started = regex(r"session agent: started \(process (\d+)\)");
+    started.captures_iter(log).last()?[1].parse().ok()
+}
+
 /// Kills the session agent some time after it started to capture; whether it
 /// did
 fn kill_agent(log: &Path, plan: AgentKill, by_hand: Option<u32>) -> bool {
-    let started = regex(r"session agent: started \(process (\d+)\)");
     let agent = wait_for(AGENT_START, || {
         let text = read_text(log);
         match by_hand {
             Some(id) => text.contains("capture agent: capturing").then_some(id),
-            None => started.captures(&text)?[1].parse().ok(),
+            None => started_agent(&text),
         }
     });
     let Some(agent) = agent else { return false };

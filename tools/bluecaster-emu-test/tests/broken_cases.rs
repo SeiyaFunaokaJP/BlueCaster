@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use bluecaster_emu_headset::description::Description;
+use bluecaster_emu_headset::description::{Description, VoiceCodec};
 use bluecaster_emu_test::args::{self, Options, Request};
 use bluecaster_emu_test::case::{Case, Check, Counterpart, Plan, Steps, Until};
 use bluecaster_emu_test::process::{Command, Exit, Programs};
@@ -18,6 +18,7 @@ use bluecaster_emu_test::runner::{self, Console};
 use bluecaster_emu_test::sink::SinkCase;
 use bluecaster_emu_test::stage::{self, Outcome, Stage};
 use bluecaster_emu_test::suites::multi_table::{ROWS, Row};
+use bluecaster_emu_test::voice::{Mode, VoiceCase};
 use bluecaster_emu_test::{checks, pklg, read_text, suites};
 
 const TOTALS: &str = "sink: totals: codec SBC, 48 kHz, stereo, 200 packets, 0 lost, 0 errors, 0 late";
@@ -395,6 +396,24 @@ fn with_the_real_programs() {
     let failures = run(&other);
     println!("another codec from the phone: {failures:#?}");
     assert!(failures.len() == 1 && failures[0].starts_with("codec \"AAC, "), "{failures:?}");
+
+    // Voice: right first, then headphones that have only CVSD, and headset
+    // mode that ends too late
+    let voice = |change: fn(&mut VoiceCase)| {
+        let mut case = find(&options, "voice/msbc");
+        let Steps::Voice(mut what) = case.steps else { panic!("no voice case") };
+        change(&mut what);
+        case.steps = Steps::Voice(what);
+        run(&case)
+    };
+    assert_eq!(voice(|_| ()), Vec::<String>::new());
+    let failures = voice(|case| (case.offered, case.chosen) = (VoiceCodec::Cvsd, Some(VoiceCodec::Msbc)));
+    println!("headphones without mSBC: {failures:#?}");
+    assert!(failures.contains(&"bluecaster.log: an audio connection with CVSD, not mSBC".into()), "{failures:?}");
+    assert!(failures.iter().any(|f| f.starts_with("sink.log: codec cvsd, not msbc")), "{failures:?}");
+    let failures = voice(|case| case.mode = Mode::Toggled(&[3, 9]));
+    println!("no time for A2DP after the voice link: {failures:#?}");
+    assert!(failures.len() == 1 && failures[0].starts_with("sink.pklg: A2DP for only "), "{failures:?}");
 
     // A core that does not start to stream
     let mut early = find(&options, "b2b-sbc");

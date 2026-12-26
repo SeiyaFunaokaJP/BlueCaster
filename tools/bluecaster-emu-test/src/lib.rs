@@ -15,6 +15,7 @@
 //!   case
 //! - [`multi`]: several headphones at once, [`mod@sink`]: BlueCaster's A2DP sink
 //!   tool; [`replay`] and [`sound`] are theirs
+//! - [`voice`]: the headset microphone
 //! - [`peer`]: a client of the debug peer, and its scenarios
 //! - [`hid`]: BlueCaster's keyboards and mice against that peer
 //! - [`le_pairing`], [`hearing_aid`]: the cases of those suites
@@ -44,6 +45,7 @@ pub mod sound;
 pub mod stage;
 pub mod suites;
 pub mod tone;
+pub mod voice;
 pub mod wav;
 
 /// The address of the emulated headphones (`bluecaster-emu-headset`, `emu_sink.py`)
