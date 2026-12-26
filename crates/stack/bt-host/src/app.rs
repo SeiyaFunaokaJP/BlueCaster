@@ -306,6 +306,8 @@ pub(crate) struct HostApp {
     afh_history_handle: Option<u16>,
     /// Keeps the map whole under a stream at its full rate
     map_hold: crate::map_hold::MapHold,
+    /// Page scan is off for a busy stream
+    page_scan_off: bool,
     /// The adapter whose own LE bonds file this run uses (set once HCI init
     /// read its address)
     le_bonds_adapter: Option<[u8; 6]>,
@@ -476,6 +478,7 @@ impl HostApp {
             afh_history: Default::default(),
             afh_history_handle: None,
             map_hold: Default::default(),
+            page_scan_off: false,
             le_bonds_adapter: None,
             link_keys_adapter: None,
             read_rssi_next: true,
@@ -1992,6 +1995,8 @@ impl HostApp {
                 );
                 if lost {
                     self.set_streaming(false);
+                    // Headphones coming back page the PC
+                    self.update_page_scan(stack);
                     self.send_link_reads(stack);
                     self.can_send_requested = false;
                     self.stats.queue_depth.store(0, Ordering::Relaxed);
@@ -2099,6 +2104,7 @@ impl HostApp {
         self.afh_history.clear();
         self.afh_history_handle = None;
         self.map_hold.reset();
+        self.set_page_scan(stack, true);
         stack.timer_start(TIMER_AFH, 200);
     }
 
@@ -3066,6 +3072,7 @@ impl HostApp {
             return;
         }
         self.send_debug_command(stack);
+        self.update_page_scan(stack);
         let version = self.controls.afh_version.load(Ordering::Acquire);
         let classify =
             self.afh_policy_version_seen != Some(version) || self.afh_ticks.is_multiple_of(AFH_CLASSIFY_EVERY_TICKS);
@@ -3175,6 +3182,31 @@ impl HostApp {
             return;
         }
         stack.cmd_read_afh_channel_map(handle);
+    }
+
+    /// Page scan off while a busy stream plays: the controller listens
+    /// 11.25 ms of every 1.28 s for devices that want to connect (Core 6.2,
+    /// Vol 4 Part E 6.1 and 6.2, defaults BTstack keeps), about 0.9 % of the
+    /// air time. The headphones' own channels need no page. Kept on for what
+    /// does: classic keyboards and mice, further headphones and the A2DP sink
+    /// tool.
+    fn update_page_scan(&mut self, stack: &Stack) {
+        let quiet = self.streaming
+            && self.controller_company == Some(COMPANY_ID_REALTEK)
+            && self.controls.quiet_scan.load(Ordering::Acquire)
+            && self.setup.hid.is_none()
+            && !self.outputs.in_use()
+            && !self.sink.shared.state().on;
+        self.set_page_scan(stack, !quiet);
+    }
+
+    fn set_page_scan(&mut self, stack: &Stack, on: bool) {
+        if on != self.page_scan_off {
+            return;
+        }
+        self.page_scan_off = !on;
+        stack.gap_connectable(on);
+        tracing::info!("page scan {}", if on { "on again" } else { "off while the stream plays" });
     }
 
     /// Turns the controller's own channel assessment off or on when

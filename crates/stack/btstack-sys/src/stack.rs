@@ -658,6 +658,13 @@ impl Stack {
         unsafe { ffi::bluecaster_gap_discoverable(on as c_int) };
     }
 
+    /// Page scan (other devices can connect to the PC) on or off
+    pub fn gap_connectable(&self, on: bool) {
+        tracing::debug!(target: "btstack", "connectable {on}");
+        // SAFETY: on the BTstack thread after hci_init.
+        unsafe { ffi::bluecaster_gap_connectable(on as c_int) };
+    }
+
     pub fn gap_class_of_device(&self, class_of_device: u32) {
         tracing::debug!(target: "btstack", "class of device 0x{class_of_device:06X}");
         // SAFETY: on the BTstack thread after hci_init.

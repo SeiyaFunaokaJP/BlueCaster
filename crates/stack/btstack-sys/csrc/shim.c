@@ -1138,6 +1138,12 @@ void bluecaster_gap_discoverable(int on) {
     gap_discoverable_control(on ? 1 : 0);
 }
 
+/* Page scan on or off: whether other devices can connect to the PC. L2CAP
+ * turns it on when its first service is registered */
+void bluecaster_gap_connectable(int on) {
+    gap_connectable_control(on ? 1 : 0);
+}
+
 void bluecaster_gap_class_of_device(uint32_t class_of_device) {
     gap_set_class_of_device(class_of_device);
 }
