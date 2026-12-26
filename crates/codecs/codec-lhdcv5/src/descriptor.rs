@@ -130,14 +130,15 @@ impl Codec for LhdcV5Codec {
         peer.get::<LhdcV5Peer>().low_latency.then_some("LHDC V5 low latency")
     }
 
-    /// At a fixed 1000 kbps / 96 kHz: 200 full packets a second. Low latency
-    /// starts lower but goes up to the same.
+    /// At a fixed 900 or 1000 kbps one frame fills a packet, at any sample
+    /// rate: 200 packets a second (184 at 44.1 kHz), against 100 at 500 kbps.
+    /// Low latency starts lower but goes up to the same.
     fn radio_load(&self, c: &EncoderConfig, kbps: u32) -> RadioLoad {
         if c.abr {
             RadioLoad::Light
         } else if c.peer.get::<LhdcV5Peer>().low_latency {
             RadioLoad::LowLatency
-        } else if c.sample_rate == 96_000 && kbps == 1000 {
+        } else if kbps > 500 {
             RadioLoad::Full
         } else {
             RadioLoad::Light
@@ -160,7 +161,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_full_rate_and_low_latency_load_the_radio() {
+    fn high_fixed_rates_and_low_latency_load_the_radio() {
         let config = |sample_rate, abr, low_latency| EncoderConfig {
             sample_rate,
             channels: 2,
@@ -171,12 +172,15 @@ mod tests {
             peer: PeerParams::with(LhdcV5Peer { bitrate_limits: 0, low_latency }),
         };
         let load = |rate, abr, ll, kbps| LHDCV5.radio_load(&config(rate, abr, ll), kbps);
-        assert_eq!(load(96_000, false, false, 1000), RadioLoad::Full);
         assert_eq!(load(96_000, false, true, 500), RadioLoad::LowLatency);
         assert_eq!(load(48_000, false, true, 500), RadioLoad::LowLatency);
+        for rate in [44_100, 48_000, 96_000] {
+            assert_eq!(load(rate, false, false, 900), RadioLoad::Full);
+            assert_eq!(load(rate, false, false, 1000), RadioLoad::Full);
+        }
         // Lower rates and ABR find their own way
-        assert_eq!(load(96_000, false, false, 900), RadioLoad::Light);
-        assert_eq!(load(48_000, false, false, 1000), RadioLoad::Light);
+        assert_eq!(load(96_000, false, false, 500), RadioLoad::Light);
+        assert_eq!(load(44_100, false, false, 480), RadioLoad::Light);
         assert_eq!(load(96_000, true, false, 400), RadioLoad::Light);
         assert_eq!(load(96_000, true, true, 400), RadioLoad::Light);
     }
