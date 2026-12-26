@@ -130,8 +130,8 @@ impl Codec for LhdcV5Codec {
         peer.get::<LhdcV5Peer>().low_latency.then_some("LHDC V5 low latency")
     }
 
-    /// At a fixed 900 or 1000 kbps one frame fills a packet, at any sample
-    /// rate: 200 packets a second (184 at 44.1 kHz), against 100 at 500 kbps.
+    /// At a fixed 900 or 1000 kbps one frame fills a packet: 200 packets a
+    /// second at 48, 96 and 192 kHz and 184 at 44.1, twice as many as at 500.
     /// Low latency starts lower but goes up to the same.
     fn radio_load(&self, c: &EncoderConfig, kbps: u32) -> RadioLoad {
         if c.abr {
@@ -160,28 +160,41 @@ impl Codec for LhdcV5Codec {
 mod tests {
     use super::*;
 
-    #[test]
-    fn high_fixed_rates_and_low_latency_load_the_radio() {
-        let config = |sample_rate, abr, low_latency| EncoderConfig {
+    fn config(sample_rate: u32, quality: Quality, abr: bool, low_latency: bool) -> EncoderConfig {
+        EncoderConfig {
             sample_rate,
             channels: 2,
-            quality: Quality::High,
+            quality,
             mtu: 665,
             bits_per_sample: 24,
             abr,
             peer: PeerParams::with(LhdcV5Peer { bitrate_limits: 0, low_latency }),
-        };
-        let load = |rate, abr, ll, kbps| LHDCV5.radio_load(&config(rate, abr, ll), kbps);
-        assert_eq!(load(96_000, false, true, 500), RadioLoad::LowLatency);
-        assert_eq!(load(48_000, false, true, 500), RadioLoad::LowLatency);
-        for rate in [44_100, 48_000, 96_000] {
-            assert_eq!(load(rate, false, false, 900), RadioLoad::Full);
-            assert_eq!(load(rate, false, false, 1000), RadioLoad::Full);
         }
-        // Lower rates and ABR find their own way
-        assert_eq!(load(96_000, false, false, 500), RadioLoad::Light);
-        assert_eq!(load(44_100, false, false, 480), RadioLoad::Light);
-        assert_eq!(load(96_000, true, false, 400), RadioLoad::Light);
-        assert_eq!(load(96_000, true, true, 400), RadioLoad::Light);
+    }
+
+    /// The load at the bit rate the encoder really runs at
+    fn load(c: &EncoderConfig) -> (u32, RadioLoad) {
+        let kbps = LHDCV5.create(c).unwrap().bitrate_kbps();
+        (kbps, LHDCV5.radio_load(c, kbps))
+    }
+
+    #[test]
+    fn high_fixed_rates_load_the_radio_at_every_sample_rate() {
+        let rates: Vec<u32> = LHDCV5_UI[0].rates.iter().copied().filter(|&r| r != 0).collect();
+        assert_eq!(rates, [44_100, 48_000, 96_000, 192_000]);
+        for rate in rates {
+            // A 1000 kbps frame at 44.1 kHz does not fit a 2-DH5: 900 then
+            let high = if rate == 44_100 { 900 } else { 1000 };
+            assert_eq!(load(&config(rate, Quality::High, false, false)), (high, RadioLoad::Full), "{rate} Hz");
+            assert_eq!(load(&config(rate, Quality::MediumHigh, false, false)), (900, RadioLoad::Full), "{rate} Hz");
+            // Two frames a packet or more: AFH comes on by itself
+            for quality in [Quality::Standard, Quality::Mobile] {
+                let (kbps, l) = load(&config(rate, quality, false, false));
+                assert!(kbps <= 500 && l == RadioLoad::Light, "{rate} Hz, {kbps} kbps: {l:?}");
+            }
+            // Low latency starts low but goes up; ABR ends at 400 kbps
+            assert_eq!(load(&config(rate, Quality::High, false, true)).1, RadioLoad::LowLatency, "{rate} Hz");
+            assert_eq!(load(&config(rate, Quality::High, true, false)).1, RadioLoad::Light, "{rate} Hz");
+        }
     }
 }
