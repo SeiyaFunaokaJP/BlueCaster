@@ -126,6 +126,20 @@ pub fn scan(probe_winusb: bool, filter: bool) -> (Vec<Adapter>, usize) {
                 d.driver_kind == DriverKind::Bluetooth,
                 &d.driver,
             );
+            // Earlier versions listed some hubs, so one may be on WinUSB; it
+            // is not listed now, and so not restored from the Adapters page
+            if d.is_hub() && d.driver_kind.is_bluecaster() {
+                static WARNED: std::sync::Once = std::sync::Once::new();
+                WARNED.call_once(|| {
+                    tracing::warn!(
+                        "adapter: {:04X}:{:04X} is a USB hub on driver {:?}, not an adapter: devices on it do not work \
+                         until its original driver is restored in Device Manager",
+                        d.vid,
+                        d.pid,
+                        d.driver_kind
+                    );
+                });
+            }
             // A chip maker's VID alone (a vendor-class adapter without a
             // driver) unless the device says it is something else: a CSR
             // headset charging, a MediaTek phone, or a debug interface with
