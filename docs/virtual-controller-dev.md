@@ -44,8 +44,8 @@ free port. These options apply to the preceding `--controller`:
 | `--le` | The adapter also supports Bluetooth LE, including extended advertising. |
 | `--le-legacy` | Like `--le`, but without extended advertising, as on adapters older than Bluetooth 5.0. |
 | `--le-buffers BYTES PACKETS` | Sets the adapter's buffers for LE data. The default is `251 8`. With `0 0`, LE and BR/EDR share the same buffers. |
-| `--le-iso-buffers BYTES PACKETS` | The adapter carries LE Audio streams, with these buffers for their data. Without this option, it does not support them. |
-| `--le-iso-delay MS` | A buffer for LE Audio data becomes free this long after the data was sent. The default is 0. The flush timeout that the adapter reports covers this time. |
+| `--le-iso-buffers BYTES PACKETS` | The adapter supports LE Audio streams and has these buffers for their data. Without this option, the adapter does not support LE Audio streams. |
+| `--le-iso-delay MS` | How long a buffer for LE Audio data stays occupied after the data is sent. The default is 0. The flush timeout that the adapter reports includes this delay. |
 
 Connect BlueCaster with `--hci-tcp 127.0.0.1:9001`, or a Bumble host with the
 transport `tcp-client:127.0.0.1:9001`. When a host disconnects, its adapter
@@ -115,8 +115,8 @@ long the rule stays active.
 | `le_encryption_fails` | `reason`, `ends_link` (optional) | LE encryption started by this host fails, or the connection drops instead. |
 | `le_update_refused` | `status` | New LE connection parameters requested by this host are refused. |
 | `le_stream_refused` | `stream`, `status` | One stream of an LE Create CIS command fails with this error code. The first stream is 0. |
-| `le_stream_told_late` | `by` | An LE Audio stream comes up, but this host learns of it late. |
-| `le_stream_never_completes` | `stream` | One stream of an LE Create CIS command never frees its buffers until it ends. |
+| `le_stream_told_late` | `by` | An LE Audio stream is established, but this host is notified late. |
+| `le_stream_never_completes` | `stream` | One stream of an LE Create CIS command keeps its buffers occupied until the stream ends. |
 | `hang` | `lasts`, `ends_links` (optional) | The controller neither sends nor receives. |
 
 The faults for commands also work for LE commands. Example: `late_outcome` with
@@ -147,17 +147,18 @@ Disallowed", as some real adapters do.
 
 Each SDU waits for its SDU interval and arrives at the start of that interval,
 so the controller sets the pace as a real one does. The first interval starts
-2 ms after the first SDU. All streams of a controller share these intervals
-and the time stamps that belong to them.
+2 ms after the first SDU arrives. All streams of a controller share these
+intervals and their timestamps.
 
 An SDU that reaches the controller more than 2 ms after its interval started
-is late. A real controller would have had nothing to send. The controller still
-delivers the SDU, counts it in `iso_late` and sends an `le_sdu_late` event. If
-the host falls behind by more than 30 ms or the transport latency of the
-stream, whichever is longer, its next SDU moves to a later interval.
+is late. A real controller would have had nothing to send in that interval.
+The virtual controller still delivers the SDU, counts it in `iso_late` and
+sends an `le_sdu_late` event. If the host falls behind by more than 30 ms or
+the transport latency of the stream, whichever is longer, its next SDU moves
+to a later interval.
 
-Time during which the emulator itself was not running does not count as late.
-On Windows, the program uses a separate thread to wake up on time, because
+Time when the emulator itself was not running does not count toward lateness.
+On Windows, the emulator uses a separate thread to wake up on time, because
 ordinary waits can end up to 16 ms late.
 
 ## What is simplified or missing
