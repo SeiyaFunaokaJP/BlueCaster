@@ -71,7 +71,7 @@ const ONLY_ON_WINDOWS: &[&str] = &["h6 key", "h7 key"];
 
 #[derive(Debug, Clone, Copy)]
 pub struct LePairingCase {
-    /// The headphones, as options of `emu_sink.py`
+    /// Options of the headphones (`headphones.rs`)
     pub sink: &'static [&'static [&'static str]],
     pub runs: &'static [Run],
     pub key: LinkKey,

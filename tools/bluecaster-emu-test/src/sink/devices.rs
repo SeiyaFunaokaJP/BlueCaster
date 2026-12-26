@@ -9,7 +9,6 @@ use bluecaster_emu_headset::description::Description;
 use crate::args::Options;
 use crate::auracast::Listener;
 use crate::process::{Command, Running};
-use crate::runner::Console;
 use crate::stage::{self, DEVICE_START, Stage};
 use crate::suites::codecs;
 use crate::{BLUECASTER_ADDRESS, SINK_ADDRESS, replay};
@@ -32,10 +31,10 @@ pub struct Recorded {
 /// headphones captured. It must pass: nothing after it would tell more
 pub fn record(stage: &Stage, source: &str, duration: u32) -> Result<Recorded, String> {
     let out = stage.out.join("source");
-    let options = Options { out: out.clone(), duration, python_headset: false, ..stage.options.clone() };
+    let options = Options { out: out.clone(), duration, ..stage.options.clone() };
     let suite = codecs::suite(&options);
     let case = suite.cases.iter().find(|c| c.name == source).ok_or_else(|| format!("{source}: no such codec case"))?;
-    let made = stage::run(&options, case, &Console::buffered());
+    let made = stage::run(&options, case);
     if let Some(failure) = made.failures.first() {
         return Err(format!("the codec case {source}, which makes the phone's stream, failed: {failure}"));
     }

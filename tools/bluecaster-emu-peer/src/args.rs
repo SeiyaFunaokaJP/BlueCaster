@@ -79,8 +79,7 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, Str
             "--transport" => {
                 parsed.transport = value()?;
                 parsed.link = match parsed.transport.split_once(':') {
-                    // As the Python peer calls it
-                    Some(("tcp" | "tcp-client", address)) => Link::Tcp(address.into()),
+                    Some(("tcp", address)) => Link::Tcp(address.into()),
                     Some(("usbip", address)) => Link::UsbIp(address.into()),
                     Some(("usb", adapter)) => Link::Usb(adapter.parse()?),
                     _ => {
@@ -138,7 +137,7 @@ mod tests {
     fn transports_are_told_apart() {
         let link = |text: &str| of(text).map(|a| a.unwrap().link);
         assert_eq!(link("--transport tcp:127.0.0.1:9002"), Ok(Link::Tcp("127.0.0.1:9002".into())));
-        assert_eq!(link("--transport tcp-client:[::1]:1"), Ok(Link::Tcp("[::1]:1".into())));
+        assert_eq!(link("--transport tcp:[::1]:1"), Ok(Link::Tcp("[::1]:1".into())));
         assert_eq!(link("--transport usbip:127.0.0.1:3240"), Ok(Link::UsbIp("127.0.0.1:3240".into())));
         assert_eq!(link("--transport usb:0"), Ok(Link::Usb(Choice::Number(0))));
         assert!(link("--transport usb:").is_err());

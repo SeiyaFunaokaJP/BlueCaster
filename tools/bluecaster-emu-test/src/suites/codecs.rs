@@ -1,5 +1,4 @@
-//! One stream of the test tone to emulated headphones (`bluecaster-emu-headset`, or
-//! `emu_sink.py` with `--python-headset`): a case
+//! One stream of the test tone to emulated headphones (`bluecaster-emu-headset`): a case
 //! per codec, and the cases of choosing one, of the makers' own protocols, of
 //! LE keys and of the session agent. The cases are in
 //! [`super::codec_table`].
@@ -29,14 +28,8 @@ pub fn suite(options: &Options) -> Suite {
         name: "codecs",
         title: "codecs",
         one_at_a_time: false,
-        needs: Needs {
-            decoder: true,
-            python: options.python_headset,
-            controllers: !options.python_headset,
-            headset: !options.python_headset,
-            ..Needs::default()
-        },
-        cases: ROWS.iter().zip(0..).map(|(row, port)| case(options, row, port)).collect(),
+        needs: Needs { decoder: true, controllers: true, headset: true, ..Needs::default() },
+        cases: ROWS.iter().map(|row| case(options, row)).collect(),
     }
 }
 
@@ -56,7 +49,7 @@ fn skip(row: &Row) -> Option<&'static str> {
     needs_windows(row.core.iter().flat_map(|l| l.iter().copied()))
 }
 
-fn case(options: &Options, row: &Row, port: u16) -> Case {
+fn case(options: &Options, row: &Row) -> Case {
     let own = strings(row.core);
     // --duration of the case: a limit, for the bit rate test
     let longest = value_of(&own, "--duration").unwrap_or_default().max(options.duration);
@@ -93,10 +86,10 @@ fn case(options: &Options, row: &Row, port: u16) -> Case {
         ..core.clone()
     };
     let mut files = Vec::new();
-    files.extend(row.settings.map(|json| ("config/settings.json", json)));
-    files.extend(row.device_codecs.map(|json| ("config/devices/device_codecs.json", json)));
+    files.extend(row.settings.map(|json| ("config/settings.json", json.to_string())));
+    files.extend(row.device_codecs.map(|json| ("config/devices/device_codecs.json", json.to_string())));
     let plan = Plan {
-        counterpart: counterpart(options, row.name, strings(row.sink)),
+        counterpart: counterpart(row.name, strings(row.sink)),
         files,
         cores: if row.agent_first { vec![agent, core] } else { vec![core] },
         agent_kill: row.agent_killed.map(|share| AgentKill {
@@ -104,21 +97,18 @@ fn case(options: &Options, row: &Row, port: u16) -> Case {
             core: row.agent_first.then_some(AGENT),
         }),
         system_sound: row.system_sound,
-        checks: checks(options, row, &own),
+        checks: checks(row, &own),
     };
-    Case { name: row.name, folder: row.name.to_string(), port, skip: skip(row), steps: Steps::Plan(Box::new(plan)) }
+    Case { name: row.name, folder: row.name.to_string(), skip: skip(row), steps: Steps::Plan(Box::new(plan)) }
 }
 
-/// Headphones with these options of `emu_sink.py`
-pub fn counterpart(options: &Options, name: &str, args: Vec<String>) -> Counterpart {
-    if options.python_headset {
-        return Counterpart::PythonSink(args);
-    }
+/// Headphones with these options
+pub fn counterpart(name: &str, args: Vec<String>) -> Counterpart {
     let what = describe(&args).unwrap_or_else(|e| panic!("{name}: {e}"));
     Counterpart::Headset(Box::new(Headset::new(what)))
 }
 
-fn checks(options: &Options, row: &Row, own_args: &[String]) -> Vec<Check> {
+fn checks(row: &Row, own_args: &[String]) -> Vec<Check> {
     if let Some(pattern) = row.error {
         return vec![Check::Refused(pattern)];
     }
@@ -132,7 +122,6 @@ fn checks(options: &Options, row: &Row, own_args: &[String]) -> Vec<Check> {
         decoded: !NOT_DECODED.contains(&row.expected),
         eq: row.eq,
         may_lose_s: if row.agent_killed.is_some() { AGENT_RESTART_S } else { 0.0 },
-        counted: !options.python_headset,
         ..StreamCheck::of(config(row.expected))
     }));
     checks

@@ -132,7 +132,7 @@ fn btstack_brings_up_le() {
 }
 
 #[test]
-fn bumble_brings_up_le() {
+fn a_host_brings_up_le() {
     let mut net = dual_mode();
     let mut set = set_parameters(0, 0x13, A);
     // A random address of its own

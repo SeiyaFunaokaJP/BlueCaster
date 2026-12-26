@@ -13,8 +13,7 @@ pub fn suite(options: &Options) -> Suite {
     } else {
         None
     };
-    let case =
-        |name: &'static str, case| Case { name, folder: name.to_string(), port: 0, skip, steps: Steps::Window(case) };
+    let case = |name: &'static str, case| Case { name, folder: name.to_string(), skip, steps: Steps::Window(case) };
     Suite {
         name: "window",
         title: "window cases",

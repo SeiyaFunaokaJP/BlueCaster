@@ -1,7 +1,6 @@
 //! End-to-end tests of BlueCaster without Bluetooth hardware: starts
 //! `bluecaster-core` and the emulated devices it talks to, and checks logs,
-//! HCI captures and the decoded sound. Replaces `tools/emu/run_test.py` suite
-//! by suite: docs/virtual-controller-dev.md.
+//! HCI captures and the decoded sound. docs/emu-test-dev.md describes it.
 //!
 //! - [`case`]: what a case is, as data
 //! - [`stage`]: runs one case, [`checks`] judges it
@@ -59,7 +58,7 @@ pub mod watch;
 pub mod wav;
 pub mod window;
 
-/// The address of the emulated headphones (`bluecaster-emu-headset`, `emu_sink.py`)
+/// The address of the emulated headphones (`bluecaster-emu-headset`)
 pub const SINK_ADDRESS: &str = "00:A2:D0:00:00:02";
 /// The address of BlueCaster's own adapter
 pub const BLUECASTER_ADDRESS: &str = "00:A2:D0:00:00:01";

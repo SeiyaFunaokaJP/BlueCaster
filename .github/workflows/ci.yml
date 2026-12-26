@@ -259,7 +259,7 @@ jobs:
           target/release/bluecaster-emu-test codecs/sbc codecs/aac codecs/sbc-system-sound codecs/sbc-own-device \
             --decoder build/a2dp_decode/bluecaster_decode --out emu-out-codecs
       - name: bluecaster-emu-test b2b
-        # Two copies of the core on the virtual adapters, without Python
+        # Two copies of the core on the virtual adapters
         if: ${{ !cancelled() }}
         run: |
           cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-test
@@ -269,7 +269,7 @@ jobs:
       - name: bluecaster-core (debug)
         run: cargo build --locked -p bluecaster-core-exe
       - name: bluecaster-emu-test peer (Share with Windows)
-        # Emulated devices and the stand-in for Windows, without Python
+        # Emulated devices and the stand-in for Windows
         if: ${{ !cancelled() }}
         run: |
           cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-peer -p bluecaster-emu-test
@@ -279,9 +279,7 @@ jobs:
         if: failure()
         with:
           name: emu-out-linux
-          path: |
-            emu-out
-            emu-out-*
+          path: emu-out-*
 
   # A few cases on every pull request, so a change that breaks the basic
   # stream, the session agent or the voice link fails at the PR, not after
@@ -308,7 +306,6 @@ jobs:
           cmake --build build/a2dp_decode --config Release
       - name: bluecaster-core.exe
         run: cargo build --release --locked -p bluecaster-core-exe
-      # Nothing here needs Python
       - name: bluecaster-emu-test codecs, voice
         # Emulated headphones, with their microphone in the voice cases
         run: |
@@ -350,7 +347,6 @@ jobs:
           # Also read by the short set on pull requests
           shared-key: emulator
           add-job-id-key: false
-      # Nothing here needs Python
       - name: bluecaster_decode (decoder tool)
         run: |
           cmake -S tools/a2dp_decode -B build/a2dp_decode -A x64

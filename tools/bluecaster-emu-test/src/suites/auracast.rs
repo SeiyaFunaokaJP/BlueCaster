@@ -1,5 +1,4 @@
-//! Broadcasts to Auracast receivers (`crate::auracast`). They are the cases of
-//! `run_test.py --auracast`.
+//! Broadcasts to Auracast receivers (`crate::auracast`).
 
 use super::{Needs, Suite};
 use crate::auracast::{AuracastCase, BL, BR, Broadcast, FL, FR, Stream};
@@ -177,7 +176,6 @@ pub fn suite() -> Suite {
         name,
         folder: name.to_string(),
         // Its programs choose their own
-        port: 0,
         skip: None,
         steps: Steps::Auracast(case),
     };

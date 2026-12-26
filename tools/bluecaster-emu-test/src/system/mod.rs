@@ -160,7 +160,7 @@ mod linux {
 
     fn peer(stage: &Stage) -> Result<Outcome, String> {
         let mut adapter = None;
-        let mut outcome = push_over(stage, 0, |port| {
+        let mut outcome = push_over(stage, |port| {
             adapter = Some(UsbAdapter::plug_in(port, Kind::default())?);
             // The driver sets it up
             std::thread::sleep(Duration::from_secs(3));

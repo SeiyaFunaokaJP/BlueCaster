@@ -1,5 +1,4 @@
-//! Audio to LE Audio headphones and earbuds (`crate::le_audio`). They are the
-//! cases of `run_test.py --le-audio`.
+//! Audio to LE Audio headphones and earbuds (`crate::le_audio`).
 
 use super::{Needs, Suite, needs_windows};
 use crate::case::{Case, Steps};
@@ -693,7 +692,6 @@ pub fn suite() -> Suite {
         name,
         folder: format!("le-{name}"),
         // Its programs choose their own
-        port: 0,
         skip: needs_windows(case.args.iter().copied()),
         steps: Steps::LeAudio(case),
     };

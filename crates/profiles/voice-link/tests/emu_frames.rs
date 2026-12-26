@@ -1,4 +1,4 @@
-//! The emulator's hands-free unit sends tools/emu/voice_frames.py as its
+//! The emulated headphones send the frames in voice_frames.rs as their
 //! microphone (mSBC, LC3-SWB): they must decode to its 1.5 kHz tone. And
 //! what BlueCaster's encoder sends for the test tone (1 kHz left, 1.5 kHz
 //! right, mixed to mono) must decode to both tones: the emulator has no
@@ -8,20 +8,19 @@ use audio_capture::{Format, SampleFormat, Sink};
 use voice_link::{UplinkSink, VoiceCodec, VoiceDecoder, VoiceEncoder, h2, pcm_channel};
 
 fn frames_file() -> String {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tools/emu/voice_frames.py");
-    std::fs::read_to_string(path).expect("tools/emu/voice_frames.py")
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tools/bluecaster-emu-headset/src/voice_frames.rs");
+    std::fs::read_to_string(path).expect("voice_frames.rs of the emulated headphones")
 }
 
-/// The hex frames of the list `name = [ ... ]`
+/// The hex frames of the constant `name`
 fn frames(text: &str, name: &str) -> Vec<Vec<u8>> {
-    let start = text.find(&format!("{name} = [")).unwrap_or_else(|| panic!("{name} missing"));
-    let body = &text[start..text[start..].find(']').map(|e| start + e).unwrap()];
-    body.split("bytes.fromhex('")
+    let start = text.find(&format!("pub const {name}: ")).unwrap_or_else(|| panic!("{name} missing"));
+    let body = &text[start..text[start..].find("];").map(|e| start + e).unwrap()];
+    // Every second piece is between quotes
+    body.split('"')
         .skip(1)
-        .map(|s| {
-            let hex = &s[..s.find('\'').unwrap()];
-            (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect()
-        })
+        .step_by(2)
+        .map(|hex| (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect())
         .collect()
 }
 
@@ -56,7 +55,7 @@ fn decode(codec: VoiceCodec, stream: &[u8]) -> Vec<i16> {
 #[test]
 fn emulator_frames_decode_to_the_tone() {
     let text = frames_file();
-    for (codec, name, len) in [(VoiceCodec::Msbc, "MSBC_FRAMES", 57), (VoiceCodec::Lc3Swb, "LC3_SWB_FRAMES", 58)] {
+    for (codec, name, len) in [(VoiceCodec::Msbc, "MSBC", 57), (VoiceCodec::Lc3Swb, "LC3_SWB", 58)] {
         let list = frames(&text, name);
         assert_eq!(list.len(), 4, "{name}");
         assert!(list.iter().all(|f| f.len() == len), "{name}");
@@ -73,22 +72,6 @@ fn emulator_frames_decode_to_the_tone() {
         let share = tone_share(&pcm[rate as usize / 5..], rate, 1500.0);
         assert!(share > 0.9, "{codec:?}: 1.5 kHz share {share:.3}");
     }
-}
-
-/// The emulated headphones in Rust have a copy
-#[test]
-fn both_emulators_have_the_same_frames() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tools/bluecaster-emu-headset/src/voice_frames.rs");
-    let copy = std::fs::read_to_string(path).expect("voice_frames.rs of the emulated headphones");
-    let python = frames_file();
-    // Every hex text between quotes, in the order of the files
-    let of = |text: &str, quote: char| -> Vec<String> {
-        let hex = |s: &&str| s.len() > 100 && s.bytes().all(|b| b.is_ascii_hexdigit());
-        text.split(quote).filter(hex).map(str::to_string).collect()
-    };
-    let (python, copy) = (of(&python, '\''), of(&copy, '"'));
-    assert_eq!(python.len(), 8);
-    assert_eq!(python, copy);
 }
 
 #[test]

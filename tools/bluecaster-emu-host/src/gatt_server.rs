@@ -517,8 +517,8 @@ impl Host {
 mod tests {
     use super::*;
 
-    /// What Bumble makes of the same attributes (it sends the highest byte
-    /// first)
+    /// What another implementation made of the same attributes, with the
+    /// lowest byte first
     #[test]
     fn hashes_count_some_values() {
         let characteristic = [0x20, 3, 0, 0x05, 0x2A];

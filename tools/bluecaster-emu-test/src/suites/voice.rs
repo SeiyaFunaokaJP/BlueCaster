@@ -1,6 +1,5 @@
 //! The headset microphone ([`crate::voice`]): a voice link of the Hands-Free
-//! Profile beside A2DP. `tests/python_table.rs` compares the cases with
-//! `VOICE_CASES` of `tools/emu/run_test.py`.
+//! Profile beside A2DP.
 
 use bluecaster_emu_headset::description::VoiceCodec::{self, Cvsd, Lc3Swb, Msbc};
 
@@ -53,7 +52,6 @@ pub fn suite() -> Suite {
         name,
         folder: format!("voice-{name}"),
         // Its ports are free ones, which bluecaster-emu picks
-        port: 0,
         skip: needs_windows(case.arguments().iter().map(String::as_str)),
         steps: Steps::Voice(*case),
     };

@@ -2,7 +2,7 @@
 //! file lives. `%APPDATA%\BlueCaster` (macOS: `~/Library/Application
 //! Support/BlueCaster`, other systems: `$XDG_CONFIG_HOME/bluecaster` or
 //! `~/.config/bluecaster`), or BLUECASTER_CONFIG_DIR (development
-//! and tests: tools/emu pairs with virtual devices and must not touch the
+//! and tests: bluecaster-emu-test pairs with virtual devices and must not touch the
 //! user's real link keys). In service mode ([`set_service_data`]) the
 //! core's folder is the service's data folder instead, with the same
 //! layout (crate::service_data says what lives there).

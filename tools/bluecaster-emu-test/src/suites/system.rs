@@ -79,8 +79,7 @@ pub fn suites(options: &Options) -> [Suite; 3] {
     } else {
         None
     };
-    let case =
-        |name: &'static str, case| Case { name, folder: name.to_string(), port: 0, skip, steps: Steps::System(case) };
+    let case = |name: &'static str, case| Case { name, folder: name.to_string(), skip, steps: Steps::System(case) };
     let suite = |name, title, peer, cases| Suite {
         name,
         title,

@@ -1,7 +1,7 @@
 //! TOZO's earbuds: noise control over LE (GATT service B610). No Bluetooth
 //! here: what is written comes in, answers and lines go out.
 //!
-//! They answer as `tools/emu/emu_sink.py` does, and nothing more.
+//! They answer what BlueCaster's tests need, and nothing more.
 
 use bluecaster_emu_host::data::{self, FLAGS};
 use bluecaster_emu_host::gatt_server::{Characteristic, Service, property};

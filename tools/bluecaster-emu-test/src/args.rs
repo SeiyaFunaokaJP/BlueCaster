@@ -21,12 +21,8 @@ any text (\"huawei-*\"). SUITE/CASE selects from one suite only (\"b2b/*\").
   --le-headset FILE    bluecaster-emu-le-headset, LE Audio headphones (default: like the others)
   --broadcast-sink FILE  bluecaster-emu-broadcast-sink, Auracast receivers (default: like the others)
   --stack-example FILE the example host_smoke of bt-stack-host (default: examples in those folders)
-  --python-peer        the peer cases with the debug peer written in Python
-  --python-headset     the cases with headphones use those written in Python
   --hci-open FILE      bluecaster-hci-open, BlueCaster's helper on Linux (default: like the others)
   --decoder FILE       bluecaster_decode (default: build/a2dp_decode, as CMake builds it)
-  --python FILE        Python with Bumble, for the devices still written in Python
-                       (default: tools/emu/.venv, or the environment in BLUECASTER_EMU_VENV)
   --window FILE        bluecaster, for the suite window: opens it on this desktop. Not on Windows. The case
                        window-picture needs one built with the feature ui-shot
   --system             also run the cases that take over this system's own Bluetooth. They need Linux and
@@ -36,7 +32,6 @@ any text (\"huawei-*\"). SUITE/CASE selects from one suite only (\"b2b/*\").
   --max-packet BYTES   passed to bluecaster-core
   --jobs N, -j N       cases to run at a time (default: 1). Above 1, a failed case is retried once on its own
   --out FOLDER         folder for the logs, captures and audio of each case (default: tools/emu/out)
-  --base-port PORT     the first TCP port of the Python devices (default: 9101)
 
 Exit codes: 0 if no case failed, 1 if any case failed, 2 if the run could not start.";
 
@@ -45,11 +40,7 @@ pub struct Options {
     pub bluecaster: PathBuf,
     pub controllers: PathBuf,
     pub peer: PathBuf,
-    /// `tools/emu/debug_peer.py` instead of `peer`
-    pub python_peer: bool,
     pub headset: PathBuf,
-    /// `tools/emu/emu_sink.py` instead of `headset`, in the suites that know it
-    pub python_headset: bool,
     pub phone: PathBuf,
     pub hearing_aid: PathBuf,
     pub le_headset: PathBuf,
@@ -62,14 +53,12 @@ pub struct Options {
     /// The cases that take over this system's Bluetooth may run
     pub system: bool,
     pub decoder: PathBuf,
-    pub python: PathBuf,
-    /// `tools/emu`
-    pub python_folder: PathBuf,
+    /// The scenarios of the debug peer
+    pub scenarios: PathBuf,
     pub duration: u32,
     pub max_packet: Option<u32>,
     pub jobs: usize,
     pub out: PathBuf,
-    pub base_port: u16,
     /// Cases were asked for by name, not only with `*`
     pub by_name: bool,
 }
@@ -102,14 +91,6 @@ fn decoder(repository: &Path) -> PathBuf {
     folder.join(exe("bluecaster_decode"))
 }
 
-fn python(emu: &Path) -> PathBuf {
-    let environment = std::env::var_os("BLUECASTER_EMU_VENV").filter(|v| !v.is_empty());
-    // Absolute, as `path` below
-    let environment = environment.map(|v| std::path::absolute(&v).unwrap_or(v.into()));
-    let environment = environment.unwrap_or_else(|| emu.join(".venv"));
-    if cfg!(windows) { environment.join("Scripts").join("python.exe") } else { environment.join("bin").join("python") }
-}
-
 impl Default for Options {
     fn default() -> Options {
         let repository = repository();
@@ -118,9 +99,7 @@ impl Default for Options {
             bluecaster: workspace_program(&repository, "bluecaster-core"),
             controllers: workspace_program(&repository, "bluecaster-emu"),
             peer: workspace_program(&repository, "bluecaster-emu-peer"),
-            python_peer: false,
             headset: workspace_program(&repository, "bluecaster-emu-headset"),
-            python_headset: false,
             phone: workspace_program(&repository, "bluecaster-emu-phone"),
             hearing_aid: workspace_program(&repository, "bluecaster-emu-hearing-aid"),
             le_headset: workspace_program(&repository, "bluecaster-emu-le-headset"),
@@ -130,13 +109,11 @@ impl Default for Options {
             window: None,
             system: false,
             decoder: decoder(&repository),
-            python: python(&emu),
             out: emu.join("out"),
-            python_folder: emu,
+            scenarios: emu.join("peer").join("scenarios"),
             duration: 5,
             max_packet: None,
             jobs: 1,
-            base_port: 9101,
             by_name: false,
         }
     }
@@ -164,19 +141,15 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Request, String> {
             "--hearing-aid" => options.hearing_aid = path(&value()?)?,
             "--le-headset" => options.le_headset = path(&value()?)?,
             "--broadcast-sink" => options.broadcast_sink = path(&value()?)?,
-            "--python-headset" => options.python_headset = true,
-            "--python-peer" => options.python_peer = true,
             "--stack-example" => options.stack_example = path(&value()?)?,
             "--hci-open" => options.hci_open = path(&value()?)?,
             "--window" => options.window = Some(path(&value()?)?),
             "--system" => options.system = true,
             "--decoder" => options.decoder = path(&value()?)?,
-            "--python" => options.python = path(&value()?)?,
             "--out" => options.out = path(&value()?)?,
             "--duration" => options.duration = number(&name, &value()?)?,
             "--max-packet" => options.max_packet = Some(number(&name, &value()?)?),
             "--jobs" | "-j" => options.jobs = number(&name, &value()?)?,
-            "--base-port" => options.base_port = number(&name, &value()?)?,
             _ if name.starts_with('-') => return Err(format!("{name}: no such option")),
             _ => names.push(arg),
         }
@@ -207,7 +180,7 @@ mod tests {
         let Ok(Request::Run(options, names)) = parsed(&["sbc", "--jobs", "4", "--duration=7", "b2b/*"]) else {
             panic!("not a run");
         };
-        assert_eq!((options.jobs, options.duration, options.base_port), (4, 7, 9101));
+        assert_eq!((options.jobs, options.duration), (4, 7));
         assert_eq!(names, ["sbc", "b2b/*"]);
         assert_eq!(parsed(&["--list"]), Ok(Request::List));
         assert_eq!(parsed(&["--jobs"]), Err("--jobs: a value is missing".into()));

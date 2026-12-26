@@ -1082,7 +1082,7 @@ impl Stack {
         }
         // BTstack writes the Broadcast_Code reversed into LE Create BIG (its
         // 'K' format: big endian in memory); the code's first octet must be
-        // the first on the wire (as Android and Bumble send it), so hand it
+        // the first on the wire (as Android sends it), so hand it
         // over reversed
         let reversed = params.code.map(|mut c| {
             c.reverse();

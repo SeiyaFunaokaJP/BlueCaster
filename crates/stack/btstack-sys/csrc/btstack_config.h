@@ -2,7 +2,7 @@
  * btstack_config.h - BTstack compile-time configuration for BlueCaster v2
  *
  * Classic Bluetooth A2DP Source + AVRCP with vendor codecs over a host-side
- * HCI transport (WinUSB via nusb, or H4 over TCP to tools/emu), plus LE
+ * HCI transport (WinUSB via nusb, or H4 over TCP to bluecaster-emu), plus LE
  * central / ISO for the experimental LE Audio (bt-host's le module).
  *
  * Same values as v1 (app/src/btstack_config.h at b819893). LE is compiled in

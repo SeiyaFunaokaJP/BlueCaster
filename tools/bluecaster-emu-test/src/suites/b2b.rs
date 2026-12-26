@@ -1,6 +1,5 @@
 //! BlueCaster to BlueCaster: one core streams the test tone to a second one,
-//! which receives it with the A2DP sink tool. Needs no Python: the two
-//! adapters are those of `bluecaster-emu`.
+//! which receives it with the A2DP sink tool.
 
 use std::time::Duration;
 
@@ -75,5 +74,5 @@ fn case(options: &Options, name: &'static str, codec: &str, said: &'static str, 
     };
     let folder = format!("sink-{name}");
     // Its ports are free ones, which bluecaster-emu picks
-    Case { name, folder, port: 0, skip: None, steps: Steps::Plan(Box::new(plan)) }
+    Case { name, folder, skip: None, steps: Steps::Plan(Box::new(plan)) }
 }

@@ -1,5 +1,5 @@
 //! What the headphones do as a client of BlueCaster's services for media
-//! players and calls: from the arguments of `emu_le_audio_sink.py` to the
+//! players and calls: from the options in the table of cases to the
 //! steps of `bluecaster-emu-le-headset`, and its lines back.
 
 use std::fmt::Write;

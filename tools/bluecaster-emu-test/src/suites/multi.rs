@@ -9,7 +9,7 @@ pub fn suite() -> Suite {
     let case = |row: &'static Row| {
         let name = row.name;
         // Its ports are free ones, which bluecaster-emu picks
-        Case { name, folder: name.to_string(), port: 0, skip: None, steps: Steps::Multi(row) }
+        Case { name, folder: name.to_string(), skip: None, steps: Steps::Multi(row) }
     };
     Suite {
         name: "multi",

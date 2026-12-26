@@ -1,6 +1,5 @@
 //! Runs one case: starts the devices and the cores, waits, stops them.
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -11,14 +10,12 @@ use crate::args::Options;
 use crate::case::{After, AgentKill, Case, Core, Counterpart, ExitCheck, Headset, Plan, Steps, Until};
 use crate::pipewire::{SPEAKERS, Session};
 use crate::process::{Command, Exit, Programs, Running, kill, wait_for};
-use crate::runner::Console;
 use crate::{
     BLUECASTER_ADDRESS, auracast, checks, clients, hearing_aid, hid, le_audio, le_pairing, multi, peer, read_text,
     regex, sink, suites, system, voice, window,
 };
 
-/// How long an emulated device may take to start. A cold start of the Python
-/// ones takes seconds
+/// How long an emulated device may take to start
 pub const DEVICE_START: Duration = Duration::from_secs(30);
 /// How long the agent that is to be killed may take to start
 pub const AGENT_START: Duration = Duration::from_secs(60);
@@ -43,13 +40,11 @@ pub struct Stage<'a> {
     pub options: &'a Options,
     pub out: PathBuf,
     pub programs: Programs,
-    ports: RefCell<Vec<u16>>,
-    console: &'a Console,
 }
 
 impl<'a> Stage<'a> {
     /// With an empty output folder
-    pub fn new(options: &'a Options, folder: &str, console: &'a Console) -> Result<Stage<'a>, String> {
+    pub fn new(options: &'a Options, folder: &str) -> Result<Stage<'a>, String> {
         let out = options.out.join(folder);
         let _ = std::fs::remove_dir_all(&out);
         let failed = |e| format!("{}: {e}", out.display());
@@ -59,37 +54,12 @@ impl<'a> Stage<'a> {
         if std::fs::read_dir(&out).map_err(failed)?.next().is_some() {
             return Err(format!("{}: cannot be emptied, a file in it may be open", out.display()));
         }
-        Stage::over(options, out, console)
+        Stage::over(options, out)
     }
 
     /// Over the output of a case that ran before
-    pub fn over(options: &'a Options, out: PathBuf, console: &'a Console) -> Result<Stage<'a>, String> {
-        Ok(Stage { options, out, programs: Programs::new()?, ports: RefCell::default(), console })
-    }
-
-    /// `port`, or the next free one: another program may have it
-    pub fn free_port(&self, port: u16) -> Result<u16, String> {
-        let free = crate::runner::take_port(port)
-            .ok_or_else(|| format!("no free TCP port from {port} to {}", port + crate::runner::PORTS_TRIED - 1))?;
-        self.ports.borrow_mut().push(free);
-        if free != port {
-            self.console.say(&format!("    port {port} is in use, the sink takes {free}"));
-        }
-        Ok(free)
-    }
-
-    /// Starts an emulated device in Python. It serves BlueCaster's adapter on
-    /// `port`
-    pub fn python(&self, script: &str, name: &str, port: u16, args: &[String]) -> Result<(Running, String), String> {
-        let command = Command::new(&self.options.python)
-            .args(["-u".into(), self.options.python_folder.join(script)])
-            .args(["--port".to_string(), port.to_string(), "--capture".to_string()])
-            .args([self.out.join(format!("{name}.pklg"))])
-            .args(args)
-            // UTF-8 whatever the system's own encoding is
-            .env("PYTHONIOENCODING", "utf-8")
-            .env("PYTHONUTF8", "1");
-        self.programs.start_ready(&command, &self.out.join(format!("{name}.log")), DEVICE_START)
+    pub fn over(options: &'a Options, out: PathBuf) -> Result<Stage<'a>, String> {
+        Ok(Stage { options, out, programs: Programs::new()? })
     }
 
     /// Starts the debug peer on one of the virtual adapters
@@ -194,21 +164,14 @@ impl<'a> Stage<'a> {
     }
 }
 
-impl Drop for Stage<'_> {
-    fn drop(&mut self) {
-        crate::runner::give_back_ports(&self.ports.borrow());
-    }
-}
-
 /// Runs a case. An error is a failure of the test itself: a program that did
 /// not start, for example
-pub fn run(options: &Options, case: &Case, console: &Console) -> Outcome {
+pub fn run(options: &Options, case: &Case) -> Outcome {
     let run = || -> Result<Outcome, String> {
-        let stage = Stage::new(options, &case.folder, console)?;
-        let port = options.base_port.saturating_add(case.port);
+        let stage = Stage::new(options, &case.folder)?;
         let result = match &case.steps {
-            Steps::Plan(plan) => run_plan(&stage, port, plan),
-            Steps::Peer(case) => peer::cases::run(&stage, *case, port),
+            Steps::Plan(plan) => run_plan(&stage, plan),
+            Steps::Peer(case) => peer::cases::run(&stage, *case),
             Steps::Hid(case) => hid::run(&stage, case),
             Steps::Multi(row) => multi::run(&stage, row),
             Steps::Sink(case) => sink::run(&stage, *case),
@@ -271,7 +234,7 @@ struct Started<'p> {
     exit: Option<Exit>,
 }
 
-fn run_plan(stage: &Stage, port: u16, plan: &Plan) -> Result<Outcome, String> {
+fn run_plan(stage: &Stage, plan: &Plan) -> Result<Outcome, String> {
     let mut outcome = Outcome::default();
     for (path, content) in &plan.files {
         let path = stage.out.join(path);
@@ -286,10 +249,6 @@ fn run_plan(stage: &Stage, port: u16, plan: &Plan) -> Result<Outcome, String> {
             (vec![controllers], ports)
         }
         Counterpart::Headset(headset) => stage.headphones(headset)?,
-        Counterpart::PythonSink(args) => {
-            let port = stage.free_port(port)?;
-            (vec![stage.python("emu_sink.py", "sink", port, args)?.0], vec![port])
-        }
     };
     let session = plan.system_sound.then(|| Session::start(&stage.out)).transpose()?;
     // Plays for longer than any case takes
@@ -456,7 +415,7 @@ mod tests {
 
         let out = std::env::temp_dir().join(format!("bc-emu-test-stale-{}", std::process::id()));
         let options = Options { out: out.clone(), ..Options::default() };
-        let new = || Stage::new(&options, "case", &Console::buffered()).map(|_| ());
+        let new = || Stage::new(&options, "case").map(|_| ());
         assert_eq!(new(), Ok(()));
         let file = out.join("case").join("sink-out.wav");
         std::fs::write(&file, "old").expect("written");

@@ -13,8 +13,6 @@ use crate::process::{Command, Running};
 use crate::stage::{Outcome, Stage};
 use crate::{SINK_ADDRESS, checks};
 
-/// Behind the ports of the other suites
-const FIRST_PORT: u16 = 900;
 const LOG: &str = "source.log";
 
 #[derive(Debug, Clone, Copy)]
@@ -66,19 +64,14 @@ const ROWS: &[Row] = &[
 pub fn suite(options: &Options) -> Suite {
     let there = options.stack_example.exists();
     let skip = (!there).then_some("needs the example: cargo build --release -p bt-stack-host --example host_smoke");
-    let case = |(row, port): (&'static Row, u16)| Case {
-        name: row.name,
-        folder: row.name.to_string(),
-        port,
-        skip,
-        steps: Steps::Stack(row),
-    };
+    let case =
+        |row: &'static Row| Case { name: row.name, folder: row.name.to_string(), skip, steps: Steps::Stack(row) };
     Suite {
         name: "stack",
         title: "cases of the own Bluetooth stack",
         one_at_a_time: false,
         needs: Needs { controllers: there, headset: there, decoder: there, ..Needs::default() },
-        cases: ROWS.iter().zip(FIRST_PORT..).map(case).collect(),
+        cases: ROWS.iter().map(case).collect(),
     }
 }
 

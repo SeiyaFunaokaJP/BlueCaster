@@ -242,10 +242,8 @@ impl Programs {
     }
 }
 
-/// The program, or the script it runs
 fn name_of(command: &Command) -> String {
-    let script = command.args.iter().map(Path::new).find(|a| a.extension().is_some_and(|e| e == "py"));
-    let path = script.unwrap_or(&command.program);
+    let path = &command.program;
     path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
 }
 

@@ -115,7 +115,7 @@ pub fn run(stage: &Stage, case: ShareCase, helper: Helper) -> Result<Outcome, St
     std::fs::create_dir_all(BUS).map_err(|e| format!("{BUS}: {e}"))?;
     let bus = Command::new("dbus-daemon").args(["--system", "--nofork", "--nopidfile"]);
     let mut bus = stage.programs.start(&bus, &stage.out.join("dbus.log"))?;
-    let device = device_and_headset(stage, "device", 0, &[])?;
+    let device = device_and_headset(stage, "device", &[])?;
     let address = device.client.run("state", json!({}))?["address"].as_str().unwrap_or_default().to_string();
     let mut bench = Bench { ground: Ground::new(stage, helper)?, device, address, core: None, adapter: None };
     let alone =

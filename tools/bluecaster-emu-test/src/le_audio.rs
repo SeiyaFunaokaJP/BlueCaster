@@ -2,7 +2,7 @@
 //! (`bluecaster-emu-le-headset`).
 //!
 //! - this file: what a case is, and how it runs
-//! - `devices.rs`: the devices, from the arguments of `emu_le_audio_sink.py`
+//! - `devices.rs`: the devices, from their options in the table of cases
 //! - `judge.rs`: what must be true of every stream
 //! - `microphone.rs`: the way back, from the headphones to BlueCaster
 //! - `special.rs`: what only some cases look at
@@ -66,7 +66,7 @@ pub struct LeAudioCase {
     pub config: &'static str,
     /// None: not looked at
     pub tones: Option<Tones<'static>>,
-    /// The devices, as arguments of `emu_le_audio_sink.py`
+    /// Options of the devices (`devices.rs`)
     pub sink: &'static [&'static str],
     /// More arguments for BlueCaster
     pub args: &'static [&'static str],

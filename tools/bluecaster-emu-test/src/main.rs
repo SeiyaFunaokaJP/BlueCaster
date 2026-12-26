@@ -55,7 +55,6 @@ fn check_programs(options: &Options, chosen: &[Chosen]) -> Result<(), String> {
         (used(|n| n.broadcast_sink), &options.broadcast_sink, "cargo build --release -p bluecaster-emu-broadcast-sink"),
         (used(|n| n.hci_open), &options.hci_open, "cargo build --release -p bluecaster-hci-open"),
         (used(|n| n.decoder), &options.decoder, "cmake -S tools/a2dp_decode -B build/a2dp_decode, then --build"),
-        (used(|n| n.python), &options.python, "python tools/emu/setup_env.py"),
     ];
     match programs.iter().find(|(needed, path, _)| *needed && !path.exists()) {
         Some((_, path, how)) => Err(format!("Missing {} (build it with: {how})", path.display())),
