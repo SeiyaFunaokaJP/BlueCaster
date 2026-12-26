@@ -394,7 +394,7 @@ macOS 版 BlueCaster 尚未用真实的蓝牙适配器或耳机测试过。如�
 - **更新**：在 macOS 上，BlueCaster 无法自动更新。请用新版本替换应用。
 - **设置文件夹**：BlueCaster 的设置保存在 `~/Library/Application Support/BlueCaster` 中。
 - **驱动程序**：macOS 不需要驱动程序，因此 BlueCaster 中没有驱动程序相关按钮，也无法从 Windows 导入配对信息。
-- **尚不支持**：登录时自动启动、快捷键、通知、耳机的播放/暂停键和切歌键、备份和还原设置，以及导入和导出均衡器文件。
+- **尚不支持**：登录时自动启动、快捷键、通知，以及耳机的播放/暂停键和切歌键。
 
 ## 设置文件夹 {#settings-folder}
 

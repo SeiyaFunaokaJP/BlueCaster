@@ -394,7 +394,7 @@ Bu sayfanın geri kalanı Windows'taki BlueCaster'ı anlatır. Mac'te şunlar fa
 - **Güncelleştirmeler:** BlueCaster, macOS'ta kendini güncelleştiremez. Uygulamayı yeni sürümle değiştirin.
 - **Ayarlar klasörü:** BlueCaster ayarlarını `~/Library/Application Support/BlueCaster` klasöründe saklar.
 - **Sürücüler:** macOS'ta sürücü gerekmez. Bu nedenle BlueCaster'da sürücü düğmeleri bulunmaz ve Windows'taki eşleştirmeler içe aktarılamaz.
-- **Henüz kullanılamayanlar:** Oturum açıldığında otomatik başlatma, kısayol tuşları, bildirimler, kulaklığın oynat/duraklat ve parça düğmeleri, ayarları yedekleme ve geri yükleme, ekolayzer dosyalarını içeri ve dışarı aktarma.
+- **Henüz kullanılamayanlar:** Oturum açıldığında otomatik başlatma, kısayol tuşları, bildirimler, kulaklığın oynat/duraklat ve parça düğmeleri.
 
 ## Ayarlar klasörü {#settings-folder}
 
