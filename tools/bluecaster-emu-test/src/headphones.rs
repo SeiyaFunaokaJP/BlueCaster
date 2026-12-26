@@ -269,7 +269,7 @@ pub fn describe(args: &[String]) -> Result<Description, String> {
             ("--echo", [], _) => d.echo = true,
             ("--tozo", [], _) => d.low_energy = Some(LowEnergy::Tozo),
             ("--hfp", [], _) => _ = d.hands_free.get_or_insert_default(),
-            ("--hfp-early-at", [], _) => d.hands_free = Some(HandsFree { early: true }),
+            ("--hfp-early-at", [], _) => d.hands_free = Some(HandsFree { early: true, ..HandsFree::default() }),
             ("--avrcp-keys", [presses], _) => {
                 let button = d.buttons.map_or(Button::FastForward, |b| b.button);
                 d.buttons = Some(Buttons { button, presses: number(presses)? });

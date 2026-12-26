@@ -73,7 +73,7 @@ impl Controller {
             cmd::LE_SET_PERIODIC_ADVERTISING_PARAMETERS => self.set_train(r)?,
             cmd::LE_SET_PERIODIC_ADVERTISING_DATA => self.set_train_data(r)?,
             cmd::LE_SET_PERIODIC_ADVERTISING_ENABLE => self.enable_train(r)?,
-            _ => return self.sync_command(opcode, r),
+            _ => return self.train_sync_command(opcode, r),
         };
         self.answer(opcode, status);
         Some(())
@@ -167,7 +167,7 @@ impl Controller {
 
     // --- Who listens
 
-    fn sync_command(&mut self, opcode: u16, mut r: Reader<'_>) -> Option<()> {
+    fn train_sync_command(&mut self, opcode: u16, mut r: Reader<'_>) -> Option<()> {
         match opcode {
             cmd::LE_PERIODIC_ADVERTISING_CREATE_SYNC => {
                 let (options, sid) = (r.u8()?, r.u8().filter(|&s| s <= 0x0F)?);

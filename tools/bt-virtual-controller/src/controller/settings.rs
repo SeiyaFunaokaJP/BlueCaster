@@ -26,6 +26,7 @@ const VALUES: &[(u16, u16, &[u8])] = &[
     (cmd::READ_EXTENDED_INQUIRY_RESPONSE, cmd::WRITE_EXTENDED_INQUIRY_RESPONSE, &[0; 241]),
     (cmd::READ_SIMPLE_PAIRING_MODE, cmd::WRITE_SIMPLE_PAIRING_MODE, &[0]),
     (cmd::READ_SECURE_CONNECTIONS_HOST_SUPPORT, cmd::WRITE_SECURE_CONNECTIONS_HOST_SUPPORT, &[0]),
+    (cmd::READ_SYNCHRONOUS_FLOW_CONTROL_ENABLE, cmd::WRITE_SYNCHRONOUS_FLOW_CONTROL_ENABLE, &[0]),
     (cmd::READ_DEFAULT_LINK_POLICY, cmd::WRITE_DEFAULT_LINK_POLICY, &[0, 0]),
 ];
 
@@ -112,6 +113,11 @@ impl Settings {
 
     pub fn link_policy(&self) -> u16 {
         self.u16(cmd::READ_DEFAULT_LINK_POLICY)
+    }
+
+    /// The host hears of SCO packets that left the buffers
+    pub fn sco_flow_control(&self) -> bool {
+        self.value(cmd::READ_SYNCHRONOUS_FLOW_CONTROL_ENABLE)[0] != 0
     }
 
     pub fn simple_pairing(&self) -> bool {

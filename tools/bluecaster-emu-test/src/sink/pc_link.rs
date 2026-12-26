@@ -16,22 +16,41 @@ use crate::{checks, read_text, regex, sound, wav};
 /// receiving core would play what arrives on this PC
 const READS_THE_LINK: &str = "audio source: PC audio link at";
 
-fn free_udp_port() -> Result<String, String> {
+pub fn free_udp_port() -> Result<String, String> {
     let socket = UdpSocket::bind("127.0.0.1:0").and_then(|s| s.local_addr());
     socket.map(|a| a.port().to_string()).map_err(|e| format!("no UDP port: {e}"))
 }
 
 /// A key for this run
-fn new_key() -> String {
+pub fn new_key() -> String {
     (0..4u8).map(|i| format!("{:016x}", RandomState::new().hash_one(i))).collect()
 }
 
-fn send(stage: &Stage, tag: &str, port: &str, instance: u16, seconds: u32, more: &[&str]) -> Result<Running, String> {
+/// Starts the core that sends
+pub fn send(
+    stage: &Stage,
+    tag: &str,
+    port: &str,
+    instance: u16,
+    seconds: u32,
+    more: &[&str],
+    env: &[(&str, &str)],
+) -> Result<Running, String> {
     let mut args = words(&["--cli", "--pc-link-send", "127.0.0.1", "--pc-link-port", port, "--test-tone"]);
     args.extend(words(&["--duration", &seconds.to_string()]));
     args.extend(words(more));
     let instance = format!("emu-pc-link-sender-{instance}");
-    start_core(stage, tag, "config-sender", &args, &[("BLUECASTER_INSTANCE", &instance)])
+    let env = [&[("BLUECASTER_INSTANCE", instance.as_str())][..], env].concat();
+    start_core(stage, tag, "config-sender", &args, &env)
+}
+
+/// Waits until the receiving core takes its sound from the link; whether it
+/// does
+pub fn read_by(stage: &Stage, core: &mut Running) -> bool {
+    let log = stage.out.join("bluecaster.log");
+    let reads = || read_text(&log).contains(READS_THE_LINK);
+    wait_for(Duration::from_secs(60), || (reads() || core.ended().is_some()).then_some(()));
+    reads()
 }
 
 /// Starts the core that receives, streaming to the headphones
@@ -51,11 +70,9 @@ pub fn run(stage: &Stage) -> Result<Outcome, String> {
     let mut devices = Devices::start(stage, &Devices::with_headphones(None))?;
     let mut core = receive(stage, &devices, &port, seconds, &pairing)?;
     let log = || read_text(&stage.out.join("bluecaster.log"));
-    let ready = || log().contains(READS_THE_LINK) || core.ended().is_some();
-    let mut ready = ready;
-    wait_for(Duration::from_secs(60), || ready().then_some(()));
+    read_by(stage, &mut core);
     // It outlasts the stream
-    let mut sender = send(stage, "sender", &port, devices.number(), seconds + 24, &pairing)?;
+    let mut sender = send(stage, "sender", &port, devices.number(), seconds + 24, &pairing, &[])?;
     let mut outcome = Outcome::default();
     judge::exited(core.finish(Duration::from_secs(u64::from(seconds) + 90)), &mut outcome);
     if let Some(exit) = sender.ended() {
@@ -118,7 +135,7 @@ pub fn run_paired(stage: &Stage) -> Result<Outcome, String> {
     });
     let code = code.ok_or("no pairing code, or the stream never took its sound from the link")?;
     let sender = |tag: &str, more: &[&str], seconds: u32| -> Result<Sent, String> {
-        let mut core = send(stage, tag, &port, devices.number(), seconds, more)?;
+        let mut core = send(stage, tag, &port, devices.number(), seconds, more, &[])?;
         let exit = core.finish(Duration::from_secs(u64::from(seconds) + 30));
         Ok(Sent { exit, log: read_text(&stage.out.join(format!("{tag}.log"))) })
     };

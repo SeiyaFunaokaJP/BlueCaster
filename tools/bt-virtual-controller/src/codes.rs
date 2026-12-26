@@ -33,6 +33,8 @@ pub mod event {
     pub const READ_CLOCK_OFFSET_COMPLETE: u8 = 0x1C;
     pub const INQUIRY_RESULT_WITH_RSSI: u8 = 0x22;
     pub const READ_REMOTE_EXTENDED_FEATURES_COMPLETE: u8 = 0x23;
+    pub const SYNCHRONOUS_CONNECTION_COMPLETE: u8 = 0x2C;
+    pub const SYNCHRONOUS_CONNECTION_CHANGED: u8 = 0x2D;
     pub const EXTENDED_INQUIRY_RESULT: u8 = 0x2F;
     pub const ENCRYPTION_KEY_REFRESH_COMPLETE: u8 = 0x30;
     pub const IO_CAPABILITY_REQUEST: u8 = 0x31;
@@ -84,8 +86,11 @@ pub mod error {
     pub const PIN_OR_KEY_MISSING: u8 = 0x06;
     pub const MEMORY_CAPACITY_EXCEEDED: u8 = 0x07;
     pub const CONNECTION_TIMEOUT: u8 = 0x08;
+    pub const SYNCHRONOUS_LIMIT_EXCEEDED: u8 = 0x0A;
     pub const CONNECTION_ALREADY_EXISTS: u8 = 0x0B;
     pub const COMMAND_DISALLOWED: u8 = 0x0C;
+    pub const REJECTED_LIMITED_RESOURCES: u8 = 0x0D;
+    pub const REJECTED_UNACCEPTABLE_ADDRESS: u8 = 0x0F;
     pub const CONNECTION_ACCEPT_TIMEOUT: u8 = 0x10;
     pub const UNSUPPORTED_PARAMETER: u8 = 0x11;
     pub const INVALID_PARAMETERS: u8 = 0x12;
@@ -93,6 +98,8 @@ pub mod error {
     pub const LOCAL_HOST_TERMINATED: u8 = 0x16;
     pub const PAIRING_NOT_ALLOWED: u8 = 0x18;
     pub const UNSUPPORTED_REMOTE_FEATURE: u8 = 0x1A;
+    pub const SCO_INTERVAL_REJECTED: u8 = 0x1C;
+    pub const SCO_AIR_MODE_REJECTED: u8 = 0x1D;
     pub const ROLE_CHANGE_NOT_ALLOWED: u8 = 0x21;
     pub const LMP_RESPONSE_TIMEOUT: u8 = 0x22;
     pub const LMP_COLLISION: u8 = 0x23;

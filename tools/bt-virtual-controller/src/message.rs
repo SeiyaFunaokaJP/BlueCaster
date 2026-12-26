@@ -1,8 +1,7 @@
 //! What controllers send each other over the virtual link.
 //!
 //! Not the packets of a radio: a message stands for the exchange that a
-//! host can tell apart by its events. SCO gets a variant of its own in
-//! [`Message`].
+//! host can tell apart by its events.
 
 use crate::{BdAddr, LeAddr, LeParameters};
 
@@ -39,6 +38,8 @@ pub enum Message {
     /// An SDU of an isochronous stream. It is sent once: a controller that
     /// hangs misses it.
     Iso(IsoFrame),
+    /// A packet of voice, as the host cut it. Sent once, too.
+    Sco(Vec<u8>),
 }
 
 impl Message {
@@ -391,6 +392,48 @@ pub enum Lmp {
         key_size: u8,
         aes: bool,
     },
+    /// The sender wants a synchronous connection: eSCO, or SCO
+    SyncRequest {
+        esco: bool,
+        air_mode: u8,
+        class_of_device: u32,
+        terms: SyncTerms,
+    },
+    SyncAccepted(SyncParameters),
+    SyncRejected {
+        reason: u8,
+    },
+    /// Other parameters for the eSCO connection
+    SyncChange(SyncParameters),
+    SyncChangeTaken(SyncParameters),
+    SyncRemove {
+        reason: u8,
+    },
+    SyncRemoveTaken,
+}
+
+/// What a host asks of a synchronous connection; None: it does not care
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SyncTerms {
+    /// From and to the central's host, or the acceptor's: in bytes a second
+    pub bandwidth: [Option<u32>; 2],
+    /// The interval and its window, in slots
+    pub latency: Option<u16>,
+    /// Retransmissions of a packet
+    pub effort: Option<u8>,
+    /// The packet types that may be used, a bit each
+    pub types: u16,
+}
+
+/// What the controllers agreed on
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SyncParameters {
+    /// From one packet to the next, in slots
+    pub interval: u16,
+    /// Slots for retransmissions
+    pub window: u16,
+    /// Bytes in a packet, each way
+    pub length: u16,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

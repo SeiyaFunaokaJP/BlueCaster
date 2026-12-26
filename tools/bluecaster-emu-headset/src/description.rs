@@ -153,13 +153,52 @@ pub enum Button {
     FastForward,
 }
 
-/// The hands-free service, for commands only: there is no voice link
+/// The hands-free service. Voice needs an adapter that has it
+/// (`--sco-buffers` of `bluecaster-emu`)
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct HandsFree {
     /// The first command comes in one frame with the first credits, whether
     /// or not the PC gave any
     pub early: bool,
+    /// The best codec they have, with all before it. With CVSD alone they do
+    /// not negotiate one
+    pub codec: VoiceCodec,
+}
+
+/// The codecs of the Hands-Free Profile
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VoiceCodec {
+    #[default]
+    Cvsd,
+    Msbc,
+    Lc3Swb,
+}
+
+impl VoiceCodec {
+    const ALL: [VoiceCodec; 3] = [VoiceCodec::Cvsd, VoiceCodec::Msbc, VoiceCodec::Lc3Swb];
+
+    /// In commands (HFP 1.9, Appendix B)
+    pub fn number(self) -> u8 {
+        match self {
+            VoiceCodec::Cvsd => 1,
+            VoiceCodec::Msbc => 2,
+            VoiceCodec::Lc3Swb => 3,
+        }
+    }
+
+    pub fn of(number: &str) -> Option<VoiceCodec> {
+        VoiceCodec::ALL.into_iter().find(|codec| codec.number().to_string() == number)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            VoiceCodec::Cvsd => "cvsd",
+            VoiceCodec::Msbc => "msbc",
+            VoiceCodec::Lc3Swb => "lc3swb",
+        }
+    }
 }
 
 /// The PC they know, and what its adapter does wrong or meets with while it
@@ -184,6 +223,9 @@ pub struct Pc {
     pub disconnects_late: Option<f32>,
     /// The PC is told this late that a link is encrypted
     pub encryption_told_late: Option<f32>,
+    /// Write Link Policy Settings is answered this late, and until then the
+    /// adapter takes no other command
+    pub link_policy_late: Option<f32>,
     /// The PC's first page is refused, as they page it at the same time
     pub pages_cross: bool,
 }
@@ -199,6 +241,7 @@ impl Default for Pc {
             no_contact_counter: false,
             disconnects_late: None,
             encryption_told_late: None,
+            link_policy_late: None,
             pages_cross: false,
         }
     }

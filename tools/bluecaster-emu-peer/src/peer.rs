@@ -611,6 +611,12 @@ impl Application for Peer {
             | Event::TrainLost { .. }
             | Event::GroupUp { .. }
             | Event::GroupDown { .. } => {}
+            // It refuses voice
+            Event::VoiceAsked { .. }
+            | Event::VoiceUp { .. }
+            | Event::VoiceFailed { .. }
+            | Event::VoiceDown { .. }
+            | Event::VoiceData { .. } => {}
             Event::Problem(problem) => self.event("problem", json!({"error": problem})),
             // Not asked for here
             Event::ChannelRequested(_) | Event::CloseHeld(_) | Event::Searched(_) | Event::EarlySent { .. } => {}

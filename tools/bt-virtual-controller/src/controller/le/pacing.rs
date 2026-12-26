@@ -155,7 +155,7 @@ impl Sending {
 }
 
 impl Controller {
-    pub(crate) fn carries_streams(&self) -> bool {
+    pub(in crate::controller) fn carries_isochronous(&self) -> bool {
         self.le.anchor.is_some()
     }
 

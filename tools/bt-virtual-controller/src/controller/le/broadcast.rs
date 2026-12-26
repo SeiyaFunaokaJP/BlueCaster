@@ -160,7 +160,7 @@ impl Controller {
                 let status = if known.is_some() { error::SUCCESS } else { error::UNKNOWN_ADVERTISING_SET };
                 self.complete(opcode, Params::new().u8(status).u8(big));
                 if known.is_some_and(|sync| sync.source.is_none()) {
-                    self.sync_failed(big, error::CANCELLED_BY_HOST);
+                    self.join_failed(big, error::CANCELLED_BY_HOST);
                 }
             }
         }
@@ -265,7 +265,7 @@ impl Controller {
         };
         if status != error::SUCCESS {
             self.le.big_syncs.remove(&big);
-            self.sync_failed(big, status);
+            self.join_failed(big, status);
             return;
         }
         let mut handles = Vec::new();
@@ -280,7 +280,7 @@ impl Controller {
         self.le_event(le_event::BIG_SYNC_ESTABLISHED, sync_established(error::SUCCESS, big, Some((p, &handles))));
     }
 
-    fn sync_failed(&mut self, big: u8, status: u8) {
+    fn join_failed(&mut self, big: u8, status: u8) {
         self.le_event(le_event::BIG_SYNC_ESTABLISHED, sync_established(status, big, None));
     }
 

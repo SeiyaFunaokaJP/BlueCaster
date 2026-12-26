@@ -60,6 +60,8 @@ impl Capture {
             (h4::EVENT, _) => 1,
             (h4::ACL, false) => 2,
             (h4::ACL, true) => 3,
+            (h4::SCO, false) => 8,
+            (h4::SCO, true) => 9,
             (h4::ISO, false) => 0x0C,
             (h4::ISO, true) => 0x0D,
             _ => return,

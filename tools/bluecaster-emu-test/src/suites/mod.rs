@@ -15,6 +15,7 @@ pub mod multi_table;
 pub mod peer;
 pub mod scan;
 pub mod sink;
+pub mod voice;
 
 use crate::args::Options;
 use crate::case::Case;
@@ -59,6 +60,7 @@ pub fn all(options: &Options) -> Vec<Suite> {
         link::suite(options),
         multi::suite(),
         sink::suite(),
+        voice::suite(),
         peer::suite(options),
         hid::suite(),
         le_audio::suite(),

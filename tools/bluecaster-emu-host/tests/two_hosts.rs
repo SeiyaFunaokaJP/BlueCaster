@@ -7,7 +7,7 @@ use bluecaster_emu_host::keys::KeyStore;
 use bluecaster_emu_host::sdp::{self, Element, Record, attribute, uuid};
 use bluecaster_emu_host::{
     Address, Advertising, ChannelAnswer, Config, Event, Extended, Failure, Host, Identity, IoCapability, IsoDirection,
-    KeyRefusal, LeChannelLimits, LeKeys, OwnAddress, PairingRules, Reply, Ticket, Uuid, data,
+    KeyRefusal, LeChannelLimits, LeKeys, OwnAddress, PairingRules, Reply, Ticket, Uuid, Voice, data,
 };
 use bt_virtual_controller::{BdAddr, Config as ControllerConfig, ControllerId, LeConfig, Link};
 
@@ -38,6 +38,7 @@ impl Two {
                 le: Some(le),
                 acl_length: 100,
                 acl_packets: 2,
+                sco: Some((60, 8)),
                 ..ControllerConfig::new(BdAddr(address))
             };
             let id = link.add(config).expect("an address of its own");
@@ -1062,4 +1063,53 @@ fn a_key_can_be_refused_once() {
             two.ask(0, |h| h.disconnect(link, 0x13)).unwrap();
         }
     }
+}
+
+#[test]
+fn voice_goes_both_ways_as_fast_as_the_air_takes_it() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let link = two.connect();
+    // Setup Synchronous Connection: 8000 bytes a second, 12 ms, CVSD,
+    // EV3 and 2-EV3
+    let mut ask = vec![0x28, 0x04, 17];
+    ask.extend(link.to_le_bytes());
+    ask.extend([8000u32.to_le_bytes(); 2].as_flattened());
+    ask.extend([12, 0, 0x60, 0, 2, 0x88, 3]);
+    two.ask(0, |h| h.raw_command(&ask)).unwrap();
+    assert!(two.has(0, |e| matches!(e, Event::VoiceFailed { reason: 0x0D, .. })), "nobody takes voice");
+
+    two.hosts[1].take_voice();
+    two.ask(0, |h| h.raw_command(&ask)).unwrap();
+    assert!(two.has(1, |e| matches!(e, Event::VoiceAsked { extended: true, .. })));
+    two.hosts[1].accept_voice(Address::public(A), Voice::Cvsd);
+    two.run();
+    let voice = [0, 1].map(|i| {
+        let up = two.events[i].iter().find_map(|e| match e {
+            Event::VoiceUp { voice, air_mode: 2, .. } => Some(*voice),
+            _ => None,
+        });
+        up.expect("a voice connection")
+    });
+
+    let mut sent = 0;
+    while two.hosts[1].takes_more_voice() {
+        two.hosts[1].send_voice(voice[1], &[sent; 60]);
+        sent += 1;
+    }
+    assert_eq!(sent, 8, "the controller's buffers");
+    two.sleep(1);
+    assert!(two.hosts[1].takes_more_voice());
+    let heard = two.events[0].iter().filter_map(|e| match e {
+        Event::VoiceData { voice: v, status: 0, data } if *v == voice[0] && data.len() == 60 => Some(data[0]),
+        _ => None,
+    });
+    assert_eq!(heard.collect::<Vec<u8>>(), (0..sent).collect::<Vec<u8>>());
+
+    let [low, high] = voice[0].to_le_bytes();
+    two.ask(0, |h| h.raw_command(&[0x06, 0x04, 3, low, high, 0x13])).unwrap();
+    for (i, voice) in voice.into_iter().enumerate() {
+        assert!(two.has(i, |e| matches!(e, Event::VoiceDown { voice: v, .. } if *v == voice)));
+    }
+    assert!(!two.has(1, |e| matches!(e, Event::Disconnected { .. })), "the link stays");
+    two.assert_no_problems();
 }

@@ -129,6 +129,9 @@ impl Host {
             }
             ev::CONNECTION_REQUEST => {
                 let (address, _class, kind) = (r.array()?, r.bytes(3)?, r.u8()?);
+                if self.on_voice_asked(Address::from_wire(address, false), kind) {
+                    return Some(());
+                }
                 if kind == LINK_TYPE_ACL && self.classic.connectable {
                     // Stays the peripheral: the PC decides on the roles
                     self.command(cmd::ACCEPT_CONNECTION, &with(address, &[1]), Then::Nothing);
@@ -153,6 +156,7 @@ impl Host {
                     self.tickets.finish(ticket, result);
                 }
             }
+            ev::SYNCHRONOUS_CONNECTION_COMPLETE => self.on_voice_complete(r)?,
             ev::REMOTE_NAME_COMPLETE => {
                 let (status, address) = (r.u8()?, Address::from_wire(r.array()?, false));
                 let ticket = self.classic.names.remove(&address)?;
@@ -195,7 +199,7 @@ impl Host {
 
     // --- Pairing
 
-    fn classic_link(&self, address: Address) -> Option<Link> {
+    pub(crate) fn classic_link(&self, address: Address) -> Option<Link> {
         self.links.values().map(|l| l.link).find(|l| !l.le && l.address == address)
     }
 

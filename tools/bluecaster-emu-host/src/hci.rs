@@ -3,6 +3,7 @@
 pub mod h4 {
     pub const COMMAND: u8 = 1;
     pub const ACL: u8 = 2;
+    pub const SCO: u8 = 3;
     pub const EVENT: u8 = 4;
     pub const ISO: u8 = 5;
 }
@@ -21,6 +22,8 @@ pub mod command {
     pub const AUTHENTICATE: u16 = 0x0411;
     pub const SET_ENCRYPTION: u16 = 0x0413;
     pub const REMOTE_NAME: u16 = 0x0419;
+    pub const ACCEPT_SYNCHRONOUS_CONNECTION: u16 = 0x0429;
+    pub const REJECT_SYNCHRONOUS_CONNECTION: u16 = 0x042A;
     pub const IO_CAPABILITY_REPLY: u16 = 0x042B;
     pub const CONFIRMATION_REPLY: u16 = 0x042C;
     pub const PASSKEY_REPLY: u16 = 0x042E;
@@ -32,6 +35,7 @@ pub mod command {
     pub const WRITE_PAGE_TIMEOUT: u16 = 0x0C18;
     pub const WRITE_SCAN_ENABLE: u16 = 0x0C1A;
     pub const WRITE_CLASS_OF_DEVICE: u16 = 0x0C24;
+    pub const WRITE_SYNCHRONOUS_FLOW_CONTROL: u16 = 0x0C2F;
     pub const WRITE_INQUIRY_SCAN_TYPE: u16 = 0x0C43;
     pub const WRITE_INQUIRY_MODE: u16 = 0x0C45;
     pub const WRITE_EXTENDED_INQUIRY_RESPONSE: u16 = 0x0C52;
@@ -82,6 +86,7 @@ pub mod command {
 
 /// Where a command is in the answer of Read Local Supported Commands (6.27)
 pub(crate) const COMMAND_BITS: &[(u16, (usize, u8))] = &[
+    (command::WRITE_SYNCHRONOUS_FLOW_CONTROL, (10, 4)),
     (command::WRITE_INQUIRY_SCAN_TYPE, (12, 5)),
     (command::WRITE_LE_HOST_SUPPORT, (24, 6)),
     (command::LE_SET_EVENT_MASK, (25, 0)),
@@ -105,6 +110,7 @@ pub mod event {
     pub const LINK_KEY_REQUEST: u8 = 0x17;
     pub const LINK_KEY_NOTIFICATION: u8 = 0x18;
     pub const INQUIRY_RESULT_WITH_RSSI: u8 = 0x22;
+    pub const SYNCHRONOUS_CONNECTION_COMPLETE: u8 = 0x2C;
     pub const EXTENDED_INQUIRY_RESULT: u8 = 0x2F;
     pub const ENCRYPTION_KEY_REFRESH: u8 = 0x30;
     pub const IO_CAPABILITY_REQUEST: u8 = 0x31;
@@ -191,8 +197,7 @@ pub fn length_from_controller(packet_type: u8, bytes: &[u8]) -> Result<Option<us
     Ok(match packet_type {
         h4::EVENT => at(1).map(|n| 2 + n),
         h4::ACL => two(2).map(|n| 4 + n),
-        // SCO: nothing here uses it, but it has to be skipped whole
-        3 => at(2).map(|n| 3 + n),
+        h4::SCO => at(2).map(|n| 3 + n),
         h4::ISO => two(2).map(|n| 4 + (n & 0x3FFF)),
         other => return Err(format!("the controller sent a packet of the unknown type 0x{other:02X}")),
     })

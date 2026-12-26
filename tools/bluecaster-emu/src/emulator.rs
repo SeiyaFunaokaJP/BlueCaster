@@ -78,6 +78,7 @@ impl Emulator {
                 le: c.le,
                 company: c.company.unwrap_or(usual.company),
                 link_quality: c.link_quality.unwrap_or(usual.link_quality),
+                sco: c.sco,
                 ..usual
             };
             let id = link.add(config)?;
@@ -153,7 +154,7 @@ impl Emulator {
                     capture.log_packet(packet[0], false, &packet[1..]);
                 }
                 if let Err(e) = self.link.from_host(id, &packet) {
-                    // A type the controllers do not take (SCO)
+                    // Voice for a controller without SCO, for example
                     self.event("host_error", json!({"controller": id.0, "error": e.to_string()}));
                 }
             }

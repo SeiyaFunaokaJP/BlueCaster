@@ -11,7 +11,8 @@ use bluecaster_emu_test::pairing::Look;
 use bluecaster_emu_test::sink::SinkCase;
 use bluecaster_emu_test::suites::codec_table::{Args, CONFIGS, ROWS, Row};
 use bluecaster_emu_test::suites::codecs::NOT_DECODED;
-use bluecaster_emu_test::suites::{link_table, multi_table, scan, sink};
+use bluecaster_emu_test::suites::{link_table, multi_table, scan, sink, voice};
+use bluecaster_emu_test::voice::{Agent, Mode, VoiceCase, judge};
 use serde_json::{Map, Value, json};
 
 /// Prints the tables of run_test.py. Without its other suites, some of which
@@ -50,7 +51,16 @@ sink = [{
     'ppm': st.CLOCK_CASES.get(name), 'relay': st.RELAY_CASES.get(name), 'second': name in st.ADAPTER2_CASES,
     'prefers_opus': st.PREFER_OPUS_CASES.get(name, [None, None, None])[2],
 } for name in st.CASES if name not in st.B2B_CASES]
-print(json.dumps({'codecs': codecs, 'link': link, 'scan': scan, 'multi': multi, 'sink': sink}))
+voice = [{
+    'name': name, 'codec': codec, 'rate': rate, 'offered': name.split('-')[0], 'chosen': rt.VOICE_CHOSEN.get(name),
+    'gain': rt.VOICE_MIC_GAIN.get(name, 0), 'auto': name.endswith('-auto'), 'pc_link': '-pc-link' in name,
+    'agent': rt.VOICE_AGENT_LINES if name in rt.VOICE_AGENT else None,
+    'killed': [rt.VOICE_AGENT_KILL[name], rt.VOICE_AGENT_KILLED_LINES] if name in rt.VOICE_AGENT_KILL else None,
+    'sender_agent': rt.PC_LINK_SENDER_AGENT_LINES, 'tone': rt.MIC_TONE,
+    'toggle': rt.ROUNDTRIP_TOGGLE if name.endswith('-roundtrip') else rt.REOPEN_TOGGLE if name.endswith('-reopen') else None,
+    'late': rt.REOPEN_LINK_POLICY_DELAY if name.endswith('-reopen') else None,
+} for name, (codec, rate) in rt.VOICE_CASES.items()]
+print(json.dumps({'voice': voice, 'codecs': codecs, 'link': link, 'scan': scan, 'multi': multi, 'sink': sink}))
 "#;
 
 /// The Python of the emulated devices, or the system's
@@ -206,4 +216,26 @@ fn the_sink_cases_are_those_of_sink_tests_py() {
     };
     let rust: Vec<Value> = sink::CASES.iter().map(row).collect();
     compare("sink", &rust, 32);
+}
+
+#[test]
+fn the_voice_cases_are_those_of_run_test_py() {
+    let row = |(name, case): &(&str, VoiceCase)| {
+        let (codec, rate) = judge::of(case.codec());
+        let killed = match case.agent {
+            Some(Agent::KilledAfter(seconds)) => json!([seconds, judge::AGENT_KILLED_LINES]),
+            _ => Value::Null,
+        };
+        let toggle = if let Mode::Toggled(seconds) = case.mode { json!(seconds) } else { Value::Null };
+        // As text, for the number has no exact form in the type of ours
+        let late = case.link_policy_late.map(|s| s.to_string().parse::<f64>().expect("a number"));
+        json!({
+            "name": name, "codec": codec, "rate": rate, "offered": case.offered.name(),
+            "chosen": case.chosen.map(|c| [c.name(), c.name()]), "gain": case.gain_db,
+            "auto": case.mode == Mode::Auto, "pc_link": case.pc_link, "agent": case.agent.map(|_| judge::AGENT_LINES),
+            "killed": killed, "sender_agent": judge::SENDER_AGENT_LINES, "tone": judge::MICROPHONE, "toggle": toggle,
+            "late": late,
+        })
+    };
+    compare("voice", &voice::CASES.iter().map(row).collect::<Vec<_>>(), 13);
 }

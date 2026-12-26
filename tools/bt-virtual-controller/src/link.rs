@@ -124,7 +124,7 @@ impl Link {
             h4::COMMAND => controller.on_command(packet),
             h4::ACL => controller.on_acl_from_host(packet),
             h4::ISO => controller.on_iso_from_host(packet),
-            // SCO links do not exist yet
+            h4::SCO if controller.has_sco() => controller.on_sco_from_host(packet),
             _ => return Err(HostError::PacketType(packet_type)),
         }
         self.carry();
@@ -207,7 +207,7 @@ impl Link {
         self.set_time(now.max(self.now));
     }
 
-    /// Whether isochronous data is on its way. The caller should then look at
+    /// Whether isochronous data or voice is on its way. The caller should then look at
     /// the clock every few milliseconds, and tell when it could not
     pub fn carries_streams(&self) -> bool {
         self.controllers.iter().any(Controller::carries_streams)
@@ -337,6 +337,7 @@ impl Link {
                     | Message::PeriodicAdvertisement(_)
                     | Message::Advertising(_)
                     | Message::Iso(_)
+                    | Message::Sco(_)
             );
             if !unheard {
                 hang.held.push(envelope);

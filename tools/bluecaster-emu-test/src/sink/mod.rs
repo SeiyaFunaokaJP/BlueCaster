@@ -15,7 +15,7 @@
 mod broadcast;
 pub mod devices;
 pub mod judge;
-mod pc_link;
+pub(crate) mod pc_link;
 mod second;
 
 use std::time::Duration;

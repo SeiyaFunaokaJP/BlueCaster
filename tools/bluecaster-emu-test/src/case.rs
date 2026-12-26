@@ -20,6 +20,7 @@ use crate::peer::cases::PeerCase;
 use crate::sink::SinkCase;
 use crate::suites::multi_table::Row;
 use crate::tone::EqPoint;
+use crate::voice::VoiceCase;
 
 /// How often a log must have a text
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,6 +243,8 @@ pub enum Steps {
     Multi(&'static Row),
     /// BlueCaster's A2DP sink tool (`crate::sink`)
     Sink(SinkCase),
+    /// The headset microphone (`crate::voice`)
+    Voice(VoiceCase),
     /// Pairing over LE and what it leaves for BR/EDR
     LePairing(LePairingCase),
     /// Audio to LE Audio headphones

@@ -75,6 +75,22 @@ fn emulator_frames_decode_to_the_tone() {
     }
 }
 
+/// The emulated headphones in Rust have a copy
+#[test]
+fn both_emulators_have_the_same_frames() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tools/bluecaster-emu-headset/src/voice_frames.rs");
+    let copy = std::fs::read_to_string(path).expect("voice_frames.rs of the emulated headphones");
+    let python = frames_file();
+    // Every hex text between quotes, in the order of the files
+    let of = |text: &str, quote: char| -> Vec<String> {
+        let hex = |s: &&str| s.len() > 100 && s.bytes().all(|b| b.is_ascii_hexdigit());
+        text.split(quote).filter(hex).map(str::to_string).collect()
+    };
+    let (python, copy) = (of(&python, '\''), of(&copy, '"'));
+    assert_eq!(python.len(), 8);
+    assert_eq!(python, copy);
+}
+
 #[test]
 fn the_encoder_sends_the_test_tone_mix() {
     for codec in [VoiceCodec::Cvsd, VoiceCodec::Msbc, VoiceCodec::Lc3Swb] {
