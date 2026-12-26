@@ -39,6 +39,7 @@ pub use bt_store::{le_bond_file, le_gatt_cache, link_keys};
 pub mod le_import;
 pub mod le_survey;
 pub mod link_details;
+mod map_hold;
 pub use media_queue::media;
 pub mod outputs;
 pub mod rfcomm;
@@ -230,6 +231,8 @@ pub(crate) struct Controls {
     pub afh_version: AtomicU32,
     /// [`BtHost::set_busy_start`]
     busy_start: Mutex<Option<BusyStart>>,
+    /// The stream on the link keeps its channel map ([`map_hold::MapHold`])
+    pub hold_map: AtomicBool,
     /// The stream was just set up: its first Start is still to come
     first_start: AtomicBool,
     /// Upper limit of the media payload, for streams established afterwards
@@ -481,6 +484,7 @@ impl BtHost {
             afh_policy: Mutex::new("auto".into()),
             afh_version: AtomicU32::new(0),
             busy_start: Mutex::new(None),
+            hold_map: AtomicBool::new(false),
             first_start: AtomicBool::new(false),
             media_payload_limit: AtomicU32::new(
                 media::clamp_media_payload_limit(config.media_payload_limit as u32) as u32
@@ -2050,12 +2054,16 @@ impl BtHost {
             tracing::debug!("start stream: not connected");
             return false;
         }
-        if self.controls.first_start.swap(false, Ordering::AcqRel)
-            && let Some(busy) = self.controls.busy_start()
-            && !self.wait_for_afh(busy.afh_wait)
-        {
-            tracing::debug!("start stream: link lost or cancelled while waiting for AFH");
-            return false;
+        if self.controls.first_start.swap(false, Ordering::AcqRel) {
+            let busy = self.controls.busy_start();
+            // BLUECASTER_AFH_HOLD=0 leaves the map to the controller
+            let hold = busy.is_some_and(|b| b.hold_map)
+                && std::env::var("BLUECASTER_AFH_HOLD").map_or(true, |v| v.trim() != "0");
+            self.controls.hold_map.store(hold, Ordering::Release);
+            if busy.is_some_and(|b| !self.wait_for_afh(b.afh_wait)) {
+                tracing::debug!("start stream: link lost or cancelled while waiting for AFH");
+                return false;
+            }
         }
         self.shared.update(|s| s.start_done = None);
         match self.call(JOB_TIMEOUT, |app, s| app.start_stream(s)) {
@@ -2295,6 +2303,7 @@ impl BtHost {
     }
 
     pub fn disconnect(&self) {
+        self.controls.hold_map.store(false, Ordering::Release);
         self.stop_stream();
         // The Suspend is answered before its channels close: they used to
         // close 1 ms after it (issue #602)

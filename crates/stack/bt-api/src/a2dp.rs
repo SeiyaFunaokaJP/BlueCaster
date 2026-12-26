@@ -193,6 +193,9 @@ pub enum ReconnectError {
 pub struct BusyStart {
     /// The longest wait for adaptive frequency hopping (AFH)
     pub afh_wait: std::time::Duration,
+    /// Keep the whole channel map in force then for as long as the stream
+    /// has the link, where the controller would cut it down
+    pub hold_map: bool,
 }
 
 /// The A2DP stream to the headphones: the connection and its capability
