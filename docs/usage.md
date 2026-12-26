@@ -393,7 +393,7 @@ The rest of this page describes BlueCaster on Windows. On a Mac, the following i
 - **Updates:** BlueCaster cannot update itself on macOS. Replace the app with the new version.
 - **Settings folder:** BlueCaster keeps its settings in `~/Library/Application Support/BlueCaster`.
 - **Drivers:** macOS needs no driver, so BlueCaster has no driver buttons and cannot import pairings from Windows.
-- **Not available yet:** Starting automatically when you sign in, shortcut keys, notifications, the headphones' play/pause and track buttons, backing up and restoring settings, and importing and exporting equalizer files.
+- **Not available yet:** Starting automatically when you sign in, shortcut keys, notifications, and the headphones' play/pause and track buttons.
 
 ## Settings Folder {#settings-folder}
 

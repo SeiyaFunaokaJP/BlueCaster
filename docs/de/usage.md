@@ -394,7 +394,7 @@ Der Rest dieser Seite beschreibt BlueCaster unter Windows. Auf dem Mac ist Folge
 - **Updates:** BlueCaster kann sich unter macOS nicht selbst aktualisieren. Ersetzen Sie die App durch die neue Version.
 - **Einstellungsordner:** BlueCaster speichert seine Einstellungen in `~/Library/Application Support/BlueCaster`.
 - **Treiber:** macOS braucht keinen Treiber. Deshalb gibt es keine Treiberschaltflächen, und Kopplungen aus Windows lassen sich nicht übernehmen.
-- **Noch nicht verfügbar:** Automatischer Start bei der Anmeldung, Tastenkombinationen, Benachrichtigungen, die Wiedergabe- und Titeltasten der Kopfhörer, Sichern und Wiederherstellen der Einstellungen sowie Import und Export von Equalizer-Dateien.
+- **Noch nicht verfügbar:** Automatischer Start bei der Anmeldung, Tastenkombinationen, Benachrichtigungen sowie die Wiedergabe- und Titeltasten der Kopfhörer.
 
 ## Einstellungsordner {#settings-folder}
 
