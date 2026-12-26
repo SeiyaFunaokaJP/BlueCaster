@@ -94,10 +94,12 @@ pub fn suites(options: &Options) -> [Suite; 3] {
     };
     let voice =
         VOICE.iter().map(|&(name, of, driver, lose)| case(name, SystemCase::Voice { call: call(of), driver, lose }));
+    let mut usb: Vec<Case> = voice.collect();
+    usb.push(case("usb-peer", SystemCase::Peer));
     let hci = HCI.iter().map(|&(name, what, helper)| case(name, SystemCase::Hci(what, helper)));
     let share = SHARE.iter().map(|&(name, what, helper)| case(name, SystemCase::Share(what, helper)));
     [
-        suite("usb-voice", "voice cases over USB", false, voice.collect()),
+        suite("usb", "cases over USB", true, usb),
         suite("hci-socket", "cases through the system's driver", false, hci.collect()),
         suite("share-linux", "cases of sharing with Linux", true, share.collect()),
     ]

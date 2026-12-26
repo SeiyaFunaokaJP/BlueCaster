@@ -5,7 +5,7 @@
 #
 #   KERNEL=<bzImage> tools/emu/hci_socket_test.sh [case ...]
 #
-# Without a case it runs the suites usb-voice and hci-socket.
+# Without a case it runs the suites usb and hci-socket.
 #
 # It needs, on the machine that runs it:
 #   - root, /dev/kvm and qemu-system-x86_64 (package qemu-system-x86);
@@ -15,9 +15,9 @@
 #     bluecaster-emu-test --system itself there, as root;
 #   - setcap (package libcap2-bin);
 #   - release builds of bluecaster-core, bluecaster-hci-open, bluecaster-emu,
-#     bluecaster-emu-headset and bluecaster-emu-test, and the decoder. Their
-#     folders come from the environment: CARGO_TARGET_DIR, BUILD_DIR (the
-#     decoder's), OUT.
+#     bluecaster-emu-headset, bluecaster-emu-peer and bluecaster-emu-test, and
+#     the decoder. Their folders come from the environment: CARGO_TARGET_DIR,
+#     BUILD_DIR (the decoder's), OUT.
 #
 # The machine sees this one's files read-only, has no network, and writes
 # to OUT alone. The helper is installed with packaging/linux/install-helper.sh
@@ -50,7 +50,7 @@ run() {
     '$target/release/bluecaster-emu-test' --system --decoder '$build/a2dp_decode/bluecaster_decode' \\
         --out /run/out "\$@" 2>&1 || echo failed >> /run/out/failed
 }
-run ${*:-'usb-voice/*' 'hci-socket/*'}
+run ${*:-'usb/*' 'hci-socket/*'}
 if [ -z '$*' ]; then
     mount -t tmpfs local /usr/local
     sh '$repo/packaging/linux/install-helper.sh' '$target/release/bluecaster-hci-open' 2>&1 \\

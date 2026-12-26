@@ -2,12 +2,15 @@ use std::path::PathBuf;
 
 use bluecaster_emu_host::{Address, IoCapability, PairingRules};
 
+use crate::usb::Choice;
+
 pub const USAGE: &str = "\
-bluecaster-emu-peer --transport tcp:HOST:PORT|usbip:HOST:PORT [options]
+bluecaster-emu-peer --transport tcp:HOST:PORT|usbip:HOST:PORT|usb:ADAPTER [options]
 
   --transport tcp:HOST:PORT    a virtual adapter of bluecaster-emu
   --transport usbip:HOST:PORT  the virtual adapter BlueCaster shares its own through (--shared-radio-emu); the peer
                                stands in for the operating system
+  --transport usb:ADAPTER      a real Bluetooth adapter: its number, from 0, or its USB ID, such as 0a12:0001
   --pc ADDRESS                 the device under test, for commands that name no address
   --name NAME                  the name others see
   --le-name NAME               the name in LE advertisements
@@ -30,6 +33,7 @@ pub const TOKEN_VARIABLE: &str = "BLUECASTER_PEER_TOKEN";
 pub enum Link {
     Tcp(String),
     UsbIp(String),
+    Usb(Choice),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,7 +82,11 @@ pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, Str
                     // As the Python peer calls it
                     Some(("tcp" | "tcp-client", address)) => Link::Tcp(address.into()),
                     Some(("usbip", address)) => Link::UsbIp(address.into()),
-                    _ => return Err(format!("{}: expected tcp:HOST:PORT or usbip:HOST:PORT", parsed.transport)),
+                    Some(("usb", adapter)) => Link::Usb(adapter.parse()?),
+                    _ => {
+                        let kinds = "tcp:HOST:PORT, usbip:HOST:PORT or usb:ADAPTER";
+                        return Err(format!("{}: expected {kinds}", parsed.transport));
+                    }
                 };
             }
             "--pc" => parsed.pc = Some(value()?.parse()?),
@@ -132,7 +140,9 @@ mod tests {
         assert_eq!(link("--transport tcp:127.0.0.1:9002"), Ok(Link::Tcp("127.0.0.1:9002".into())));
         assert_eq!(link("--transport tcp-client:[::1]:1"), Ok(Link::Tcp("[::1]:1".into())));
         assert_eq!(link("--transport usbip:127.0.0.1:3240"), Ok(Link::UsbIp("127.0.0.1:3240".into())));
-        assert!(link("--transport usb:0").is_err());
+        assert_eq!(link("--transport usb:0"), Ok(Link::Usb(Choice::Number(0))));
+        assert!(link("--transport usb:").is_err());
+        assert!(link("--transport serial:COM3").is_err());
         assert!(of("").is_err());
         assert_eq!(of("--help"), Ok(None));
     }

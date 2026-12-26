@@ -46,6 +46,9 @@ pub enum SystemCase {
         /// Two in a row of every this many transfers to the system get lost
         lose: Option<u32>,
     },
+    /// Two debug peers, one with a USB adapter, taken from the system's
+    /// driver
+    Peer,
     Hci(HciCase, Helper),
     Share(ShareCase, Helper),
 }
@@ -119,11 +122,13 @@ pub enum ShareCase {
 mod linux {
     use std::collections::BTreeSet;
     use std::path::Path;
+    use std::time::Duration;
 
-    use super::usb::PORT_FOLDER;
+    use super::usb::{ID, Kind, PORT_FOLDER, UsbAdapter};
     use super::{SystemCase, hci, share, voice};
     use crate::os::is_root;
-    use crate::process::Command;
+    use crate::peer::cases::push_over;
+    use crate::process::{Command, wait_for};
     use crate::stage::{Outcome, Stage};
 
     /// The system's controllers
@@ -138,6 +143,10 @@ mod linux {
                 load(stage, &["vhci-hcd"])?;
                 voice::run(stage, &call, driver, lose)
             }
+            SystemCase::Peer => {
+                load(stage, &["bluetooth", "btusb", "vhci-hcd"])?;
+                peer(stage)
+            }
             SystemCase::Hci(case, helper) => {
                 load(stage, &["bluetooth", "btusb", "vhci-hcd"])?;
                 hci::run(stage, case, helper)
@@ -147,6 +156,21 @@ mod linux {
                 share::run(stage, case, helper)
             }
         }
+    }
+
+    fn peer(stage: &Stage) -> Result<Outcome, String> {
+        let mut adapter = None;
+        let mut outcome = push_over(stage, 0, |port| {
+            adapter = Some(UsbAdapter::plug_in(port, Kind::default())?);
+            // The driver sets it up
+            std::thread::sleep(Duration::from_secs(3));
+            Ok(format!("usb:{ID}"))
+        })?;
+        let back = wait_for(Duration::from_secs(5), || (!controllers().is_empty()).then_some(()));
+        if back.is_none() {
+            outcome.failures.push("the system's driver did not get the adapter back".into());
+        }
+        Ok(outcome)
     }
 
     /// Loads kernel modules. One may be built in, or missing: then something

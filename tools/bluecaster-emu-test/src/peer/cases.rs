@@ -188,7 +188,7 @@ pub(crate) fn start(
         stage.python("debug_peer.py", name, port, &args)?
     } else {
         let link = link.ok_or("the debug peer needs an adapter")?;
-        let link = if link.starts_with("usbip:") { link.to_string() } else { format!("tcp:{link}") };
+        let link = if link.starts_with("usb") { link.to_string() } else { format!("tcp:{link}") };
         stage.peer(name, &link, &args)?
     };
     let control = regex(r"control=(\S+)").captures(&ready).ok_or(format!("no control port in \"{ready}\""))?;
@@ -288,9 +288,18 @@ fn unit(stage: &Stage) -> Result<Outcome, String> {
 }
 
 fn push(stage: &Stage, port: u16) -> Result<Outcome, String> {
+    push_over(stage, port, |port| Ok(local(port)))
+}
+
+/// `way`: called with the port of the sender's adapter, the sender's way to it
+pub(crate) fn push_over(
+    stage: &Stage,
+    port: u16,
+    way: impl FnOnce(u16) -> Result<String, String>,
+) -> Result<Outcome, String> {
     // The sender has BlueCaster's place
     let Device { mut programs, client: to_receiver, port } = device_beside(stage, "receiver", port)?;
-    let (sender, to_sender) = start(stage, "sender", port, Some(&local(port)), &[])?;
+    let (sender, to_sender) = start(stage, "sender", port, Some(&way(port)?), &[])?;
     programs.insert(0, sender);
     let mut failures = Vec::new();
     let clients = BTreeMap::from([("receiver", &to_receiver), ("sender", &to_sender)]);
@@ -312,6 +321,12 @@ fn push(stage: &Stage, port: u16) -> Result<Outcome, String> {
     }
     if names(&folder) != ["received"] {
         failures.push("a file was written outside the directory".to_string());
+    }
+    // The way a peer gives its adapter back
+    to_sender.run("quit", json!({}))?;
+    let exit = programs[0].finish(Duration::from_secs(10));
+    if !exit.ok() {
+        failures.push(format!("the sender ended with {exit}"));
     }
     programs.iter_mut().for_each(Running::stop);
     let bytes: u64 = files.iter().filter_map(|f| f["size"].as_u64()).sum();
