@@ -7,7 +7,7 @@ use std::net::TcpStream;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bluecaster_emu_host::runtime::Runtime;
 use bluecaster_emu_host::{Address, Reply};
@@ -47,6 +47,12 @@ pub enum Job {
         of: Address,
         reason: u8,
     },
+    /// They speak for as long as this voice link is up
+    Speak {
+        voice: u16,
+    },
+    /// What came over voice links, once a second
+    ReportVoice,
     /// What they do with links by themselves
     Own(OwnJob),
 }
@@ -158,9 +164,31 @@ fn work(job: Job, runtime: &Runtime<Headset>, adapters: &Adapters) -> Result<(),
             let rule = json!({"kind": "le_encryption_fails", "reason": reason, "ends_link": true, "times": 1});
             adapters.install(&of.to_string(), rule)?;
         }
+        Job::Speak { voice } => speak(runtime, voice),
+        Job::ReportVoice => {
+            const EVERY: Duration = Duration::from_secs(1);
+            while runtime.lost().is_none() {
+                sleep(EVERY);
+                runtime.with(|headset, _| headset.report_voice());
+            }
+        }
         Job::Own(job) => links::work(job, runtime, adapters)?,
     }
     Ok(())
+}
+
+/// The microphone keeps the pace of the link by a clock of its own. A thread
+/// that woke up late catches up, and waits while the controller has no room:
+/// the headphones' controller would drop a packet, and the tone would jump.
+fn speak(runtime: &Runtime<Headset>, voice: u16) {
+    let mut due = Instant::now();
+    while let Some(next) = runtime.with(|headset, host| headset.speak(host, voice)) {
+        if next.waits {
+            due = Instant::now();
+        }
+        due += next.after;
+        sleep(due.saturating_duration_since(Instant::now()));
+    }
 }
 
 fn open_channel(runtime: &Runtime<Headset>, link: u16, psm: u16) {

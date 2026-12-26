@@ -597,6 +597,12 @@ impl Application for Peer {
             Event::LinkKeyMade { .. } => {}
             // It takes no streams
             Event::IsoAsked { .. } | Event::IsoUp { .. } | Event::IsoDown { .. } | Event::IsoData { .. } => {}
+            // ... and refuses voice
+            Event::VoiceAsked { .. }
+            | Event::VoiceUp { .. }
+            | Event::VoiceFailed { .. }
+            | Event::VoiceDown { .. }
+            | Event::VoiceData { .. } => {}
             Event::Problem(problem) => self.event("problem", json!({"error": problem})),
             // Not asked for here
             Event::ChannelRequested(_) | Event::CloseHeld(_) | Event::Searched(_) | Event::EarlySent { .. } => {}

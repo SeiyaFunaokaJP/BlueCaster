@@ -2,7 +2,7 @@
 
 use bluecaster_emu_host::sdp::{Element, Record, attribute, uuid};
 
-use crate::description::DeviceId;
+use crate::description::{DeviceId, VoiceCodec};
 
 const AUDIO_SINK: u16 = 0x110B;
 const ADVANCED_AUDIO: u16 = 0x110D;
@@ -58,12 +58,14 @@ pub fn commanded() -> Record {
 }
 
 /// HFP 1.8
-pub fn hands_free(channel: u8) -> Record {
+pub fn hands_free(channel: u8, codec: VoiceCodec) -> Record {
     const VOLUME: u16 = 1 << 4;
+    const WIDE_BAND: u16 = 1 << 5;
+    let wide_band = if codec == VoiceCodec::Cvsd { 0 } else { WIDE_BAND };
     let mut record = serial(Element::Uuid(HANDS_FREE), channel);
     record.insert(attribute::SERVICE_CLASSES, list([Element::Uuid(HANDS_FREE), Element::Uuid(GENERIC_AUDIO)]));
     record.insert(attribute::PROFILES, list([list([Element::Uuid(HANDS_FREE), Element::U16(0x0108)])]));
-    record.insert(SUPPORTED_FEATURES, Element::U16(VOLUME));
+    record.insert(SUPPORTED_FEATURES, Element::U16(VOLUME | wide_band));
     record
 }
 

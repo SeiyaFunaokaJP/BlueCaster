@@ -10,7 +10,7 @@
 //! - [`avdtp`]: their side of AVDTP; [`media`]: the packets that arrive
 //! - [`records`]: their SDP records; [`low_energy`]: their LE side
 //! - [`earbuds`]: the protocols of the makers' apps; [`tozo`]: the one over LE
-//! - [`buttons`]: AVRCP; [`hands_free`]: HFP without voice
+//! - [`buttons`]: AVRCP; [`hands_free`]: HFP, and its [`voice`]
 //! - [`headset`]: all of it on a host; [`jobs`]: what happens later
 //! - [`links`]: what they do with links and A2DP by themselves
 //!
@@ -35,3 +35,5 @@ pub mod media;
 pub mod phone;
 pub mod records;
 pub mod tozo;
+pub mod voice;
+mod voice_frames;

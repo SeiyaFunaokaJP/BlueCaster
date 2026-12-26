@@ -30,6 +30,7 @@ const POWERED_OFF: u8 = 0x15;
 const DISCONNECT: u16 = 0x0406;
 const CREATE_CONNECTION: u16 = 0x0405;
 const SWITCH_ROLE: u16 = 0x080B;
+const WRITE_LINK_POLICY: u16 = 0x080D;
 const READ_REMOTE_VERSION: u16 = 0x041D;
 const READ_FAILED_CONTACT_COUNTER: u16 = 0x1401;
 const ENCRYPTION_CHANGE: u8 = 0x08;
@@ -132,6 +133,8 @@ pub fn prepare(runtime: &Runtime<Headset>, adapters: &Adapters) -> Result<(), St
     rule(late > 0.0, json!({"kind": "late_outcome", "opcode": DISCONNECT, "by": late}))?;
     let late = pc.encryption_told_late.unwrap_or_default();
     rule(late > 0.0, json!({"kind": "late_event", "event": ENCRYPTION_CHANGE, "by": late}))?;
+    let late = pc.link_policy_late.unwrap_or_default();
+    rule(late > 0.0, json!({"kind": "late_answer", "opcode": WRITE_LINK_POLICY, "by": late}))?;
     let already_exists = 0x0B;
     let crossing = json!({"kind": "refused", "opcode": CREATE_CONNECTION, "status": already_exists, "times": 1});
     let crossing = rule(pc.pages_cross, crossing)?;
