@@ -46,6 +46,7 @@ free port. These options apply to the preceding `--controller`:
 | `--le-buffers BYTES PACKETS` | Sets the adapter's buffers for LE data. The default is `251 8`. With `0 0`, LE and BR/EDR share the same buffers. |
 | `--le-iso-buffers BYTES PACKETS` | The adapter supports LE Audio streams and has these buffers for their data. Without this option, the adapter does not support LE Audio streams. |
 | `--le-iso-delay MS` | How long a buffer for LE Audio data stays occupied after the data is sent. The default is 0. The flush timeout that the adapter reports includes this delay. |
+| `--sco-buffers BYTES PACKETS` | The adapter supports voice connections (SCO and eSCO) and has these buffers for their data. Without this option, the adapter does not support voice. |
 | `--company ID` | Sets the maker of the adapter's chip, as a Bluetooth company ID. The default is `0xFFFF`. |
 | `--link-quality N` | Sets the link quality that the adapter reports, from 0 to 255. The default is 255. |
 
@@ -96,6 +97,10 @@ The `le` field in the state of a controller is `null` without LE. Otherwise
 it lists the LE connections and LE Audio streams, and shows whether the
 controller is advertising, scanning or connecting.
 
+The `voice` field lists the voice connections, with their type, air mode,
+interval in slots and used buffers. The events `sync_up` and `sync_down` report
+when a voice connection starts and ends.
+
 `controller` is a number, starting at 0, or a Bluetooth address. Times are in
 seconds. `times` limits how many times a rule applies, and `lasts` limits how
 long the rule stays active.
@@ -135,6 +140,7 @@ A test in `tools/bt-virtual-controller/tests` covers each of these:
 | Data in both directions, role switch, sniff mode, link policy, supervision timeout, link quality, remote features and version | `connection.rs` |
 | Just Works, numeric comparison, passkey entry, link keys, encryption and key size, Secure Connections | `security.rs` |
 | Every BR/EDR fault, full buffers and flushing | `faults.rs` |
+| Voice: the original and the enhanced commands, SCO and eSCO, negotiation, refusal, collisions and timeouts, changed connections, data in both directions, both kinds of flow control, the end of a connection and of its link | `voice.rs` |
 | LE advertising and scanning, legacy and extended: every advertising type, scan responses, data in several reports, duplicate filter, accept list, time limits | `le_advertising.rs` |
 | LE connections: every combination of advertising and initiating commands, accept list, cancel, connection parameters, data length, PHYs, separate and shared buffers, both transports at once | `le_connection.rs` |
 | Private addresses that the controller creates and resolves, network and device privacy | `le_connection.rs` |
@@ -144,6 +150,21 @@ A test in `tools/bt-virtual-controller/tests` covers each of these:
 A host must not mix legacy and extended advertising commands between two
 resets. The controllers reject whichever kind comes second with "Command
 Disallowed", as some real adapters do.
+
+### Voice
+
+A voice connection uses a packet type, interval and retransmission window that
+both hosts allow. With the parameter sets of the Hands-Free Profile, S4 and T2
+result in a 2-EV3 connection with 60 bytes every 7.5 ms.
+
+The controller sends voice data at that pace, counted in bytes. For CVSD, the
+host sends 16-bit samples, so one interval carries 120 bytes of samples. After
+a stall of more than 100 ms, the controller does not catch up.
+
+If the host turned on synchronous flow control, the controller sends it Number
+Of Completed Packets events. One packet too many causes a Data Buffer Overflow
+event. Otherwise, when the buffers are full, the controller drops the oldest
+packet and counts it in `sco_dropped`.
 
 ### LE Audio data
 
@@ -171,6 +192,11 @@ ordinary waits can end up to 16 ms late.
 - **Radio.** There is no packet loss, no bandwidth limit and no air time. A
   buffer is free as soon as the peer has the packet. Sniff mode changes the
   reported mode, but not the timing.
+- **Voice.** Data always arrives without errors. If a host sends nothing, its
+  peer receives nothing. A real controller would deliver silence instead. The
+  controllers do not convert audio, so both hosts must use the same format. Two
+  controllers can have only one voice connection with each other. A-law, µ-law,
+  different data rates per direction and the PCM interface are not supported.
 - **LE timing.** A scanning controller hears every advertisement, whatever its
   scan window. Advertisements are sent exactly at the shortest interval the
   host allows. New connection parameters, data lengths and PHYs apply at once.
@@ -186,9 +212,8 @@ ordinary waits can end up to 16 ms late.
   link at once. Real peers notice only at the supervision timeout.
 - **Crossed pages.** When both sides page each other, the page from the higher
   address always wins. In reality, chance decides.
-- **Not implemented:** SCO, eSCO, PIN pairing, out-of-band pairing,
-  QoS, stored link keys, flow control from controller to host, and vendor
-  commands.
+- **Not implemented:** PIN pairing, out-of-band pairing, QoS, stored link keys,
+  flow control from controller to host, and vendor commands.
 - **Not implemented in LE:** periodic advertising, broadcast isochronous
   streams (BIG), the ISO test modes, the coded PHY, anonymous
   advertising, scans that repeat periodically, the extended scanner filter
@@ -198,9 +223,8 @@ ordinary waits can end up to 16 ms late.
 
 Unknown commands get Command Complete with "Unknown HCI Command".
 
-To add SCO or periodic advertising, add its messages in `message.rs` and
-a module for its commands in `controller/` or `controller/le/`. SCO also needs
-its packet type in `Link::from_host`.
+To add periodic advertising, add its messages in `message.rs` and a module for
+its commands in `controller/le/`.
 
 ## Plan for replacing Python
 
@@ -212,7 +236,7 @@ checks.
    [Porting status](emu-test-dev.md#porting-status)).
 3. Peers for keyboards, mice, gamepads and Object Push.
 4. A2DP peers: headphones, phones and earbuds with vendor protocols.
-5. SCO in the controllers, and hands-free peers.
+5. SCO in the controllers, and hands-free peers (done).
 6. LE peers: pairing, cross-transport keys, a GATT server and hearing aids.
    The controllers already support LE.
 7. ISO in the controllers for LE Audio (done) and Auracast.
