@@ -6,6 +6,8 @@
 
 mod ascs;
 mod headset;
+mod microphone;
+mod roles;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -19,6 +21,8 @@ use bluecaster_emu_host::{Host, KeyRefusal, transport};
 
 use ascs::Refused;
 use headset::{Description, Headset, Later};
+use microphone::{HZ_16000, HZ_32000};
+use roles::Gaming;
 
 const USAGE: &str = "\
 bluecaster-emu-le-headset --transport tcp:HOST:PORT [options]
@@ -29,8 +33,14 @@ bluecaster-emu-le-headset --transport tcp:HOST:PORT [options]
   --endpoints N              how many streams it takes (default: 2)
   --channels N[,N]           how many channels a stream may have (default: 1,2)
   --game-codec               lists the codec of Game Mode, too
+  --microphone HZ[,HZ]       has a microphone, which sends a tone: 16000, 32000
+  --tmap-role BITS           what it is for (default: 0x0008, it plays media)
+  --gmap-role BITS           ... in games
+  --game-features BITS       what it can do as a game terminal, with --gmap-role
+  --read-roles               asks the client what it is for
   --privacy                  advertises with private addresses, a new one after each link
   --targeted                 asks known devices to connect
+  --contexts BITS            what it takes audio for (default: 0x000f)
   --contexts-after SECONDS   takes no audio until this long after the first connection
   --refuse-enable WHICH      all, game or short-frames: these streams cannot be enabled
   --release-waits            a released stream stays until its isochronous stream is gone
@@ -55,6 +65,16 @@ fn number<T: std::str::FromStr>(text: &str) -> Result<T, String> {
     text.parse().map_err(|_| format!("{text}: not a number it takes"))
 }
 
+/// Bits in hexadecimal, with 0x
+fn bits(text: &str) -> Result<u16, String> {
+    let digits = text.strip_prefix("0x").and_then(|digits| u16::from_str_radix(digits, 16).ok());
+    digits.ok_or_else(|| format!("{text}: expected 0x and hexadecimal digits"))
+}
+
+fn byte(text: &str) -> Result<u8, String> {
+    bits(text)?.try_into().map_err(|_| format!("{text}: more than 8 bits"))
+}
+
 fn seconds(text: &str) -> Result<Duration, String> {
     Duration::try_from_secs_f64(number(text)?).map_err(|e| format!("{text}: {e}"))
 }
@@ -67,22 +87,8 @@ fn percent(text: &str) -> Result<u8, String> {
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String> {
     let mut transport = None;
     let (mut capture, mut capture_after_links) = (None, 0);
-    let mut d = Description {
-        name: "BlueCaster LE".into(),
-        locations: 3,
-        endpoints: 2,
-        channel_counts: vec![1, 2],
-        game_codec: false,
-        privacy: false,
-        targeted: false,
-        refused: None,
-        release_waits: false,
-        contexts_after: None,
-        drops_after: None,
-        reencryption: None,
-        battery: None,
-        battery_change: None,
-    };
+    let mut d = Description::default();
+    let mut features = None;
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg}: a value is missing"));
         match arg.as_str() {
@@ -102,6 +108,19 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
                 }
             }
             "--game-codec" => d.game_codec = true,
+            "--microphone" => {
+                let rate = |hz: &str| match hz {
+                    "16000" => Ok(HZ_16000),
+                    "32000" => Ok(HZ_32000),
+                    _ => Err(format!("{hz}: expected 16000 or 32000")),
+                };
+                d.microphone = value()?.split(',').map(rate).collect::<Result<_, _>>()?;
+            }
+            "--tmap-role" => d.tmap_role = bits(&value()?)?,
+            "--gmap-role" => d.gaming = Some(Gaming { role: byte(&value()?)?, features: 0 }),
+            "--game-features" => features = Some(byte(&value()?)?),
+            "--read-roles" => d.reads_roles = true,
+            "--contexts" => d.contexts = bits(&value()?)?,
             "--privacy" => d.privacy = true,
             "--targeted" => d.targeted = true,
             "--contexts-after" => d.contexts_after = Some(seconds(&value()?)?),
@@ -133,6 +152,9 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
             _ => return Err(format!("{arg}: unknown argument")),
         }
     }
+    if let Some(features) = features {
+        d.gaming.as_mut().ok_or("--game-features needs --gmap-role")?.features = features;
+    }
     let transport = transport.ok_or("no --transport given")?;
     Ok(Some(Args { transport, description: d, capture, capture_after_links }))
 }
@@ -144,6 +166,7 @@ fn run(args: Args) -> Result<(), String> {
     let link = transport::tcp(&args.transport).map_err(|e| format!("{}: {e}", args.transport))?;
     let host = Host::new(args.description.config(), KeyStore::in_memory());
     let (sender, put_off) = channel();
+    let name = args.description.name.clone();
     let runtime = Runtime::start(link, host, Headset::new(args.description, sender), capture)?;
     let address = runtime.with(Headset::turn_on);
     println!("READY tcp:{} address={address}", args.transport);
@@ -156,7 +179,16 @@ fn run(args: Args) -> Result<(), String> {
             Ok((after, what)) => due.push((Instant::now() + after, what)),
             Err(RecvTimeoutError::Timeout) => {
                 let (_, what) = due.remove(0);
-                runtime.with(|headset, host| headset.act(host, what));
+                match what {
+                    Later::ReadRoles(link) => {
+                        let (runtime, name) = (runtime.clone(), name.clone());
+                        std::thread::spawn(move || match roles::read(&runtime, link) {
+                            Ok(lines) => lines.iter().for_each(|line| println!("{name}: {line}")),
+                            Err(e) => println!("{name}: problem: reading the roles of the client: {e}"),
+                        });
+                    }
+                    what => runtime.with(|headset, host| headset.act(host, what)),
+                }
             }
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
         }
@@ -192,6 +224,11 @@ mod tests {
         let Args { transport, description: d, .. } = args.unwrap().unwrap();
         assert_eq!((transport.as_str(), d.locations, d.endpoints, d.channel_counts), ("x", 1, 1, vec![1]));
         assert_eq!((d.battery_change, d.refused), (Some((Duration::from_secs(4), 55)), Some(Refused::Game)));
+        let games =
+            "--transport tcp:x --gmap-role 0x02 --game-features 0x3C --microphone 16000,32000 --contexts 0x0006";
+        let Args { description: d, .. } = of(games).unwrap().unwrap();
+        assert_eq!((d.gaming, d.contexts), (Some(Gaming { role: 2, features: 0x3C }), 6));
+        assert_eq!(d.microphone, [HZ_16000, HZ_32000]);
         assert!(of("--help").unwrap().is_none());
         for wrong in [
             "",
@@ -199,6 +236,10 @@ mod tests {
             "--transport tcp:x --channels 0",
             "--transport tcp:x --contexts-after -1",
             "--transport tcp:x --battery 101",
+            "--transport tcp:x --microphone 48000",
+            "--transport tcp:x --contexts 6",
+            "--transport tcp:x --gmap-role 0x100",
+            "--transport tcp:x --game-features 0x3C",
             "--transport tcp:x --reencryption never",
         ] {
             assert!(of(wrong).is_err(), "{wrong}");
