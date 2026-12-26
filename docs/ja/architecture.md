@@ -154,7 +154,7 @@ BlueCaster 独自のスタック（`bt-stack-host`）も、同じ USB トラン�
 - **非対応**: 音声リンク。カーネルはパケットを受け付けますが、アダプターには送りません。
 - **返却**: ソケットが閉じると、クラッシュの後でも、カーネルがコントローラーをオフの状態でシステムに返します。通常の終了では、BlueCaster が先にコントローラーをリセットします。クラッシュの後は、コントローラーが再びオンになるまで、接続中のヘッドホンは接続されたままです。
 
-`tools/emu/hci_socket_test.py` は、カーネル内の仮想 USB アダプターでこの経路をテストします。`tools/emu/usb_voice_test.py` は、同じ仮想アダプターを使って usbfs 経由の音声リンクをテストします。
+`bluecaster-emu-test` のテストグループ `hci-socket` は、カーネル内の仮想 USB アダプターでこの経路をテストします。グループ `usb` は、同じ仮想アダプターを使って usbfs 経由の音声リンクをテストします。
 
 ### 2 つの経路の選択（Linux） {#choosing-between-the-two-paths-linux}
 
@@ -259,7 +259,7 @@ OS を呼び出すコードは、その機能を受け持つ層に置きます�
 | `crates/stack` | `bt-engine` | BlueCaster 独自のスタックの状態機械。I/O、スレッド、時計は持たない: HCI、ACL リンク、L2CAP、SDP、AVDTP ソースとシンク、AVRCP、RFCOMM、HFP、HID ホスト、LE（GATT クライアント、ペアリング、ISO ストリームを含む） |
 | `crates/stack` | `bt-proto` | `bt-engine` のために Bluetooth のパケットを組み立て、解析する: HCI、L2CAP、SDP、AVDTP、AVRCP、RFCOMM、HFP、ATT、SMP、RTP。状態は持たない |
 | `crates/transport` | `bt-hci` | スタックと HCI トランスポートの間の取り決め: パケット、USB のコントロール要求、スタックへ戻る経路。HCI キャプチャ（`.pklg`） |
-| `crates/transport` | `hci-transport` | HCI over USB（"H2"。`nusb` を使用: WinUSB、macOS では IOKit、Linux では usbfs。または BlueCaster 独自の Windows ドライバーを使用）、仮想コントローラー（`tools/emu`）への H4 over TCP、Linux では `bluecaster-hci-open` が開く生のソケット上の HCI。アダプターをシステム自身の Bluetooth スタックと共有する機能もある（`shared`、実験的） |
+| `crates/transport` | `hci-transport` | HCI over USB（"H2"。`nusb` を使用: WinUSB、macOS では IOKit、Linux では usbfs。または BlueCaster 独自の Windows ドライバーを使用）、仮想コントローラー（`tools/bluecaster-emu`）への H4 over TCP、Linux では `bluecaster-hci-open` が開く生のソケット上の HCI。アダプターをシステム自身の Bluetooth スタックと共有する機能もある（`shared`、実験的） |
 | `crates/transport` | `bt-chips` | HCI の初期化前のコントローラーの準備: チップのローダー（`bringup`）、ファームウェアの検索、チップのプローブとチップスクリプト、チップの検出 |
 | `crates/transport` | `hci-socket-sys` | カーネルの Bluetooth ドライバーからコントローラーを引き継ぐ Linux のシステムコール: ソケットを開く、コントローラーをオフにする、バインドする。`bluecaster-hci-open` だけが使う |
 | `crates/transport` | `hci-open-proto` | コアが `bluecaster-hci-open` に渡す引数と、ヘルパーの応答 |

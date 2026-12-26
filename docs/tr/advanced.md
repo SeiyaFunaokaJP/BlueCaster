@@ -740,7 +740,7 @@ Bu anahtarlara sahip olan herkes cihazın kimliğine bürünebilir. Anahtarları
 
 - Kodlayıcı, [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) projesinin saf Rust ile yazılmış aptX Adaptive kodlayıcısıdır (MIT).
 - Kaynak proje kodlayıcıyı, sayısal tabloları yasal yollarla edinilmiş ticari Qualcomm ikili dosyalarından ve havadan alınan yakalamalardan yeniden oluşturulmuş bir temiz oda (clean-room) uygulaması olarak tanımlar. Hiçbir Qualcomm kodu, SDK'sı veya ikili dosyası dahil değildir (bkz. [Lisanslar](licenses)).
-- aptX Adaptive birim testlerini, kaynak projenin bit düzeyinde birebir test paketini ve sanal Bluetooth alıcısına (`tools/emu`) karşı uçtan uca testi geçer.
+- aptX Adaptive birim testlerini, kaynak projenin bit düzeyinde birebir test paketini ve sanal Bluetooth alıcısına (`tools/bluecaster-emu-test`) karşı uçtan uca testi geçer.
 - Uçtan uca test RTP başlığını, paket boyutlarını ve çerçeve türlerini denetler. Açık bir kod çözücü olmadığından ses çözülmez.
 - Kaynak proje, kodlayıcının Linux / PipeWire üzerinde Bose QuietComfort Ultra (1. nesil) ve B&W Px7 S2e ile 48 kHz'de, Yüksek ve Düşük gecikme modlarında çalıştığını bildiriyor.
 
@@ -761,11 +761,11 @@ Bu anahtarlara sahip olan herkes cihazın kimliğine bürünebilir. Anahtarları
 | `bluecaster-core --cli` (komut satırı) | ✅ (gerçek donanımda henüz denenmedi) | ✅ | Deneysel, henüz sürüm yok (bkz. [Linux](setup#linux)) |
 | [Kaynaktan derleme](building) | ✅ (Rust, Visual Studio 2022+) | ✅ (Rust, Visual Studio 2022+) | Yalnızca komut satırı (bkz. [Linux'ta derleme](building#linux)) |
 | `bluecaster_decode` (akış denetleyicisi) | ✅ | ✅ | ✅ |
-| Uçtan uca test `tools/emu/run_test.py` | ✅ | ✅ | ✅ (bazı testler Windows gerektirir) |
-| Sanal bağdaştırıcı `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
+| Uçtan uca test `tools/bluecaster-emu-test` | ✅ | ✅ | ✅ (bazı testler Windows gerektirir) |
+| Sanal bağdaştırıcı `bluecaster-emu --controller vhci` | ❌ | ❌ | ✅ |
 | [Ölçüm alıcısı](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
 
-- Linux araçları Python 3.11 veya sonraki bir sürümü gerektirir (Ubuntu 26.04'te doğrulandı).
+- Ölçüm alıcısı Python 3.11 veya sonraki bir sürümü gerektirir (Ubuntu 26.04'te doğrulandı).
 - `setup.sh`, Ubuntu / Debian için hazırlanmıştır. Diğer dağıtımlarda paketlerin elle yüklenmesi gerekir.
 - macOS için henüz bir sürüm yayımlanmadı. Uygulamayı kaynaktan derleyebilirsiniz (bkz. [Derleme](building#macos)).
 
@@ -784,7 +784,7 @@ Bu anahtarlara sahip olan herkes cihazın kimliğine bürünebilir. Anahtarları
 | Ne | Kurulum | Codec'ler | Sonuç |
 |:--|:--|:--|:--|
 | Ölçüm alıcısı [`tools/linux_sink`](#receiver) | TP-Link UB500 → Ubuntu 26.04 (Intel AX201), kablosuz | SBC, AAC, aptX, aptX HD, aptX LL, LDAC | ✅ Kayıpsız alındı |
-| Sanal bağlantı `tools/emu` (Bumble) | Radyo yok | Tüm codec'ler ve LE Audio | ✅ Uçtan uca test geçiyor |
+| Sanal bağlantı `tools/bluecaster-emu` | Radyo yok | Tüm codec'ler ve LE Audio | ✅ Uçtan uca test geçiyor |
 
 ## Tüm seçenekler {#all-options}
 

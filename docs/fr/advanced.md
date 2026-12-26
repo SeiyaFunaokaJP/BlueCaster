@@ -740,7 +740,7 @@ Toute personne qui possède ces clés peut se faire passer pour l'appareil. Ne l
 
 - L'encodeur est l'encodeur aptX Adaptive en Rust pur d'[AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) (MIT).
 - L'amont le décrit comme une réimplémentation en salle blanche dont les tables numériques ont été reconstituées à partir de binaires Qualcomm distribués, obtenus légalement, et de captures radio. Aucun code, SDK ni binaire de Qualcomm n'est inclus (voir [Licences](licenses)).
-- L'aptX Adaptive réussit les tests unitaires, la suite de tests bit à bit de l'amont et le test de bout en bout avec le récepteur Bluetooth virtuel (`tools/emu`).
+- L'aptX Adaptive réussit les tests unitaires, la suite de tests bit à bit de l'amont et le test de bout en bout avec le récepteur Bluetooth virtuel (`tools/bluecaster-emu-test`).
 - Le test de bout en bout vérifie l'en-tête RTP, la taille des paquets et les types de trames. L'audio n'est pas décodé, faute de décodeur ouvert.
 - L'amont indique que l'encodeur fonctionne sous Linux / PipeWire avec les Bose QuietComfort Ultra (1re génération) et B&W Px7 S2e à 48 kHz, en Haute et en Faible latence.
 
@@ -761,11 +761,11 @@ Toute personne qui possède ces clés peut se faire passer pour l'appareil. Ne l
 | `bluecaster-core --cli` (ligne de commande) | ✅ (pas encore essayé sur du vrai matériel) | ✅ | Expérimental, pas encore de version publiée (voir [Linux](setup#linux)) |
 | [Compilation depuis les sources](building) | ✅ (Rust, Visual Studio 2022+) | ✅ (Rust, Visual Studio 2022+) | Ligne de commande uniquement (voir [Compiler sous Linux](building#linux)) |
 | `bluecaster_decode` (vérificateur de flux) | ✅ | ✅ | ✅ |
-| Test de bout en bout `tools/emu/run_test.py` | ✅ | ✅ | ✅ (certains cas nécessitent Windows) |
-| Adaptateur virtuel `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
+| Test de bout en bout `tools/bluecaster-emu-test` | ✅ | ✅ | ✅ (certains cas nécessitent Windows) |
+| Adaptateur virtuel `bluecaster-emu --controller vhci` | ❌ | ❌ | ✅ |
 | [Récepteur de mesure](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
 
-- Les outils Linux nécessitent Python 3.11 ou ultérieur (vérifié sur Ubuntu 26.04).
+- Le récepteur de mesure nécessite Python 3.11 ou ultérieur (vérifié sur Ubuntu 26.04).
 - `setup.sh` cible Ubuntu / Debian. Sur les autres distributions, installez les paquets à la main.
 - Aucune version n'est encore publiée pour macOS. Vous pouvez compiler l'application depuis les sources (voir [Compilation](building#macos)).
 
@@ -784,7 +784,7 @@ Toute personne qui possède ces clés peut se faire passer pour l'appareil. Ne l
 | Quoi | Configuration | Codecs | Résultat |
 |:--|:--|:--|:--|
 | Récepteur de mesure [`tools/linux_sink`](#receiver) | TP-Link UB500 → Ubuntu 26.04 (Intel AX201) par radio | SBC, AAC, aptX, aptX HD, aptX LL, LDAC | ✅ Reçu sans perte |
-| Liaison virtuelle `tools/emu` (Bumble) | Sans radio | Tous les codecs, et LE Audio | ✅ Le test de bout en bout réussit |
+| Liaison virtuelle `tools/bluecaster-emu` | Sans radio | Tous les codecs, et LE Audio | ✅ Le test de bout en bout réussit |
 
 ## Toutes les options {#all-options}
 

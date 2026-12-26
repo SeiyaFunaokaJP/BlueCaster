@@ -234,12 +234,13 @@ keep up, BlueCaster drops the oldest SDU, so the sound never falls behind.
 
 ## Testing
 
-```powershell
-python tools/emu/run_test.py --asha
+```
+target/release/bluecaster-emu-test "asha/*"
 ```
 
 This runs seven cases against emulated hearing aids
-(`tools/emu/emu_asha.py`):
+(`tools/bluecaster-emu-hearing-aid`). The [test runner note](emu-test-dev.md)
+explains how to build the programs. The cases are:
 
 - a pair
 - a single hearing aid

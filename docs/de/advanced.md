@@ -740,7 +740,7 @@ Wer diese Schlüssel hat, kann sich als das Gerät ausgeben. Geben Sie sie nicht
 
 - Der Encoder ist der rein in Rust geschriebene aptX-Adaptive-Encoder von [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) (MIT).
 - Das Originalprojekt beschreibt ihn als Clean-Room-Neuimplementierung, deren Zahlentabellen aus rechtmäßig erworbenen, ausgelieferten Qualcomm-Binärdateien und Funkmitschnitten rekonstruiert wurden. Code, SDK oder Binärdateien von Qualcomm sind nicht enthalten (siehe [Lizenzen](licenses)).
-- aptX Adaptive besteht die Unit-Tests, die bitgenaue Testsuite des Originalprojekts und den End-to-End-Test gegen die virtuelle Bluetooth-Senke (`tools/emu`).
+- aptX Adaptive besteht die Unit-Tests, die bitgenaue Testsuite des Originalprojekts und den End-to-End-Test gegen die virtuelle Bluetooth-Senke (`tools/bluecaster-emu-test`).
 - Der End-to-End-Test prüft den RTP-Header, die Paketgrößen und die Frame-Typen. Das Audio wird nicht dekodiert, da es keinen offenen Decoder gibt.
 - Laut dem Originalprojekt funktioniert der Encoder unter Linux / PipeWire mit Bose QuietComfort Ultra (1. Generation) und B&W Px7 S2e bei 48 kHz, in Hoch und Niedrige Latenz.
 
@@ -761,11 +761,11 @@ Wer diese Schlüssel hat, kann sich als das Gerät ausgeben. Geben Sie sie nicht
 | `bluecaster-core --cli` (Befehlszeile) | ✅ (noch nicht auf echter Hardware ausprobiert) | ✅ | Experimentell, noch keine Veröffentlichung (siehe [Linux](setup#linux)) |
 | [Aus dem Quellcode bauen](building) | ✅ (Rust, Visual Studio 2022+) | ✅ (Rust, Visual Studio 2022+) | Nur Befehlszeile (siehe [Unter Linux bauen](building#linux)) |
 | `bluecaster_decode` (Stream-Prüfer) | ✅ | ✅ | ✅ |
-| End-to-End-Test `tools/emu/run_test.py` | ✅ | ✅ | ✅ (einige Testfälle erfordern Windows) |
-| Virtueller Adapter `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
+| End-to-End-Test `tools/bluecaster-emu-test` | ✅ | ✅ | ✅ (einige Testfälle erfordern Windows) |
+| Virtueller Adapter `bluecaster-emu --controller vhci` | ❌ | ❌ | ✅ |
 | [Messender Empfänger](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
 
-- Die Linux-Werkzeuge erfordern Python 3.11 oder neuer (geprüft unter Ubuntu 26.04).
+- Der Messempfänger erfordert Python 3.11 oder neuer (geprüft unter Ubuntu 26.04).
 - `setup.sh` ist für Ubuntu / Debian gedacht. Unter anderen Distributionen müssen Sie die Pakete von Hand installieren.
 - Für macOS gibt es noch keine Veröffentlichung. Sie können die App aus dem Quellcode bauen (siehe [Bauen](building#macos)).
 
@@ -784,7 +784,7 @@ Wer diese Schlüssel hat, kann sich als das Gerät ausgeben. Geben Sie sie nicht
 | Was | Aufbau | Codecs | Ergebnis |
 |:--|:--|:--|:--|
 | Messender Empfänger [`tools/linux_sink`](#receiver) | TP-Link UB500 → Ubuntu 26.04 (Intel AX201) über Funk | SBC, AAC, aptX, aptX HD, aptX LL, LDAC | ✅ Ohne Verluste empfangen |
-| Virtuelle Verbindung `tools/emu` (Bumble) | Kein Funk | Jeder Codec und LE Audio | ✅ End-to-End-Test bestanden |
+| Virtuelle Verbindung `tools/bluecaster-emu` | Kein Funk | Jeder Codec und LE Audio | ✅ End-to-End-Test bestanden |
 
 ## Alle Optionen {#all-options}
 

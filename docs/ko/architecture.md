@@ -154,7 +154,7 @@ BlueCaster 자체 스택(`bt-stack-host`)도 같은 USB 전송 계층을 사용�
 - **지원되지 않음**: 음성 링크. 커널이 패킷을 받기는 하지만 어댑터로 보내지 않습니다.
 - **반환**: 소켓이 닫히면, 충돌 뒤라도 커널이 컨트롤러를 꺼진 상태로 시스템에 돌려줍니다. 정상 종료할 때는 BlueCaster가 먼저 컨트롤러를 재설정합니다. 충돌 뒤에는 컨트롤러를 다시 켤 때까지 연결된 헤드폰이 연결된 채로 남습니다.
 
-`tools/emu/hci_socket_test.py`가 커널의 가상 USB 어댑터로 이 경로를 테스트합니다. `tools/emu/usb_voice_test.py`는 같은 가상 어댑터로 usbfs를 통한 음성 링크를 테스트합니다.
+`bluecaster-emu-test`의 테스트 그룹 `hci-socket`이 커널의 가상 USB 어댑터로 이 경로를 테스트합니다. 그룹 `usb`는 같은 가상 어댑터로 usbfs를 통한 음성 링크를 테스트합니다.
 
 ### 두 경로 중 선택하기 (Linux) {#choosing-between-the-two-paths-linux}
 
@@ -259,7 +259,7 @@ flowchart LR
 | `crates/stack` | `bt-engine` | BlueCaster 자체 스택의 상태 머신. I/O, 스레드, 시계 없이 동작: HCI, ACL 링크, L2CAP, SDP, AVDTP 소스와 싱크, AVRCP, RFCOMM, HFP, HID 호스트, 그리고 GATT 클라이언트, 페어링, ISO 스트림을 포함한 LE |
 | `crates/stack` | `bt-proto` | `bt-engine`이 쓰는 Bluetooth 패킷의 인코딩과 해석: HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. 상태를 갖지 않음 |
 | `crates/transport` | `bt-hci` | 스택과 HCI 전송 계층 사이의 약속: 패킷, USB 제어 요청, 스택으로 돌아가는 경로, HCI 캡처(`.pklg`) |
-| `crates/transport` | `hci-transport` | USB를 통한 HCI("H2"): `nusb`(WinUSB, macOS의 IOKit, Linux의 usbfs) 또는 BlueCaster 자체 Windows 드라이버 사용. 가상 컨트롤러(`tools/emu`)로의 TCP를 통한 H4. Linux에서는 `bluecaster-hci-open`이 여는 원시 소켓을 통한 HCI. 시스템 자체 Bluetooth 스택과 어댑터를 공유하는 기능도 포함(`shared`, 실험적) |
+| `crates/transport` | `hci-transport` | USB를 통한 HCI("H2"): `nusb`(WinUSB, macOS의 IOKit, Linux의 usbfs) 또는 BlueCaster 자체 Windows 드라이버 사용. 가상 컨트롤러(`tools/bluecaster-emu`)로의 TCP를 통한 H4. Linux에서는 `bluecaster-hci-open`이 여는 원시 소켓을 통한 HCI. 시스템 자체 Bluetooth 스택과 어댑터를 공유하는 기능도 포함(`shared`, 실험적) |
 | `crates/transport` | `bt-chips` | HCI 초기화 전 컨트롤러 준비: 칩 로더(`bringup`), 펌웨어 찾기, 칩 프로브와 칩 스크립트, 칩 감지 |
 | `crates/transport` | `hci-socket-sys` | 커널의 Bluetooth 드라이버에서 컨트롤러를 넘겨받는 Linux 시스템 호출: 소켓 열기, 컨트롤러 끄기, 바인드. `bluecaster-hci-open`만 사용 |
 | `crates/transport` | `hci-open-proto` | 코어가 `bluecaster-hci-open`에 넘기는 인수와 도우미의 응답 |

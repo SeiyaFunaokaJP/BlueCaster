@@ -12,9 +12,7 @@ adapter listens on a TCP port and speaks H4, the serial form of HCI. All
 adapters in the same process can reach each other over a virtual link. Tests use
 them to run BlueCaster without Bluetooth hardware, on Windows, Linux and macOS.
 
-This is the first step toward replacing the Python emulator in `tools/emu`.
-The Python peers are still in use, and most tests still run in Python. The
-controllers support BR/EDR (classic Bluetooth) and, on request, Bluetooth LE.
+The controllers support BR/EDR (classic Bluetooth) and, on request, Bluetooth LE.
 
 | Part | Contents |
 |---|---|
@@ -49,30 +47,35 @@ free port. These options apply to the preceding `--controller`:
 | `--sco-buffers BYTES PACKETS` | The adapter supports voice connections (SCO and eSCO) and has these buffers for their data. Without this option, the adapter does not support voice. |
 | `--company ID` | Sets the maker of the adapter's chip, as a Bluetooth company ID. The default is `0xFFFF`. |
 | `--link-quality N` | Sets the link quality that the adapter reports, from 0 to 255. The default is 255. |
+| `--drop PERCENT` | Drops this percentage of the media packets that the adapter receives. |
+| `--stall MS/SECONDS` | Holds received media packets back for MS milliseconds, once every SECONDS seconds. Then they all arrive at once. |
+| `--silent-links N` | The first N connections go silent right after they come up. |
+| `--detach-after SECONDS` | Ends the first connection that carries media after SECONDS seconds of media. Only the sender is notified. |
 
-Connect BlueCaster with `--hci-tcp 127.0.0.1:9001`, or a Bumble host with the
-transport `tcp-client:127.0.0.1:9001`. When a host disconnects, its adapter
-behaves as if it had been unplugged.
+Connect BlueCaster with `--hci-tcp 127.0.0.1:9001`. When a host disconnects, its
+adapter behaves as if it had been unplugged.
+
+### An adapter for Linux itself {#vhci}
+
+On Linux, use `vhci` in place of the port to give the adapter to the system. BlueZ and
+`tools/linux_sink` can then use it like a real one. This needs root and the kernel
+module `hci_vhci`:
+
+```
+sudo bluecaster-emu --controller 0.0.0.0:9001 00:A2:D0:00:00:01 --le --controller vhci 00:A2:D0:00:00:03 --le
+```
+
+In this example, BlueCaster runs on another PC and connects to port 9001.
+A port without an address accepts connections only from the same PC. The
+`READY` line names the system's adapter, for example `hci0`.
 
 [`bluecaster-emu-test`](emu-test-dev.md) runs two copies of BlueCaster against
-each other on these controllers. The Python tests can use them, too:
-
-```
-python tools/emu/run_test.py --sink b2b-sbc b2b-opus b2b-aptxhd --rust-controller PATH
-python tools/emu/run_test.py --hid hid-le-connect hid-le-reconnect --rust-controller PATH
-python tools/emu/run_test.py --peer peer-typing-le share-typing share-reconnect share-audio --rust-controller PATH
-python tools/emu/stack_smoke.py --decoder PATH --rust-controller PATH
-```
-
-`PATH` after `--rust-controller` is the `bluecaster-emu` executable. Without
-that option, the tests use Bumble's controllers as before. All `hid-le-*`
-cases accept the option. The `share-*` cases and the cases that check the
-recorded input need a debug build of `bluecaster-core`.
+each other on these controllers.
 
 ## Control channel
 
-The control channel carries one JSON object per line over TCP, with the same
-conventions as `tools/emu/peer/control.py`:
+The control channel carries one JSON object per line over TCP, like that of the
+[debug peer](debug-peer.md#commands):
 
 ```
 -> {"id": 1, "cmd": "install", "controller": 0, "kind": "refused", "opcode": "0x0405", "status": 11, "times": 1}
@@ -135,7 +138,7 @@ A test in `tools/bt-virtual-controller/tests` covers each of these:
 
 | Area | Tests |
 |---|---|
-| The startup sequences of both stacks and of Bumble's LE host, settings, event mask, unknown and malformed commands | `init.rs` |
+| The startup sequences of both stacks and of another LE host, settings, event mask, unknown and malformed commands | `init.rs` |
 | Inquiry, remote names, paging, crossed pages, accept, reject, cancel and timeouts | `connection.rs` |
 | Data in both directions, role switch, sniff mode, link policy, supervision timeout, link quality, remote features and version | `connection.rs` |
 | Just Works, numeric comparison, passkey entry, link keys, encryption and key size, Secure Connections | `security.rs` |
@@ -223,20 +226,3 @@ ordinary waits can end up to 16 ms late.
   them.
 
 Unknown commands get Command Complete with "Unknown HCI Command".
-
-
-## Plan for replacing Python
-
-Python code is removed only when the same cases pass without it, with the same
-checks.
-
-1. Virtual controllers for BR/EDR, with the Python peers and runners (done).
-2. A test runner in Rust (started, see
-   [Porting status](emu-test-dev.md#porting-status)).
-3. Peers for keyboards, mice, gamepads and Object Push.
-4. A2DP peers: headphones, phones and earbuds with vendor protocols.
-5. SCO in the controllers, and hands-free peers (done).
-6. LE peers: pairing, cross-transport keys, a GATT server and hearing aids.
-   The controllers already support LE.
-7. ISO in the controllers for LE Audio and Auracast (done).
-8. The remaining cases, then the removal of the Python code.

@@ -740,7 +740,7 @@ Qualquer pessoa com essas chaves pode se passar pelo dispositivo. Não compartil
 
 - O codificador é o codificador aptX Adaptive escrito inteiramente em Rust do [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) (MIT).
 - O projeto original o descreve como uma reimplementação clean-room cujas tabelas numéricas foram reconstruídas a partir de binários da Qualcomm distribuídos em produtos e obtidos legalmente, e de capturas pelo ar. Nenhum código, SDK ou binário da Qualcomm está incluído (consulte [Licenças](licenses)).
-- O aptX Adaptive passa nos testes unitários, no conjunto de testes bit a bit do projeto original e no teste de ponta a ponta com o receptor Bluetooth virtual (`tools/emu`).
+- O aptX Adaptive passa nos testes unitários, no conjunto de testes bit a bit do projeto original e no teste de ponta a ponta com o receptor Bluetooth virtual (`tools/bluecaster-emu-test`).
 - O teste de ponta a ponta verifica o cabeçalho RTP, o tamanho dos pacotes e os tipos de quadro. O áudio não é decodificado, porque não existe um decodificador de código aberto.
 - Segundo o projeto original, o codificador funciona no Linux / PipeWire com o Bose QuietComfort Ultra (1ª geração) e o B&W Px7 S2e a 48 kHz, nos modos Alta qualidade e Baixa latência.
 
@@ -761,11 +761,11 @@ Qualquer pessoa com essas chaves pode se passar pelo dispositivo. Não compartil
 | `bluecaster-core --cli` (linha de comando) | ✅ (ainda não testado em hardware real) | ✅ | Experimental, ainda sem versão lançada (consulte [Linux](setup#linux)) |
 | [Compilação a partir do código-fonte](building) | ✅ (Rust, Visual Studio 2022+) | ✅ (Rust, Visual Studio 2022+) | Somente a linha de comando (consulte [Compilar no Linux](building#linux)) |
 | `bluecaster_decode` (verificador da transmissão) | ✅ | ✅ | ✅ |
-| Teste de ponta a ponta `tools/emu/run_test.py` | ✅ | ✅ | ✅ (alguns casos exigem o Windows) |
-| Adaptador virtual `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
+| Teste de ponta a ponta `tools/bluecaster-emu-test` | ✅ | ✅ | ✅ (alguns casos exigem o Windows) |
+| Adaptador virtual `bluecaster-emu --controller vhci` | ❌ | ❌ | ✅ |
 | [Receptor de medição](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
 
-- As ferramentas para Linux exigem Python 3.11 ou posterior (verificado no Ubuntu 26.04).
+- O receptor de medição exige Python 3.11 ou posterior (verificado no Ubuntu 26.04).
 - O `setup.sh` foi feito para Ubuntu / Debian. Em outras distribuições, instale os pacotes manualmente.
 - Ainda não há uma versão lançada para macOS. Você pode compilar o aplicativo a partir do código-fonte (consulte [Compilação](building#macos)).
 
@@ -784,7 +784,7 @@ Qualquer pessoa com essas chaves pode se passar pelo dispositivo. Não compartil
 | O quê | Configuração | Codecs | Resultado |
 |:--|:--|:--|:--|
 | Receptor de medição [`tools/linux_sink`](#receiver) | TP-Link UB500 → Ubuntu 26.04 (Intel AX201) pelo ar | SBC, AAC, aptX, aptX HD, aptX LL, LDAC | ✅ Recebido sem perdas |
-| Conexão virtual `tools/emu` (Bumble) | Sem rádio | Todos os codecs e LE Audio | ✅ Passa no teste de ponta a ponta |
+| Conexão virtual `tools/bluecaster-emu` | Sem rádio | Todos os codecs e LE Audio | ✅ Passa no teste de ponta a ponta |
 
 ## Todas as opções {#all-options}
 

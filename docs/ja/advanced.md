@@ -740,7 +740,7 @@ LE のキーの入手元:
 
 - エンコーダーには、[AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) の Rust だけで書かれた aptX Adaptive エンコーダー（MIT）を使っています。
 - 上流の説明では、これはクリーンルームでの再実装で、数値テーブルは合法に入手した Qualcomm の出荷済みバイナリと無線のキャプチャから再構成したものです。Qualcomm のコード、SDK、バイナリは含まれていません（[ライセンス](licenses)を参照）。
-- aptX Adaptive は、単体テスト、上流のビット単位で一致するテスト一式、仮想 Bluetooth シンク（`tools/emu`）とのエンドツーエンドテストに合格しています。
+- aptX Adaptive は、単体テスト、上流のビット単位で一致するテスト一式、仮想 Bluetooth シンク（`tools/bluecaster-emu-test`）とのエンドツーエンドテストに合格しています。
 - エンドツーエンドテストでは、RTP ヘッダー、パケットのサイズ、フレームの種類を確認します。公開されたデコーダーがないため、音声はデコードしません。
 - 上流は、Linux / PipeWire で Bose QuietComfort Ultra（第 1 世代）と B&W Px7 S2e を使い、48 kHz の高音質と低遅延での動作を報告しています。
 
@@ -761,11 +761,11 @@ LE のキーの入手元:
 | `bluecaster-core --cli`（コマンドライン） | ✅（実機では未確認） | ✅ | 実験的、未リリース（[Linux](setup#linux)を参照） |
 | [ソースからのビルド](building) | ✅（Rust、Visual Studio 2022 以降） | ✅（Rust、Visual Studio 2022 以降） | コマンドラインのみ（[Linux でのビルド](building#linux)を参照） |
 | `bluecaster_decode`（ストリーム検査ツール） | ✅ | ✅ | ✅ |
-| エンドツーエンドテスト `tools/emu/run_test.py` | ✅ | ✅ | ✅（一部のテストは Windows が必要） |
-| 仮想アダプター `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
+| エンドツーエンドテスト `tools/bluecaster-emu-test` | ✅ | ✅ | ✅（一部のテストは Windows が必要） |
+| 仮想アダプター `bluecaster-emu --controller vhci` | ❌ | ❌ | ✅ |
 | [測定用受信機](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
 
-- Linux 側のツールには Python 3.11 以降が必要です（Ubuntu 26.04 で確認済み）。
+- 測定用受信機には Python 3.11 以降が必要です（Ubuntu 26.04 で確認済み）。
 - `setup.sh` は Ubuntu / Debian 向けです。ほかのディストリビューションでは、パッケージを手動でインストールしてください。
 - macOS 版はまだリリースされていません。アプリをソースからビルドすることはできます（[ビルド](building#macos)を参照）。
 
@@ -784,7 +784,7 @@ LE のキーの入手元:
 | 機材 | 構成 | コーデック | 結果 |
 |:--|:--|:--|:--|
 | 測定用受信機 [`tools/linux_sink`](#receiver) | TP-Link UB500 → Ubuntu 26.04（Intel AX201）、無線経由 | SBC、AAC、aptX、aptX HD、aptX LL、LDAC | ✅ 欠落なく受信 |
-| 仮想リンク `tools/emu`（Bumble） | 無線なし | すべてのコーデックと LE Audio | ✅ エンドツーエンドテストに合格 |
+| 仮想リンク `tools/bluecaster-emu` | 無線なし | すべてのコーデックと LE Audio | ✅ エンドツーエンドテストに合格 |
 
 ## オプション一覧 {#all-options}
 

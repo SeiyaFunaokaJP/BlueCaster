@@ -739,7 +739,7 @@ Anyone with these keys can impersonate the device. Do not share them.
 
 - The encoder is the pure-Rust aptX Adaptive encoder of [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) (MIT).
 - Upstream describes it as a clean-room reimplementation whose numeric tables were reconstructed from lawfully obtained shipped Qualcomm binaries and on-air captures. No Qualcomm code, SDK or binary is included (see [Licenses](licenses)).
-- aptX Adaptive passes the unit tests, upstream's bit-exact test suite and the end-to-end test against the virtual Bluetooth sink (`tools/emu`).
+- aptX Adaptive passes the unit tests, upstream's bit-exact test suite and the end-to-end test against the emulated headphones (`tools/bluecaster-emu-test`).
 - The end-to-end test checks the RTP header, the packet sizes and the frame types. The audio is not decoded, since no open decoder exists.
 - Upstream reports it working on Linux / PipeWire with Bose QuietComfort Ultra (gen 1) and B&W Px7 S2e at 48 kHz, in High and Low Latency.
 
@@ -760,11 +760,11 @@ Anyone with these keys can impersonate the device. Do not share them.
 | `bluecaster-core --cli` (command line) | ✅ (not yet tried on real hardware) | ✅ | Experimental, no release yet (see [Linux](setup#linux)) |
 | [Building from source](building) | ✅ (Rust, Visual Studio 2022+) | ✅ (Rust, Visual Studio 2022+) | Command line only (see [Building on Linux](building#linux)) |
 | `bluecaster_decode` (stream checker) | ✅ | ✅ | ✅ |
-| End-to-end test `tools/emu/run_test.py` | ✅ | ✅ | ✅ (some cases need Windows) |
-| Virtual adapter `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
+| End-to-end test `tools/bluecaster-emu-test` | ✅ | ✅ | ✅ (some cases need Windows) |
+| Virtual adapter `bluecaster-emu --controller vhci` | ❌ | ❌ | ✅ |
 | [Measuring receiver](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
 
-- The Linux tools need Python 3.11 or later (verified on Ubuntu 26.04).
+- The measuring receiver needs Python 3.11 or later (verified on Ubuntu 26.04).
 - `setup.sh` targets Ubuntu / Debian. Other distributions need the packages installed by hand.
 - There is no macOS release yet. You can build the app from source (see [Building on macOS](building#macos)).
 
@@ -783,7 +783,7 @@ Anyone with these keys can impersonate the device. Do not share them.
 | What | Setup | Codecs | Result |
 |:--|:--|:--|:--|
 | Measuring receiver [`tools/linux_sink`](#receiver) | TP-Link UB500 → Ubuntu 26.04 (Intel AX201) over the air | SBC, AAC, aptX, aptX HD, aptX LL, LDAC | ✅ Received without loss |
-| Virtual link `tools/emu` (Bumble) | No radio | Every codec, and LE Audio | ✅ End-to-end test passes |
+| Virtual link `tools/bluecaster-emu` | No radio | Every codec, and LE Audio | ✅ End-to-end test passes |
 
 ## All Options {#all-options}
 
