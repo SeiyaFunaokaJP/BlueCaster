@@ -16,7 +16,7 @@ and will replace `tools/emu/run_test.py` suite by suite. Until then, both exist.
 Build BlueCaster, the virtual adapters and the runner:
 
 ```
-cargo build --release -p bluecaster-core-exe -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-le-headset -p bluecaster-emu-hearing-aid -p bluecaster-emu-peer -p bluecaster-emu-test
+cargo build --release -p bluecaster-core-exe -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-le-headset -p bluecaster-emu-broadcast-sink -p bluecaster-emu-hearing-aid -p bluecaster-emu-peer -p bluecaster-emu-test
 ```
 
 Then run some cases:
@@ -37,11 +37,12 @@ target/release/bluecaster-emu-test "peer/*" --bluecaster target/debug/bluecaster
 | `b2b` | `bluecaster-emu` |
 | `codecs` | `bluecaster-emu`, `bluecaster-emu-headset` and `bluecaster_decode` (see [Building](building.md)) |
 | `link`, `scan` | `bluecaster-emu` and `bluecaster-emu-headset`. `link` also needs `bluecaster_decode`. |
-| `multi`, `sink` | `bluecaster-emu`, `bluecaster-emu-headset`, `bluecaster-emu-phone` and `bluecaster_decode` |
+| `multi`, `sink` | `bluecaster-emu`, `bluecaster-emu-headset`, `bluecaster-emu-phone` and `bluecaster_decode`. `sink` also needs `bluecaster-emu-broadcast-sink`. |
 | `voice` | `bluecaster-emu`, `bluecaster-emu-headset` and `bluecaster_decode`. The `-agent` cases need Windows. |
 | `peer` | `bluecaster-emu`, `bluecaster-emu-peer`, and a debug build of `bluecaster-core` for most cases. The cases that stream audio, such as `share-audio`, also need `bluecaster-emu-headset`. |
 | `hid` | `bluecaster-emu`, `bluecaster-emu-peer` and Windows. The two `-helper` cases need a debug build. |
-| `le-audio` | `bluecaster-emu`, `bluecaster-emu-le-headset` and `bluecaster_decode`. `stereo-agent` and `mic-stereo-agent` need Windows. |
+| `le-audio` | `bluecaster-emu`, `bluecaster-emu-le-headset` and `bluecaster_decode`. The four `*-agent` cases need Windows. |
+| `auracast` | `bluecaster-emu` and `bluecaster-emu-broadcast-sink` |
 | `le-pairing` | `bluecaster-emu` and `bluecaster-emu-headset` |
 | `asha` | `bluecaster-emu`, `bluecaster-emu-hearing-aid` and `bluecaster-emu-headset` |
 
@@ -141,12 +142,37 @@ With `--microphone`, the headphones send a 1 kHz tone back to BlueCaster. The
 runner looks for the tone in the WAV file that BlueCaster writes. It also
 compares the number of audio packets at each step.
 
+With `--set`, the headphones belong to a coordinated set, like a pair of
+earbuds. With `--volume`, they have a volume that BlueCaster and simulated buttons
+can change.
+
+With `--client`, the headphones use one of BlueCaster's own services, for
+example to pause a media player or accept a call. The option takes a list of
+steps, such as `read`, `subscribe` and `ask`. The headphones print the raw
+values in hexadecimal. In the runner, `src/le_audio/scripts.rs` writes the steps
+and decodes the values. `src/le_audio/services.rs` checks the values.
+
 A case fails if BlueCaster sends audio data too late for its interval. Heavy
 load on the PC can cause this. If a case fails only for this reason and
 `--jobs` is 1, the runner retries it once.
 
 A busy hard disk can also cause late audio data, because every program in a case
 writes logs and captures. Put the `--out` folder on an SSD.
+
+## The emulated Auracast receiver
+
+`bluecaster-emu-broadcast-sink` listens to one Auracast broadcast. With
+`--follow`, it picks the broadcast whose name ends with the given text. With
+`--assisted`, it waits until an Auracast assistant tells it which broadcast and which streams to
+play.
+
+The receiver prints the broadcast's announcements and the amount of audio data
+it received. `bluecaster_decode` cannot decode broadcasts yet, so the runner does not
+check the test tone itself. Instead, the receiver prints a checksum of one audio
+packet from every stream. Streams that carry the same channel must have the
+same checksum, and the left and right checksums must differ.
+
+A case fails if BlueCaster sends audio data too late, as described above.
 
 ## Adding a case
 
@@ -174,12 +200,12 @@ BLUECASTER_EMU_TEST_ARGS="--bluecaster PATH --controllers PATH --decoder PATH" \
 |---|---|---|---|
 | Default (`--codecs`) | 199 | 197, suite `codecs` | `bluecaster-emu-headset`, no Python |
 | `--sink b2b-*` | 3 | 3, suite `b2b` | `bluecaster-emu` and a second BlueCaster, no Python |
-| Other `--sink` cases | 32 | 30, suite `sink` | `bluecaster-emu-phone` and `bluecaster-emu-headset`, no Python |
+| Other `--sink` cases | 32 | 32, suite `sink` | `bluecaster-emu-phone`, `bluecaster-emu-headset` and `bluecaster-emu-broadcast-sink`, no Python |
 | `--peer` | 21 | 20, suite `peer` | `bluecaster-emu-peer` and `bluecaster-emu-headset`, no Python |
-| `--le-audio` | 73 | 42, suite `le-audio` | `bluecaster-emu-le-headset`, no Python |
+| `--le-audio` | 73 | 73, suite `le-audio` | `bluecaster-emu-le-headset`, no Python |
 | `--link` | 40 | 40, suite `link` | `bluecaster-emu-headset`, no Python |
 | `--hid` | 25 | 25, suite `hid` | `bluecaster-emu-peer`, no Python |
-| `--auracast` | 16 | – | |
+| `--auracast` | 16 | 16, suite `auracast` | `bluecaster-emu-broadcast-sink`, no Python |
 | `--voice` | 13 | 13, suite `voice` | `bluecaster-emu-headset`, no Python |
 | `--multi` | 13 | 13, suite `multi` | Two `bluecaster-emu-headset` and `bluecaster-emu-phone`, no Python |
 | `--asha` | 7 | 7, suite `asha` | `bluecaster-emu-hearing-aid`, no Python |
@@ -190,19 +216,6 @@ The remaining case of `--peer`, `peer-unit`, runs the unit tests of the Python
 peer. For the Rust peer, run
 `cargo test -p bluecaster-emu-peer -p bluecaster-emu-host`. `peer-gamepad` exists
 only in the runner.
-
-The other 31 cases of `--le-audio` need features that
-`bluecaster-emu-le-headset` does not have yet:
-
-| Cases | Missing feature |
-|---|---|
-| `csip-*` (8) | Sets of two earbuds |
-| `mcp-*` (8) and `ccp-*` (4) | Reading and controlling media and calls on the PC |
-| `vcp-*` (6) | Volume control |
-| `gatt-*` (5) | Services that change, and a device that does not respond |
-
-`--auracast` needs broadcast support in the virtual controller and an emulated
-device that receives broadcasts.
 
 ### Python files to remove
 
@@ -230,8 +243,20 @@ remove it too:
 - `emu_asha.py`, with `--asha` and `--asha-out` in `emu_sink.py`
 - The code behind `--le-pairing` in `run_test.py`
 
-When you remove them, also remove `tests/python_le_tables.rs` in
-`bluecaster-emu-test`, except for its LE Audio part.
+The suites `le-audio` and `auracast` replace the following code, so you can
+remove it too:
+
+- The code behind `--le-audio` and `--auracast` in `run_test.py`
+- `emu_le_audio_sink.py` and `le_audio_tests/`. The two `relay-auracast` cases in
+  `sink_tests.py` use both, so remove those cases first.
+- `le_audio/`, except for `controller.py`, which `emu_hid_le.py`,
+  `peer/device.py` and `lea_probe.py` import. Keep `__init__.py` as an empty file,
+  because it currently imports the other files.
+  `emu_sink.py` uses `bap.py` and `sink.py` for its LE Audio services, and
+  `emu_asha.py` uses `sink.py`. Remove the code that uses them first.
+
+Once the Python code for `le-pairing`, `asha`, `le-audio` and `auracast` is gone,
+also remove `tests/python_le_tables.rs` in `bluecaster-emu-test`.
 
 Keep these for now:
 
@@ -258,8 +283,8 @@ remove `python_table.rs` and the following code, which nothing else uses:
   those cases use: `start_voice_agent_killer`, `start_pc_link_sender`,
   `stop_pc_link_sender`, and the constants `VOICE_AGENT*`, `VOICE_MIC_GAIN`,
   `VOICE_CHOSEN`, `ROUNDTRIP_TOGGLE` and `PC_LINK_*`
-- In `sink_tests.py`: everything except `relay-auracast` and
-  `relay-auracast-adapter2`
+- `sink_tests.py`, with the option `--sink` in `run_test.py`, and `emu_phone.py`, once
+  `emu_le_audio_sink.py` is gone
 - In `emu_sink.py`: the makers' control channels (`--huawei*`, `--oppo*`,
   `--vivo*`, `--sony*`, `--nothing*`, `--soundcore*`, `--earfun*`,
   `--airpods*`, `--tozo`, `--echo`), the buttons (`--avrcp-key*`), the phone
@@ -269,10 +294,6 @@ remove `python_table.rs` and the following code, which nothing else uses:
 
 These Python files stay for now:
 
-- `emu_le_audio_sink.py`, `le_audio/` and `le_audio_tests/`, for `--auracast`
-  and the `--le-audio` cases that are not ported
-- `emu_phone.py`: `emu_le_audio_sink.py` uses it for the two `relay-auracast`
-  cases.
 - `hfp_audio.py`, `voice_frames.py`, the options `--hfp` and
   `--link-policy-delay` of `emu_sink.py`, and `run_voice_case` in
   `run_test.py`: `usb_voice_test.py` runs four voice cases over a virtual USB
@@ -287,13 +308,6 @@ These Python files stay for now:
 - `run_test.py --codecs sbc-system-sound sbc-own-device`, which play audio
   through PipeWire on Linux
 
-What the remaining cases need:
-
-| Cases | Missing in the Rust devices |
-|---|---|
-| `--le-audio` | See the table above |
-| `--auracast` and the two `relay-auracast` cases of `--sink` | Broadcasts |
-
 `sbc-system-sound` and `sbc-own-device` are listed but always skipped. They play
 audio through PipeWire on Linux, which the runner does not support yet.
 
@@ -303,11 +317,14 @@ The checks and their limits are the same as in Python, with these exceptions:
 
 - In the `b2b` cases, the receiver must decode every packet that was sent.
   Python accepts up to 5 missing packets.
-- In `stereo-agent` and `mic-stereo-agent`, the runner accepts up to 1 second of
+- In the four `*-agent` cases, the runner accepts up to 1 second of
   silence at the start. Python accepts 0.3 seconds. The virtual controllers connect so
   quickly that the stream starts before the session agent is ready. For the same
   reason, `mic.wav` may lack audio that the headphones sent before the agent
   was ready.
+- In the `mcp-*` cases, the headphones wait 1.5 seconds before they use the media
+  player. Python waits 0.5 seconds. In two of these cases, the player runs in the
+  session agent, which must be ready first.
 
 In `msbc-reopen`, the headphones report about 8 more out-of-sequence frames
 than the Python emulator does. With flow control, BTstack fills the

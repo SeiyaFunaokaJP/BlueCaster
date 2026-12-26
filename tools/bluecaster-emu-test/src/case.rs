@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use bluecaster_emu_headset::description::Description;
 
+use crate::auracast::AuracastCase;
 use crate::clients;
 use crate::hearing_aid::HearingAidCase;
 use crate::hid::HidCase;
@@ -248,6 +249,8 @@ pub enum Steps {
     LePairing(LePairingCase),
     /// Audio to LE Audio headphones
     LeAudio(LeAudioCase),
+    /// Broadcasts to Auracast receivers
+    Auracast(AuracastCase),
     /// Audio to hearing aids over ASHA
     HearingAid(HearingAidCase),
 }

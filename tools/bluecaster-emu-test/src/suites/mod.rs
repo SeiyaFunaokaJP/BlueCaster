@@ -1,5 +1,6 @@
 //! The cases, by suite.
 
+pub mod auracast;
 pub mod b2b;
 pub mod codec_table;
 pub mod codecs;
@@ -28,6 +29,7 @@ pub struct Needs {
     pub phone: bool,
     pub hearing_aid: bool,
     pub le_headset: bool,
+    pub broadcast_sink: bool,
     pub decoder: bool,
     pub python: bool,
 }
@@ -62,6 +64,7 @@ pub fn all(options: &Options) -> Vec<Suite> {
         peer::suite(options),
         hid::suite(),
         le_audio::suite(),
+        auracast::suite(),
         le_pairing::suite(),
         hearing_aid::suite(),
     ]

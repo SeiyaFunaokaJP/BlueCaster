@@ -4,7 +4,9 @@
 
 use super::{Needs, Suite};
 use crate::case::{Case, Steps};
-use crate::sink::SinkCase::{self, Clock, Codec, Concurrent, PcLink, PrefersOpus, Relay, SecondAdapter, Volume};
+use crate::sink::SinkCase::{
+    self, Broadcast, Clock, Codec, Concurrent, PcLink, PrefersOpus, Relay, SecondAdapter, Volume,
+};
 use crate::sink::What;
 
 /// The phone plays the codec case of the same name
@@ -43,14 +45,13 @@ pub const CASES: &[(&str, SinkCase)] = &[
     ("sink-relay", relay("sbc", "SBC, ", None)),
     ("sink-relay-codec", relay("aac", "AAC, ", None)),
     ("sink-relay-rate", relay("sbc", "SBC, ", Some(44100))),
+    ("sink-relay-auracast", Broadcast { second_adapter: false }),
+    ("sink-relay-auracast-adapter2", Broadcast { second_adapter: true }),
     ("sink-opus-not-default", PrefersOpus { offered: false }),
     ("sink-opus-chosen", PrefersOpus { offered: true }),
     ("sink-pc-link", PcLink { paired: false }),
     ("sink-pc-link-paired", PcLink { paired: true }),
 ];
-
-/// Still in Python only: they need an emulated broadcast receiver
-pub const PYTHON_ONLY: [&str; 2] = ["sink-relay-auracast", "sink-relay-auracast-adapter2"];
 
 pub fn suite() -> Suite {
     let case = |&(name, case): &(&'static str, SinkCase)| {
@@ -61,7 +62,14 @@ pub fn suite() -> Suite {
         name: "sink",
         title: "A2DP sink cases",
         one_at_a_time: false,
-        needs: Needs { controllers: true, headset: true, phone: true, decoder: true, ..Needs::default() },
+        needs: Needs {
+            controllers: true,
+            headset: true,
+            phone: true,
+            broadcast_sink: true,
+            decoder: true,
+            ..Needs::default()
+        },
         cases: CASES.iter().map(case).collect(),
     }
 }

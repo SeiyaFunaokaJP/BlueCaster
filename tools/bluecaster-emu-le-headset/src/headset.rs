@@ -2,6 +2,7 @@
 //! (PACS 1.0.1, ASCS 1.0, CAP 1.0), and a battery. What happens is told in
 //! lines, which the tests look for.
 
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
@@ -13,9 +14,12 @@ use bluecaster_emu_host::{
     PairingRules,
 };
 
-use crate::ascs::{Act, CONTEXT_GAME, Direction, Endpoints, Refused};
+use crate::ascs::{self, Act, CONTEXT_GAME, Direction, Endpoints, Refused};
+use crate::client::{Script, hex};
 use crate::microphone::Microphone;
 use crate::roles::{self, Gaming};
+use crate::set::{self, Member, Set};
+use crate::volume::{Control, Volume};
 
 mod uuid {
     pub const BATTERY: u16 = 0x180F;
@@ -32,6 +36,9 @@ mod uuid {
     pub const SOURCE_LOCATIONS: u16 = 0x2BCC;
     pub const AVAILABLE_CONTEXTS: u16 = 0x2BCD;
     pub const SUPPORTED_CONTEXTS: u16 = 0x2BCE;
+    /// Of nobody, for a service that was not there before
+    pub const ADDED: u16 = 0xFFF0;
+    pub const ADDED_VALUE: u16 = 0xFFF1;
 }
 
 const CONTEXT_UNSPECIFIED: u16 = 1;
@@ -85,6 +92,22 @@ pub struct Description {
     pub battery: Option<u8>,
     /// ... and another level this long after it was connected
     pub battery_change: Option<(Duration, u8)>,
+    /// It belongs to a coordinated set
+    pub member: Option<Member>,
+    /// It does not advertise at all
+    pub out_of_range: bool,
+    pub volume: Option<Volume>,
+    /// What it asks the client's own services on the first link, and on those
+    /// after it
+    pub scripts: [Option<Script>; 2],
+    /// The longest ATT packet it takes
+    pub att_mtu: Option<u16>,
+    /// It has one more service from the second link on
+    pub services_change: bool,
+    /// Its services have no hash, so that it has to tell of changes
+    pub no_database_hash: bool,
+    /// It answers no request for its services
+    pub silent: bool,
 }
 
 impl Description {
@@ -134,6 +157,9 @@ impl Description {
         // ... and no metadata
         let streams = service(uuid::STREAM_CONTROL, &[&self.both_contexts(self.contexts)[..], &[0]].concat());
         let mut data = [data::field(FLAGS, &[DISCOVERABLE]), streams, service(uuid::COMMON_AUDIO, &[])].concat();
+        if self.member.is_some_and(|member| member.shown) {
+            data.extend(set::identifier());
+        }
         let name = self.name.as_bytes();
         let space = ADVERTISING_SPACE - data.len() - 2;
         let (kind, shown) = if name.len() > space { (SHORTENED_NAME, &name[..space]) } else { (NAME, name) };
@@ -163,6 +189,11 @@ pub enum Later {
     /// Ask the client on this link what it is for. It takes several requests,
     /// each of which waits: not for [`Headset::act`]
     ReadRoles(u16),
+    /// The same for the script of the first links or those after it: the link
+    /// and its number
+    RunScript(u16, u32),
+    PressVolume(u8),
+    VolumeCounterJumps,
 }
 
 #[derive(Default)]
@@ -171,6 +202,16 @@ struct Handles {
     endpoints: Vec<u16>,
     available_contexts: u16,
     battery: Option<u16>,
+    service_changed: u16,
+}
+
+/// What the services of the client have told
+#[derive(Default)]
+pub struct Told {
+    /// The UUIDs of the values, by handle
+    pub names: BTreeMap<u16, u16>,
+    /// UUID and value, until the script takes them
+    pub values: VecDeque<(u16, Vec<u8>)>,
 }
 
 /// An isochronous stream the headphones know of
@@ -193,6 +234,11 @@ pub struct Headset {
     /// Takes what is to happen later
     later: Sender<(Duration, Later)>,
     links: u32,
+    set: Option<Set>,
+    volume: Option<Control>,
+    pub told: Told,
+    /// The service that is only there from the second link on has come
+    changed: bool,
 }
 
 impl Headset {
@@ -201,7 +247,24 @@ impl Headset {
         let source = (!description.microphone.is_empty()).then_some(Direction::Source);
         let endpoints = Endpoints::new(sinks.chain(source), description.refused, description.release_waits);
         let handles = Handles::default();
-        Headset { description, handles, endpoints, streams: Vec::new(), microphone: None, later, links: 0 }
+        Headset {
+            description,
+            handles,
+            endpoints,
+            streams: Vec::new(),
+            microphone: None,
+            later,
+            links: 0,
+            set: None,
+            volume: None,
+            told: Told::default(),
+            changed: false,
+        }
+    }
+
+    /// The script for a link, by its number
+    pub fn script(&self, number: u32) -> Option<Script> {
+        self.description.scripts[usize::from(number > 1)].clone()
     }
 
     fn say(&self, text: &str) {
@@ -220,6 +283,13 @@ impl Headset {
             value,
             descriptors: Vec::new(),
         };
+        if let Some(mtu) = self.description.att_mtu {
+            host.set_own_mtu(mtu);
+        }
+        if self.description.silent {
+            host.ignore_att_requests();
+        }
+        self.handles.service_changed = host.add_generic_attribute_service(!self.description.no_database_hash);
         let d = &self.description;
         let available = if d.contexts_after.is_some() { 0 } else { d.contexts };
         let mut characteristics = vec![
@@ -254,8 +324,14 @@ impl Headset {
             let service = Service { uuid: uuid::BATTERY, characteristics: vec![level] };
             self.handles.battery = Some(host.add_service(service)[0]);
         }
+        self.set = self.description.member.map(|member| Set::offer(host, member));
+        self.volume = self.description.volume.as_ref().map(|volume| Control::offer(host, volume));
         host.take_streams();
-        host.start_advertising(&self.description.advertising())
+        let address = host.start_advertising(&self.description.advertising());
+        if self.description.out_of_range {
+            host.stop_advertising();
+        }
+        address
     }
 
     /// Does what was put off
@@ -266,7 +342,15 @@ impl Headset {
                 self.say(&format!("available sink contexts now 0x{contexts:04x}"));
                 host.set_value(self.handles.available_contexts, &self.description.both_contexts(contexts));
             }
-            Later::ReadRoles(_) => {}
+            Later::ReadRoles(_) | Later::RunScript(..) => {}
+            Later::PressVolume(level) => {
+                let line = self.volume.as_mut().map(|volume| volume.press(host, level, ""));
+                line.iter().for_each(|line| self.say(line));
+            }
+            Later::VolumeCounterJumps => {
+                let line = self.volume.as_mut().map(|volume| volume.jump(host));
+                line.iter().for_each(|line| self.say(line));
+            }
             Later::DropLink(link) => {
                 self.say("dropping the LE link");
                 let ticket = host.disconnect(link, USER_ENDED);
@@ -289,7 +373,9 @@ impl Headset {
             let contexts = d.contexts_after.map(|after| (after, Later::OfferContexts));
             let drop = d.drops_after.map(|after| (after, Later::DropLink(link)));
             let battery = d.battery_change.map(|(after, level)| (after, Later::ChangeBattery(level)));
-            for later in [contexts, drop, battery].into_iter().flatten() {
+            let presses = d.volume.iter().flat_map(|volume| &volume.presses);
+            let presses = presses.map(|(after, level)| (*after, Later::PressVolume(*level)));
+            for later in [contexts, drop, battery].into_iter().flatten().chain(presses) {
                 // Only gone when the program ends
                 let _ = self.later.send(later);
             }
@@ -306,8 +392,20 @@ impl Headset {
 
     fn disconnected(&mut self, host: &mut Host) {
         self.say("LE link down");
+        self.told = Told::default();
         let acts = self.endpoints.reset();
         self.carry_out(host, None, acts);
+        if self.description.services_change && !std::mem::replace(&mut self.changed, true) {
+            let value = Characteristic {
+                uuid: uuid::ADDED_VALUE,
+                properties: property::READ,
+                protected: false,
+                value: vec![1],
+                descriptors: Vec::new(),
+            };
+            host.add_service(Service { uuid: uuid::ADDED, characteristics: vec![value] });
+            self.say(&format!("database changed: service 0x{:04X} added", uuid::ADDED));
+        }
         let address = host.start_advertising(&self.description.advertising());
         if self.description.privacy {
             self.say(&format!("new address {address}"));
@@ -324,6 +422,9 @@ impl Headset {
                 }
                 Act::Tell { place, value, state } => {
                     self.say(&format!("ASE {} -> {state}", place + 1));
+                    if let Some(metadata) = ascs::metadata(&value) {
+                        self.say(&format!("ASE {} metadata {}", place + 1, hex(metadata)));
+                    }
                     host.set_value(self.handles.endpoints[place], &value);
                 }
                 Act::OpenPath(stream, Direction::Sink) => host.open_data_path(stream, IsoDirection::Receive),
@@ -350,9 +451,46 @@ impl Application for Headset {
     fn on_event(&mut self, host: &mut Host, event: Event) {
         match event {
             Event::Connected(link) => self.connected(host, link.handle),
-            Event::Disconnected { .. } => self.disconnected(host),
-            Event::EncryptionChanged(link) if link.encrypted && self.description.reads_roles => {
-                let _ = self.later.send((Duration::ZERO, Later::ReadRoles(link.handle)));
+            Event::Disconnected { link, .. } => {
+                let line = self.set.as_mut().and_then(|set| set.disconnected(host, link.handle));
+                line.iter().for_each(|line| self.say(line));
+                self.disconnected(host);
+            }
+            Event::EncryptionChanged(link) if link.encrypted => {
+                if let Some(set) = &self.set {
+                    set.encrypted(host, link.handle);
+                }
+                let roles = self.description.reads_roles.then_some(Later::ReadRoles(link.handle));
+                let script = self.script(self.links).map(|_| Later::RunScript(link.handle, self.links));
+                for later in roles.into_iter().chain(script) {
+                    let _ = self.later.send((Duration::ZERO, later));
+                }
+            }
+            Event::Read { handle, .. } => {
+                let key = self.set.as_ref().and_then(|set| set.read(handle));
+                let volume = self.volume.as_mut().and_then(|volume| volume.read(handle));
+                if let Some((_, Some(after))) = volume {
+                    let _ = self.later.send((after, Later::VolumeCounterJumps));
+                }
+                key.into_iter().chain(volume.map(|(line, _)| line)).for_each(|line| self.say(&line));
+            }
+            Event::WriteAsked { link, handle, value } => {
+                let lock = self.set.as_mut().and_then(|set| set.write(host, link.handle, handle, &value));
+                let volume = self.volume.as_mut().and_then(|volume| volume.write(host, link.handle, handle, &value));
+                lock.into_iter().chain(volume.into_iter().flatten()).for_each(|line| self.say(&line));
+            }
+            Event::Subscribed { link, handle, on: true } if handle == self.handles.service_changed => {
+                // Those who know the hash find out by themselves
+                if self.changed && self.description.no_database_hash {
+                    self.say("Service Changed indicated");
+                    host.indicate(link.handle, handle, &[1, 0, 0xFF, 0xFF]);
+                }
+            }
+            Event::Notified { handle, value, .. } => {
+                if let Some(&uuid) = self.told.names.get(&handle) {
+                    self.say(&format!("client {}: told {uuid:04x} {}", self.links, hex(&value)));
+                    self.told.values.push_back((uuid, value));
+                }
             }
             Event::Paired(_) => self.say("paired"),
             Event::PairingFailed { reason, .. } => self.say(&format!("pairing failed: {reason}")),
@@ -430,6 +568,14 @@ impl Default for Description {
             reencryption: None,
             battery: None,
             battery_change: None,
+            member: None,
+            out_of_range: false,
+            volume: None,
+            scripts: [None, None],
+            att_mtu: None,
+            services_change: false,
+            no_database_hash: false,
+            silent: false,
         }
     }
 }
@@ -468,5 +614,8 @@ mod tests {
         assert_eq!(shown.data[13..18], [4, 0x16, 0x53, 0x18, 1]);
         assert_eq!(shown.data[18..20], [12, SHORTENED_NAME]);
         assert!(shown.data.len() <= ADVERTISING_SPACE && shown.scan_response.len() <= ADVERTISING_SPACE);
+        let member = Member { encrypted: false, size: 2, rank: 1, shown: true, lock: None };
+        let shown = Description { member: Some(member), ..description() }.advertising();
+        assert_eq!((shown.data.len(), &shown.data[18..20]), (ADVERTISING_SPACE, &[7, 0x2E][..]));
     }
 }

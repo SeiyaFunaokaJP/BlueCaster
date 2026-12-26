@@ -184,9 +184,15 @@ commands! {
     LE_READ_NUMBER_OF_ADVERTISING_SETS 0x203B Some((36, 7)), Complete;
     LE_REMOVE_ADVERTISING_SET 0x203C Some((37, 0)), Complete;
     LE_CLEAR_ADVERTISING_SETS 0x203D Some((37, 1)), Complete;
+    LE_SET_PERIODIC_ADVERTISING_PARAMETERS 0x203E Some((37, 2)), Complete;
+    LE_SET_PERIODIC_ADVERTISING_DATA 0x203F Some((37, 3)), Complete;
+    LE_SET_PERIODIC_ADVERTISING_ENABLE 0x2040 Some((37, 4)), Complete;
     LE_SET_EXTENDED_SCAN_PARAMETERS 0x2041 Some((37, 5)), Complete;
     LE_SET_EXTENDED_SCAN_ENABLE 0x2042 Some((37, 6)), Complete;
     LE_EXTENDED_CREATE_CONNECTION 0x2043 Some((37, 7)), Status;
+    LE_PERIODIC_ADVERTISING_CREATE_SYNC 0x2044 Some((38, 0)), Status;
+    LE_PERIODIC_ADVERTISING_CREATE_SYNC_CANCEL 0x2045 Some((38, 1)), Complete;
+    LE_PERIODIC_ADVERTISING_TERMINATE_SYNC 0x2046 Some((38, 2)), Complete;
     LE_SET_PRIVACY_MODE 0x204E Some((39, 2)), Complete;
     LE_READ_BUFFER_SIZE_V2 0x2060 Some((41, 5)), Complete;
     LE_READ_ISO_TX_SYNC 0x2061 Some((41, 6)), Complete;
@@ -196,6 +202,10 @@ commands! {
     LE_REMOVE_CIG 0x2065 Some((42, 2)), Complete;
     LE_ACCEPT_CIS_REQUEST 0x2066 Some((42, 3)), Status;
     LE_REJECT_CIS_REQUEST 0x2067 Some((42, 4)), Complete;
+    LE_CREATE_BIG 0x2068 Some((42, 5)), Status;
+    LE_TERMINATE_BIG 0x206A Some((42, 7)), Status;
+    LE_BIG_CREATE_SYNC 0x206B Some((43, 0)), Status;
+    LE_BIG_TERMINATE_SYNC 0x206C Some((43, 1)), Complete;
     LE_SETUP_ISO_DATA_PATH 0x206E Some((43, 3)), Complete;
     LE_REMOVE_ISO_DATA_PATH 0x206F Some((43, 4)), Complete;
     LE_SET_HOST_FEATURE 0x2074 Some((44, 1)), Complete;
@@ -228,7 +238,7 @@ pub fn is_isochronous(opcode: u16) -> bool {
 
 /// The commands extended advertising came with (version 5.0)
 pub fn is_extended_advertising(opcode: u16) -> bool {
-    matches!(opcode, LE_SET_ADVERTISING_SET_RANDOM_ADDRESS..=LE_EXTENDED_CREATE_CONNECTION)
+    matches!(opcode, LE_SET_ADVERTISING_SET_RANDOM_ADDRESS..=LE_PERIODIC_ADVERTISING_TERMINATE_SYNC)
 }
 
 /// Those they replace. Between two resets, a host uses one kind or the

@@ -902,7 +902,8 @@ BlueCaster's controller (H4 over TCP) and one or two sinks on a Bumble
    ```
 
 - `--le-audio` without names runs every case in the table below.
-- CI runs them after the A2DP set (`.github/workflows/ci.yml`, emulator job).
+- CI runs the same cases with [bluecaster-emu-test](emu-test-dev.md), suite
+  `le-audio`, which does not need Python.
 - Each case gets its own config folder
   (`BLUECASTER_CONFIG_DIR=<out>/le-<case>/config`), so nothing touches
   `%APPDATA%\BlueCaster`.
@@ -1467,6 +1468,10 @@ How switching works:
   `Stack::big_create` passes it to BTstack reversed.
 
 ### Broadcast in the emulator
+
+The suite `auracast` of [`bluecaster-emu-test`](emu-test-dev.md) covers the same
+cases as `run_test.py --auracast` and runs in CI. Its receiver is
+`bluecaster-emu-broadcast-sink`. The Python version is still available:
 
 `emu_le_audio_sink.py --layout auracast [--broadcast-code CODE]`:
 

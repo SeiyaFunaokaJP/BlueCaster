@@ -1,5 +1,6 @@
 //! Connected isochronous streams, for the side that takes them: the audio of
-//! LE Audio (Core Vol 4 Part E, 7.8.99 to 7.8.110, 5.4.5).
+//! LE Audio (Core Vol 4 Part E, 7.8.99 to 7.8.110, 5.4.5). The data of
+//! broadcast ones comes the same way (`broadcast.rs`).
 
 use std::collections::BTreeMap;
 
@@ -27,6 +28,17 @@ pub(crate) struct Iso {
     /// The streams that are up, with the start of an SDU whose rest is still
     /// to come
     streams: BTreeMap<u16, Option<Partial>>,
+}
+
+impl Iso {
+    pub fn add(&mut self, stream: u16) {
+        self.streams.insert(stream, None);
+    }
+
+    /// Whether it was there
+    pub fn forget(&mut self, stream: u16) -> bool {
+        self.streams.remove(&stream).is_some()
+    }
 }
 
 struct Partial {
@@ -72,7 +84,7 @@ impl Host {
     pub(crate) fn on_stream_up(&mut self, mut r: Reader<'_>) -> Option<()> {
         let (status, stream) = (r.u8()?, r.handle()?);
         if status == 0 {
-            self.iso.streams.insert(stream, None);
+            self.iso.add(stream);
             self.tell(Event::IsoUp { stream });
         } else {
             self.tell(Event::IsoDown { stream, reason: status });
@@ -82,7 +94,7 @@ impl Host {
 
     /// Whether `handle` is one of a stream
     pub(crate) fn iso_ended(&mut self, handle: u16, reason: u8) -> bool {
-        let known = self.iso.streams.remove(&handle).is_some();
+        let known = self.iso.forget(handle);
         if known {
             self.tell(Event::IsoDown { stream: handle, reason });
         }

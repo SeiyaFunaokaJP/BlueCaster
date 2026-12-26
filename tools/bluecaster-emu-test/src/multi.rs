@@ -50,7 +50,7 @@ pub fn run(stage: &Stage, row: &Row) -> Result<Outcome, String> {
     let delay_s = if relay { PHONE_DELAY_S } else { 3.0 };
     let phone = stream.clone().map(|s| Phone { delay_s, ..Phone::plays(&[s]) });
     let [first, second] = headphones(row);
-    let around = Around { headset: Some(first), second_headset: Some(second), phone, second_adapter: false };
+    let around = Around { headset: Some(first), second_headset: Some(second), phone, ..Around::default() };
     let mut devices = Devices::start(stage, &around)?;
     let duration = match &stream {
         Some(stream) if relay => (PHONE_DELAY_S + stream.seconds + 3.0) as u32,

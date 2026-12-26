@@ -61,11 +61,19 @@ pub mod le_event {
     pub const ENHANCED_CONNECTION_COMPLETE: u8 = 0x0A;
     pub const PHY_UPDATE_COMPLETE: u8 = 0x0C;
     pub const EXTENDED_ADVERTISING_REPORT: u8 = 0x0D;
+    pub const PERIODIC_ADVERTISING_SYNC_ESTABLISHED: u8 = 0x0E;
+    pub const PERIODIC_ADVERTISING_REPORT: u8 = 0x0F;
+    pub const PERIODIC_ADVERTISING_SYNC_LOST: u8 = 0x10;
     pub const SCAN_TIMEOUT: u8 = 0x11;
     pub const ADVERTISING_SET_TERMINATED: u8 = 0x12;
     pub const SCAN_REQUEST_RECEIVED: u8 = 0x13;
     pub const CIS_ESTABLISHED: u8 = 0x19;
     pub const CIS_REQUEST: u8 = 0x1A;
+    pub const CREATE_BIG_COMPLETE: u8 = 0x1B;
+    pub const TERMINATE_BIG_COMPLETE: u8 = 0x1C;
+    pub const BIG_SYNC_ESTABLISHED: u8 = 0x1D;
+    pub const BIG_SYNC_LOST: u8 = 0x1E;
+    pub const BIGINFO_ADVERTISING_REPORT: u8 = 0x22;
 }
 
 /// Error codes (Core Vol 1 Part F)
@@ -96,6 +104,7 @@ pub mod error {
     pub const LMP_RESPONSE_TIMEOUT: u8 = 0x22;
     pub const LMP_COLLISION: u8 = 0x23;
     pub const LMP_PDU_NOT_ALLOWED: u8 = 0x24;
+    pub const ENCRYPTION_MODE_NOT_ACCEPTABLE: u8 = 0x25;
     pub const DIFFERENT_TRANSACTION_COLLISION: u8 = 0x2A;
     pub const INSUFFICIENT_SECURITY: u8 = 0x2F;
     pub const ADVERTISING_TIMEOUT: u8 = 0x3C;

@@ -9,8 +9,10 @@
 //! - `devices.rs`: the emulated devices, and the stream for the phone
 //! - `judge.rs`: what must be true afterwards
 //! - `second.rs`: the tool on a second adapter
+//! - `broadcast.rs`: what the tool receives goes on to an Auracast broadcast
 //! - `pc_link.rs`: sound from another PC
 
+mod broadcast;
 pub mod devices;
 pub mod judge;
 pub(crate) mod pc_link;
@@ -58,6 +60,11 @@ pub enum SinkCase {
         rate: Option<u32>,
     },
     SecondAdapter(second::What),
+    /// BlueCaster broadcasts what the phone sends
+    Broadcast {
+        /// The tool is on a second adapter
+        second_adapter: bool,
+    },
     /// Another PC sends the sound; whether the two have to pair first
     PcLink {
         paired: bool,
@@ -100,6 +107,7 @@ pub fn run(stage: &Stage, case: SinkCase) -> Result<Outcome, String> {
         SinkCase::Concurrent => beside_headphones(stage, "aac", "AAC, ", None, false),
         SinkCase::Relay { source, said, rate } => beside_headphones(stage, source, said, rate, true),
         SinkCase::SecondAdapter(what) => second::run(stage, what),
+        SinkCase::Broadcast { second_adapter } => broadcast::run(stage, second_adapter),
         SinkCase::PcLink { paired: false } => pc_link::run(stage),
         SinkCase::PcLink { paired: true } => pc_link::run_paired(stage),
     }

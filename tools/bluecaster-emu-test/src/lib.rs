@@ -18,9 +18,12 @@
 //! - [`voice`]: the headset microphone
 //! - [`peer`]: a client of the debug peer, and its scenarios
 //! - [`hid`]: BlueCaster's keyboards and mice against that peer
-//! - [`le_pairing`], [`hearing_aid`]: the cases of those suites
+//! - [`le_pairing`], [`le_audio`], [`auracast`], [`hearing_aid`]: the cases of
+//!   those suites
+//! - [`watch`]: what the virtual adapters tell during a case
 
 pub mod args;
+pub mod auracast;
 pub mod case;
 pub mod checks;
 pub mod clients;
@@ -46,6 +49,7 @@ pub mod stage;
 pub mod suites;
 pub mod tone;
 pub mod voice;
+pub mod watch;
 pub mod wav;
 
 /// The address of the emulated headphones (`bluecaster-emu-headset`, `emu_sink.py`)

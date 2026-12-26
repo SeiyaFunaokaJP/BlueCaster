@@ -4,11 +4,12 @@
 use std::process::Command;
 
 use bluecaster_emu_test::args::Options;
+use bluecaster_emu_test::auracast::AuracastCase;
 use bluecaster_emu_test::case::Count;
 use bluecaster_emu_test::hearing_aid::{Behavior, HearingAidCase, LEFT, Layout, VOLUME};
 use bluecaster_emu_test::le_audio::{Layout as Devices, LeAudioCase};
 use bluecaster_emu_test::le_pairing::{LePairingCase, LinkKey};
-use bluecaster_emu_test::suites::{hearing_aid, le_audio, le_pairing};
+use bluecaster_emu_test::suites::{auracast, hearing_aid, le_audio, le_pairing};
 use serde_json::{Value, json};
 
 /// Runs a script beside the Python tests, which needs only the standard library
@@ -111,10 +112,6 @@ print(json.dumps({'cases': {name: [case, name in a.AGAIN] for name, case in a.CA
     assert_same(table["cases"].clone(), rust);
 }
 
-/// The modules of `le_audio_tests` whose cases are only in Python yet, and how
-/// many they have
-const ONLY_IN_PYTHON: &[(&str, usize)] = &[("csip", 8), ("vcp", 6), ("mcp", 8), ("ccp", 4), ("gatt_cache", 5)];
-
 fn le_audio_case(case: &LeAudioCase) -> Value {
     let layout = match case.layout {
         Devices::Stereo => "stereo",
@@ -134,10 +131,10 @@ fn le_audio_case(case: &LeAudioCase) -> Value {
         "min_audio": case.least_audio,
         "expect_error": case.error,
         "bond_first": case.bond_first,
-        // What no case in Rust needs yet
-        "first_address_only": false,
+        "first_address_only": case.first_only,
+        "play_on_s": case.plays_on,
+        // What no case needs
         "max_underruns": 0,
-        "play_on_s": 0,
     })
 }
 
@@ -148,19 +145,48 @@ fn le_audio_cases_are_those_of_le_audio_tests() {
         "
 import dataclasses, json
 import le_audio_tests as t
-cases = lambda m: {c.name: {k: v for k, v in dataclasses.asdict(c).items() if k not in ('name', 'tags')}
-                   for c in getattr(m, 'CASES', [])}
-print(json.dumps({m.__name__.split('.')[-1]: cases(m) for m in t.MODULES}))
+case = lambda c: {k: v for k, v in dataclasses.asdict(c).items() if k not in ('name', 'tags')}
+print(json.dumps({c.name: {**case(c), 'play_on_s': float(c.play_on_s)}
+                  for m in t.MODULES for c in getattr(m, 'CASES', [])}))
 ",
     );
-    let mut ported = serde_json::Map::new();
-    for (module, cases) in table.as_object().expect("the modules") {
-        let cases = cases.as_object().expect("a table").clone();
-        match ONLY_IN_PYTHON.iter().find(|(name, _)| name == module) {
-            Some((_, count)) => assert_eq!(cases.len(), *count, "{module}"),
-            None => ported.extend(cases),
-        }
-    }
     let rust = le_audio::CASES.iter().map(|(name, case)| (*name, le_audio_case(case))).collect();
-    assert_same(ported.into(), rust);
+    assert_same(table, rust);
+}
+
+fn auracast_case(case: &AuracastCase) -> Value {
+    let broadcasts: Vec<Value> = case
+        .broadcasts
+        .iter()
+        .map(|b| {
+            let suffix = (!b.suffix.is_empty()).then_some(b.suffix);
+            json!([suffix, b.rate, b.octets, b.streams, b.labels, b.sizes])
+        })
+        .collect();
+    json!({
+        "broadcasts": broadcasts,
+        "rtn": case.retransmissions,
+        "bluecaster_args": case.args,
+        "code": case.code,
+        "log": case.logs,
+        "assisted": case.assisted,
+        "duration": case.seconds,
+        "digest_seq": case.digest_of,
+    })
+}
+
+#[test]
+fn auracast_cases_are_those_of_auracast_py() {
+    let table = python(
+        "
+import dataclasses, json
+import le_audio_tests.auracast as a
+def row(case):
+    fields = {f.name: getattr(case, f.name) for f in dataclasses.fields(case) if f.name != 'name'}
+    fields['broadcasts'] = [[getattr(b, f.name) for f in dataclasses.fields(b)] for b in case.broadcasts]
+    return fields
+print(json.dumps({'auracast-' + case.name: row(case) for case in a.CASES}))
+",
+    );
+    assert_same(table, auracast::CASES.iter().map(|(name, case)| (*name, auracast_case(case))).collect());
 }

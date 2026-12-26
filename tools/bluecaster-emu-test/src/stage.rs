@@ -12,8 +12,8 @@ use crate::case::{After, AgentKill, Case, Core, Counterpart, ExitCheck, Headset,
 use crate::process::{Command, Exit, Programs, Running, kill, wait_for};
 use crate::runner::Console;
 use crate::{
-    BLUECASTER_ADDRESS, checks, clients, hearing_aid, hid, le_audio, le_pairing, multi, peer, read_text, regex, sink,
-    voice,
+    BLUECASTER_ADDRESS, auracast, checks, clients, hearing_aid, hid, le_audio, le_pairing, multi, peer, read_text,
+    regex, sink, voice,
 };
 
 /// How long an emulated device may take to start. A cold start of the Python
@@ -186,6 +186,7 @@ pub fn run(options: &Options, case: &Case, console: &Console) -> Outcome {
             Steps::Voice(case) => voice::run(&stage, case),
             Steps::LePairing(case) => le_pairing::run(&stage, case),
             Steps::LeAudio(case) => le_audio::run(&stage, case),
+            Steps::Auracast(case) => auracast::run(&stage, case),
             Steps::HearingAid(case) => hearing_aid::run(&stage, case),
         };
         // Also after an error: nothing of the case may go on

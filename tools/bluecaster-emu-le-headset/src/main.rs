@@ -5,9 +5,12 @@
 #![forbid(unsafe_code)]
 
 mod ascs;
+mod client;
 mod headset;
 mod microphone;
 mod roles;
+mod set;
+mod volume;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -20,9 +23,12 @@ use bluecaster_emu_host::runtime::Runtime;
 use bluecaster_emu_host::{Host, KeyRefusal, transport};
 
 use ascs::Refused;
+use client::Script;
 use headset::{Description, Headset, Later};
 use microphone::{HZ_16000, HZ_32000};
 use roles::Gaming;
+use set::{Lock, Member};
+use volume::{Press, Volume};
 
 const USAGE: &str = "\
 bluecaster-emu-le-headset --transport tcp:HOST:PORT [options]
@@ -49,6 +55,30 @@ bluecaster-emu-le-headset --transport tcp:HOST:PORT [options]
   --battery LEVEL            has a battery, in percent
   --battery-change SECONDS:LEVEL
                              the level changes this long after the first connection
+  --set KEY                  is one of a coordinated set, whose key it gives plaintext or encrypted
+  --set-rank N               ... its place in it (default: 1)
+  --set-size N               ... how many there are (default: 2)
+  --set-lock-denied N        ... refuses to be locked this many times
+  --set-no-lock              ... cannot be locked
+  --set-not-shown            ... does not say so in its advertisements
+  --out-of-range             does not advertise at all
+  --volume LEVEL             has a volume, 0 to 255
+  --muted                    ... and is muted
+  --press SECONDS:LEVEL      a button sets the volume this long after the first connection
+  --press-before-write LEVEL ... just before the client first sets it
+  --press-after-write LEVEL  ... just after that
+  --volume-counter-jumps SECONDS
+                             the change counter changes this long after the client first read it
+  --client SCRIPT            uses a service of the client on the first link: SERVICE/STEP,STEP,
+                             with the steps read, read:UUID, subscribe, subscribe:LAST,
+                             write:UUID:HEX, ask:UUID:HEX (waits for the notification),
+                             tell:UUID:HEX (the same without a response), await:UUID,
+                             race:UUID:ASKED:HEX, hash and sleep:SECONDS
+  --client-again SCRIPT      ... on those after it
+  --att-mtu N                the longest ATT packet it takes
+  --services-change          has one more service from the second link on
+  --no-database-hash         ... and no hash that tells it
+  --silent-gatt              answers no request for its services
   --capture FILE             writes its HCI traffic to a .pklg file, including addresses and keys
   --capture-after-links N    leaves out the first N links
 
@@ -89,6 +119,8 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
     let (mut capture, mut capture_after_links) = (None, 0);
     let mut d = Description::default();
     let mut features = None;
+    let mut member = Member { encrypted: false, size: 2, rank: 1, shown: true, lock: Some(Lock::default()) };
+    let (mut in_set, mut volume) = (false, None::<Volume>);
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg}: a value is missing"));
         match arg.as_str() {
@@ -147,6 +179,41 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
                 let (after, level) = given.split_once(':').ok_or("--battery-change: expected SECONDS:LEVEL")?;
                 d.battery_change = Some((seconds(after)?, percent(level)?));
             }
+            "--set" => {
+                in_set = true;
+                member.encrypted = match value()?.as_str() {
+                    "plaintext" => false,
+                    "encrypted" => true,
+                    other => return Err(format!("{other}: expected plaintext or encrypted")),
+                };
+            }
+            "--set-rank" => member.rank = number(&value()?)?,
+            "--set-size" => member.size = number(&value()?)?,
+            "--set-lock-denied" => member.lock = Some(Lock::denying(number(&value()?)?)),
+            "--set-no-lock" => member.lock = None,
+            "--set-not-shown" => member.shown = false,
+            "--out-of-range" => d.out_of_range = true,
+            "--volume" => volume = Some(Volume::new(number(&value()?)?)),
+            "--muted" | "--press" | "--press-before-write" | "--press-after-write" | "--volume-counter-jumps" => {
+                let volume = volume.as_mut().ok_or_else(|| format!("{arg} comes after --volume"))?;
+                match arg.as_str() {
+                    "--muted" => volume.muted = true,
+                    "--press" => {
+                        let given = value()?;
+                        let (after, level) = given.split_once(':').ok_or("--press: expected SECONDS:LEVEL")?;
+                        volume.presses.push((seconds(after)?, number(level)?));
+                    }
+                    "--press-before-write" => volume.press_at_write = Some((Press::Before, number(&value()?)?)),
+                    "--press-after-write" => volume.press_at_write = Some((Press::After, number(&value()?)?)),
+                    _ => volume.counter_jumps = Some(seconds(&value()?)?),
+                }
+            }
+            "--client" => d.scripts[0] = Some(Script::parse(&value()?)?),
+            "--client-again" => d.scripts[1] = Some(Script::parse(&value()?)?),
+            "--att-mtu" => d.att_mtu = Some(number(&value()?)?),
+            "--services-change" => d.services_change = true,
+            "--no-database-hash" => d.no_database_hash = true,
+            "--silent-gatt" => d.silent = true,
             "--capture" => capture = Some(value()?.into()),
             "--capture-after-links" => capture_after_links = number(&value()?)?,
             _ => return Err(format!("{arg}: unknown argument")),
@@ -155,6 +222,8 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
     if let Some(features) = features {
         d.gaming.as_mut().ok_or("--game-features needs --gmap-role")?.features = features;
     }
+    d.member = in_set.then_some(member);
+    d.volume = volume;
     let transport = transport.ok_or("no --transport given")?;
     Ok(Some(Args { transport, description: d, capture, capture_after_links }))
 }
@@ -186,6 +255,13 @@ fn run(args: Args) -> Result<(), String> {
                             Ok(lines) => lines.iter().for_each(|line| println!("{name}: {line}")),
                             Err(e) => println!("{name}: problem: reading the roles of the client: {e}"),
                         });
+                    }
+                    Later::RunScript(link, count) => {
+                        let (runtime, name) = (runtime.clone(), name.clone());
+                        if let Some(script) = runtime.with(|headset, _| headset.script(count)) {
+                            let say = move |line: &str| println!("{name}: client {count}: {line}");
+                            std::thread::spawn(move || script.run(&runtime, link, &say));
+                        }
                     }
                     what => runtime.with(|headset, host| headset.act(host, what)),
                 }
@@ -232,6 +308,17 @@ mod tests {
         let Args { description: d, .. } = of(games).unwrap().unwrap();
         assert_eq!((d.gaming, d.contexts), (Some(Gaming { role: 2, features: 0x3C }), 6));
         assert_eq!(d.microphone, [HZ_16000, HZ_32000]);
+        let earbud = "--transport tcp:x --set encrypted --set-rank 2 --set-lock-denied 3 --volume 100 --press 6:200 \
+                      --press-after-write 40 --client 1849/read --att-mtu 64";
+        let Args { description: d, .. } = of(earbud).unwrap().unwrap();
+        let member = Member { encrypted: true, size: 2, rank: 2, shown: true, lock: Some(Lock::denying(3)) };
+        let volume = Volume {
+            presses: vec![(Duration::from_secs(6), 200)],
+            press_at_write: Some((Press::After, 40)),
+            ..Volume::new(100)
+        };
+        assert_eq!((d.member, d.volume, d.att_mtu), (Some(member), Some(volume), Some(64)));
+        assert!(d.scripts[0].is_some() && d.scripts[1].is_none());
         assert!(of("--help").unwrap().is_none());
         for wrong in [
             "",
@@ -244,6 +331,9 @@ mod tests {
             "--transport tcp:x --gmap-role 0x100",
             "--transport tcp:x --game-features 0x3C",
             "--transport tcp:x --reencryption never",
+            "--transport tcp:x --set open",
+            "--transport tcp:x --muted",
+            "--transport tcp:x --client 1849",
         ] {
             assert!(of(wrong).is_err(), "{wrong}");
         }

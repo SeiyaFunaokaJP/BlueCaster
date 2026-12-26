@@ -210,13 +210,11 @@ fn the_sink_cases_are_those_of_sink_tests_py() {
             SinkCase::SecondAdapter(_) => row["second"] = json!(true),
             // Whether the phone falls back to its second choice
             SinkCase::PrefersOpus { offered } => row["prefers_opus"] = json!(!offered),
-            SinkCase::Volume | SinkCase::Concurrent | SinkCase::PcLink { .. } => {}
+            SinkCase::Volume | SinkCase::Concurrent | SinkCase::PcLink { .. } | SinkCase::Broadcast { .. } => {}
         }
         row
     };
-    let mut rust: Vec<Value> = sink::CASES.iter().map(row).collect();
-    let nothing = SinkCase::Volume;
-    rust.extend(sink::PYTHON_ONLY.iter().map(|name| row(&(name, nothing))));
+    let rust: Vec<Value> = sink::CASES.iter().map(row).collect();
     compare("sink", &rust, 32);
 }
 

@@ -1,10 +1,9 @@
-//! Audio to LE Audio headphones and earbuds (`crate::le_audio`). The cases of
-//! `run_test.py --le-audio` that are not here are listed in
-//! `tests/python_le_tables.rs`.
+//! Audio to LE Audio headphones and earbuds (`crate::le_audio`). They are the
+//! cases of `run_test.py --le-audio`.
 
 use super::{Needs, Suite, needs_windows};
 use crate::case::{Case, Steps};
-use crate::le_audio::{Layout, LeAudioCase, MONO, Microphone, Pace, STEREO, Special};
+use crate::le_audio::{Cache, Calls, Layout, LeAudioCase, MONO, Media, Microphone, Pace, STEREO, Set, Special, Volume};
 use crate::tone::MAX_START_GAP_S;
 
 /// The best preset for music, over one stream or two
@@ -27,6 +26,8 @@ const CASE: LeAudioCase = LeAudioCase {
     least_audio: None,
     error: None,
     bond_first: false,
+    first_only: false,
+    plays_on: 0.0,
     microphone: None,
     special: &[],
 };
@@ -74,6 +75,32 @@ const WITH_MICROPHONE: LeAudioCase =
 const GAME_ENABLED: &str = "Enable metadata: contexts 0x0008";
 const CALL_ENABLED: &str = "Enable metadata (microphone): contexts 0x0002";
 const GAME_FIRST: &str = "Game context available: 48_5_1, 48_3_1 first";
+
+/// BlueCaster finds the second earbud by itself
+const SET: LeAudioCase = LeAudioCase {
+    sink: &["--csip-set", "plaintext"],
+    first_only: true,
+    special: &[Special::Set(Set::Found)],
+    ..EARBUDS
+};
+
+/// The volume of Windows is 64 of 127 at first, and 90 after 3 s
+const VOLUME: LeAudioCase = LeAudioCase { args: &["--le-sim-volume", "64,3:90"], seconds: Some(8), ..CASE };
+
+/// Nothing is sent to Windows
+const MEDIA: LeAudioCase = LeAudioCase { args: &["--mcp-dry-run"], ..CASE };
+const MEDIA_READ: LeAudioCase =
+    LeAudioCase { sink: &["--mcp-client", "--mcp-check-db-hash"], special: &[Special::Media(&[Media::Read])], ..MEDIA };
+const MEDIA_CONTROL: LeAudioCase = LeAudioCase {
+    sink: &["--mcp-client", "--mcp-mtu", "64", "--mcp-ops", "play,pause!,next,prev,move-relative:1500,stop"],
+    seconds: Some(8),
+    special: &[Special::Media(&[Media::Control])],
+    ..MEDIA
+};
+/// The simulated player is in the session agent
+const MEDIA_AGENT: &[&str] = &["--mcp-dry-run", "--session-agent"];
+
+const SILENT: &str = r"LE Audio: \S+: the connection setup stopped at the GATT services \(Database Hash or discovery\); GATT discovery of the primary services \(sent, no answer\)";
 
 pub const CASES: &[(&str, LeAudioCase)] = &[
     ("stereo", CASE),
@@ -390,6 +417,275 @@ pub const CASES: &[(&str, LeAudioCase)] = &[
             ..WITH_MICROPHONE
         },
     ),
+    // The two earbuds are a coordinated set
+    ("csip-set", SET),
+    // The earbud BlueCaster is told of comes second
+    (
+        "csip-encrypted-sirk",
+        LeAudioCase {
+            sink: &["--csip-set", "encrypted", "--csip-ranks", "2,1"],
+            special: &[Special::Set(Set::Encrypted)],
+            ..SET
+        },
+    ),
+    // The other earbud is out of range: this one plays both sides
+    (
+        "csip-missing-member",
+        LeAudioCase {
+            config: r"LC3 48000 Hz 10 ms 155 octets, 1 channel\(s\) over 1 CIS",
+            tones: Some(MONO),
+            sink: &["--csip-set", "plaintext", "--csip-missing"],
+            special: &[Special::Set(Set::Missing)],
+            ..SET
+        },
+    ),
+    ("csip-both-named", LeAudioCase { first_only: false, special: &[Special::Set(Set::BothNamed)], ..SET }),
+    // The other earbud plays on alone until this one is back
+    (
+        "csip-link-loss",
+        LeAudioCase {
+            sink: &["--csip-set", "plaintext", "--drop-link-after", "5"],
+            streams: 2,
+            lossy: true,
+            seconds: Some(14),
+            plays_on: 5.0,
+            special: &[Special::Set(Set::LinkLoss)],
+            ..SET
+        },
+    ),
+    (
+        "csip-lock-denied",
+        LeAudioCase {
+            sink: &["--csip-set", "plaintext", "--csip-lock-deny", "2"],
+            special: &[Special::Set(Set::Denied)],
+            ..SET
+        },
+    ),
+    (
+        "csip-no-lock",
+        LeAudioCase {
+            sink: &["--csip-set", "plaintext", "--csip-no-lock"],
+            special: &[Special::Set(Set::NoLock)],
+            ..SET
+        },
+    ),
+    // They do not show the set, but BlueCaster knows both (#811)
+    (
+        "csip-bonded-no-rsi",
+        LeAudioCase {
+            sink: &["--csip-set", "plaintext", "--privacy", "--csip-no-rsi"],
+            bond_first: true,
+            special: &[Special::Set(Set::Bonded)],
+            ..SET
+        },
+    ),
+    // Windows takes the volume of the headphones over, then changes it. That
+    // ends their mute, too
+    (
+        "vcp-set",
+        LeAudioCase {
+            sink: &["--vcp", "--vcp-volume", "100", "--vcp-muted"],
+            special: &[Special::Volume(Volume::Set)],
+            ..VOLUME
+        },
+    ),
+    (
+        "vcp-remote",
+        LeAudioCase {
+            sink: &["--vcp", "--vcp-volume", "100", "--vcp-press", "6:200"],
+            args: &["--le-sim-volume", "64"],
+            seconds: Some(10),
+            special: &[Special::Volume(Volume::Button)],
+            ..VOLUME
+        },
+    ),
+    (
+        "vcp-change-counter",
+        LeAudioCase {
+            sink: &["--vcp", "--vcp-volume", "100", "--vcp-bump-counter", "1"],
+            args: &["--le-sim-volume", "64,4:90"],
+            special: &[Special::Volume(Volume::CounterMoved)],
+            ..VOLUME
+        },
+    ),
+    (
+        "vcp-earbuds",
+        LeAudioCase {
+            layout: Layout::Earbuds,
+            config: TWO,
+            sink: &["--vcp", "--vcp-volume", "100,140", "--vcp-press", "8:60@1"],
+            seconds: Some(12),
+            special: &[Special::Volume(Volume::Earbuds)],
+            ..VOLUME
+        },
+    ),
+    // The button is newer than BlueCaster's volume: it counts
+    (
+        "vcp-press-during-write",
+        LeAudioCase {
+            sink: &["--vcp", "--vcp-volume", "100", "--vcp-press-on-write", "40"],
+            special: &[Special::Volume(Volume::ButtonAfterWrite)],
+            ..VOLUME
+        },
+    ),
+    (
+        "vcp-press-before-write",
+        LeAudioCase {
+            sink: &["--vcp", "--vcp-volume", "100", "--vcp-press-before-write", "40"],
+            special: &[Special::Volume(Volume::ButtonBeforeWrite)],
+            ..VOLUME
+        },
+    ),
+    // The headphones control a simulated media player
+    ("mcp-read", MEDIA_READ),
+    ("mcp-control", MEDIA_CONTROL),
+    (
+        "mcp-unsupported",
+        LeAudioCase {
+            sink: &[
+                "--mcp-client",
+                "--mcp-unsubscribed-write",
+                "--mcp-ops",
+                "fast-rewind,first-segment,0x77,goto-track,raw:0101",
+            ],
+            seconds: Some(7),
+            special: &[Special::Media(&[Media::Unsupported])],
+            ..MEDIA
+        },
+    ),
+    // Both earbuds learn which player the audio comes from
+    ("mcp-ccid", LeAudioCase { layout: Layout::Earbuds, config: TWO, special: &[Special::Media(&[])], ..MEDIA }),
+    (
+        "mcp-long-read",
+        LeAudioCase {
+            sink: &["--mcp-client", "--mcp-mtu", "64", "--mcp-long-read-race"],
+            seconds: Some(7),
+            special: &[Special::Media(&[Media::LongRead])],
+            ..MEDIA
+        },
+    ),
+    (
+        "mcp-resume",
+        LeAudioCase {
+            sink: &["--mcp-client", "--mcp-resume", "--drop-link-after", "4"],
+            streams: 2,
+            lossy: true,
+            seconds: Some(14),
+            special: &[Special::Media(&[Media::Resume])],
+            ..MEDIA
+        },
+    ),
+    (
+        "mcp-read-agent",
+        LeAudioCase {
+            args: MEDIA_AGENT,
+            // As in stereo-agent
+            start_gap: 1.0,
+            special: &[Special::Media(&[Media::Read, Media::Agent])],
+            ..MEDIA_READ
+        },
+    ),
+    (
+        "mcp-control-agent",
+        LeAudioCase {
+            args: MEDIA_AGENT,
+            start_gap: 1.0,
+            special: &[Special::Media(&[Media::Control, Media::Agent])],
+            ..MEDIA_CONTROL
+        },
+    ),
+    // The headphones answer and end simulated calls
+    (
+        "ccp-read",
+        LeAudioCase {
+            sink: &["--ccp", "--ccp-ops", "interval:5"],
+            seconds: Some(6),
+            special: &[Special::Calls(Calls::Read)],
+            ..CASE
+        },
+    ),
+    (
+        "ccp-incoming-accept",
+        LeAudioCase {
+            sink: &["--ccp", "--ccp-mtu", "64", "--ccp-ops", "wait-incoming,read-calls,accept,hold,retrieve,wait-end"],
+            args: &[
+                "--ccp-sim",
+                "1:incoming tel:+15551234567|BlueCaster test caller with a friendly name longer than one ATT PDU|sip:bluecaster@pc.example;4:hangup",
+            ],
+            seconds: Some(8),
+            special: &[Special::Calls(Calls::Accept)],
+            ..CASE
+        },
+    ),
+    (
+        "ccp-terminate",
+        LeAudioCase {
+            sink: &[
+                "--ccp",
+                "--ccp-mtu",
+                "64",
+                "--ccp-ops",
+                "wait-incoming,accept,wait-incoming,read-calls,read-race,terminate,wait-end,terminate:1,wait-end",
+            ],
+            args: &[
+                "--ccp-sim",
+                "1:incoming tel:+15551234567;2:incoming sip:second.caller.with.a.long.address@bluecaster.example",
+            ],
+            seconds: Some(8),
+            special: &[Special::Calls(Calls::Terminate)],
+            ..CASE
+        },
+    ),
+    // Requests that BlueCaster has to refuse, and a call the headphones make
+    (
+        "ccp-invalid",
+        LeAudioCase {
+            sink: &[
+                "--ccp",
+                "--ccp-ops",
+                "accept:9,terminate:0,raw:07,raw:0501,raw:00,originate:nocolon,originate:mailto:x@y,originate:tel:+15550000,accept,retrieve,sleep:3.5,hold,retrieve,terminate,wait-end",
+            ],
+            args: &["--ccp-sim", "2:alerting;3:answered"],
+            seconds: Some(8),
+            special: &[Special::Calls(Calls::Invalid)],
+            ..CASE
+        },
+    ),
+    // On the second link BlueCaster knows the services
+    (
+        "gatt-cache",
+        LeAudioCase { sink: &["--drop-link-after", "3"], special: &[Special::Cache(Cache::Kept)], ..LINK_LOSS },
+    ),
+    (
+        "gatt-cache-changed",
+        LeAudioCase {
+            sink: &["--gatt-change", "--drop-link-after", "3"],
+            special: &[Special::Cache(Cache::Changed)],
+            ..LINK_LOSS
+        },
+    ),
+    // Some earbuds have an empty hash
+    (
+        "gatt-cache-no-hash",
+        LeAudioCase {
+            sink: &["--empty-db-hash", "--drop-link-after", "3"],
+            special: &[Special::Cache(Cache::WithoutHash)],
+            ..LINK_LOSS
+        },
+    ),
+    // The second connection fails, and the third one is only made after a while
+    (
+        "gatt-cache-no-hash-changed",
+        LeAudioCase {
+            sink: &["--empty-db-hash", "--gatt-change", "--drop-link-after", "3"],
+            seconds: Some(20),
+            least_audio: Some(0.35),
+            special: &[Special::Cache(Cache::WithoutHashChanged)],
+            ..LINK_LOSS
+        },
+    ),
+    // The error names what BlueCaster waited for (#811)
+    ("gatt-silent", LeAudioCase { config: ".*", sink: &["--silent-gatt"], error: Some(SILENT), ..CASE }),
 ];
 
 pub fn suite() -> Suite {

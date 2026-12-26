@@ -1,7 +1,7 @@
 //! What only some LE Audio cases look at.
 
-use super::Left;
 use super::judge::{Decoded, sent_by_stream};
+use super::{Left, cache, services, set, volume};
 use crate::stage::Outcome;
 use crate::wav::{self, Sound};
 use crate::{regex, tone};
@@ -47,6 +47,13 @@ pub enum Special {
     AskedToConnect,
     /// The sound of Game Mode's codec
     GameCodec,
+    Set(set::Set),
+    Volume(volume::Volume),
+    /// The headphones used BlueCaster's service for media players
+    Media(&'static [services::Media]),
+    /// ... for calls
+    Calls(services::Calls),
+    Cache(cache::Cache),
 }
 
 impl Special {
@@ -101,6 +108,11 @@ impl Special {
                     failures.push("BlueCaster did not see the device ask to connect before connecting".into());
                 }
             }
+            Special::Set(set) => failures.extend(set::check(set, left)),
+            Special::Volume(volume) => failures.extend(volume::check(volume, left)),
+            Special::Media(did) => failures.extend(services::check_media(did, left)),
+            Special::Calls(did) => failures.extend(services::check_calls(did, left)),
+            Special::Cache(cache) => failures.extend(cache::check(cache, left)),
             Special::GameCodec => {
                 for path in sides[1].iter().flat_map(|r| &r.wavs) {
                     let noise = wav::read(path).map(|sound| noise(&sound));
@@ -236,8 +248,8 @@ fn noise(sound: &Sound) -> Vec<f64> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Late;
     use super::*;
+    use crate::watch::Late;
 
     const NEW: &str = "4A:00:00:00:00:01";
 
@@ -252,7 +264,7 @@ mod tests {
     fn failures(special: Special, log: &str) -> Vec<String> {
         let sinks = vec![format!("BlueCaster LE: new address {NEW}\n")];
         let left =
-            Left { bluecaster: log.into(), sinks, addresses: vec!["40:00:00:00:00:01".into()], late: Late::new() };
+            Left { bluecaster: log.into(), sinks, addresses: vec!["40:00:00:00:00:01".into()], late: Late::default() };
         let mut outcome = Outcome::default();
         special.check(&left, [None; 2], &mut outcome);
         outcome.failures

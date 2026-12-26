@@ -360,11 +360,7 @@ jobs:
           # Also read by the short set on pull requests
           shared-key: emulator
           add-job-id-key: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Bumble environment
-        run: python tools/emu/setup_env.py
+      # Nothing here needs Python
       - name: bluecaster_decode (decoder tool)
         run: |
           cmake -S tools/a2dp_decode -B build/a2dp_decode -A x64
@@ -376,7 +372,7 @@ jobs:
       # passes is listed as "Passed only when run again" and does not fail
       # the step
       - name: bluecaster-emu-test codecs
-        # Emulated devices without Python, as in the next step
+        # Emulated headphones
         run: |
           cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-test
           target/release/bluecaster-emu-test.exe "codecs/*" --jobs 4 --decoder build/a2dp_decode/Release/bluecaster_decode.exe --out emu-out
@@ -386,44 +382,14 @@ jobs:
       - name: bluecaster-emu-test link, scan, multi, sink, voice, b2b
         if: ${{ !cancelled() }}
         run: |
-          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-test
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-broadcast-sink -p bluecaster-emu-test
           target/release/bluecaster-emu-test.exe "link/*" "scan/*" "multi/*" "sink/*" "voice/*" "b2b/*" --jobs 4 --decoder build/a2dp_decode/Release/bluecaster_decode.exe --out emu-out-rust
-      # Python for the cases that bluecaster-emu-test does not have yet
-      - name: run_test.py --le-audio
-        if: ${{ !cancelled() }}
-        run: >
-          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --jobs 4
-          --bluecaster target/release/bluecaster-core.exe
-          --decoder build/a2dp_decode/Release/bluecaster_decode.exe
-          --out emu-out-le
-          --le-audio
-          csip-set csip-encrypted-sirk csip-missing-member csip-both-named csip-link-loss csip-lock-denied csip-no-lock csip-bonded-no-rsi
-          vcp-set vcp-remote vcp-change-counter vcp-earbuds vcp-press-during-write vcp-press-before-write
-          mcp-read mcp-control mcp-unsupported mcp-ccid mcp-long-read mcp-resume mcp-read-agent mcp-control-agent
-          ccp-read ccp-incoming-accept ccp-terminate ccp-invalid
-          gatt-cache gatt-cache-changed gatt-cache-no-hash gatt-cache-no-hash-changed gatt-silent
-      # Auracast: the broadcast layouts against one sink per broadcast
-      - name: run_test.py --auracast
-        if: ${{ !cancelled() }}
-        run: >
-          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --auracast --jobs 4
-          --bluecaster target/release/bluecaster-core.exe
-          --out emu-out-auracast
-      - name: bluecaster-emu-test le-audio, le-pairing, asha
-        # LE Audio headphones, pairing over LE and hearing aids, without Python
+      - name: bluecaster-emu-test le-audio, auracast, le-pairing, asha
+        # LE Audio headphones, broadcasts, pairing over LE and hearing aids
         if: ${{ !cancelled() }}
         run: |
-          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-hearing-aid -p bluecaster-emu-le-headset -p bluecaster-emu-test
-          target/release/bluecaster-emu-test.exe "le-audio/*" "le-pairing/*" "asha/*" --jobs 4 --decoder build/a2dp_decode/Release/bluecaster_decode.exe --out emu-out-low-energy
-      # The A2DP sink tool as the source of a broadcast
-      - name: run_test.py --sink (Auracast)
-        if: ${{ !cancelled() }}
-        run: >
-          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py
-          --sink relay-auracast relay-auracast-adapter2
-          --bluecaster target/release/bluecaster-core.exe
-          --decoder build/a2dp_decode/Release/bluecaster_decode.exe
-          --out emu-out-sink
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-hearing-aid -p bluecaster-emu-le-headset -p bluecaster-emu-broadcast-sink -p bluecaster-emu-test
+          target/release/bluecaster-emu-test.exe "le-audio/*" "auracast/*" "le-pairing/*" "asha/*" --jobs 4 --decoder build/a2dp_decode/Release/bluecaster_decode.exe --out emu-out-low-energy
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
