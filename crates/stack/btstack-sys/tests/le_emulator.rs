@@ -305,9 +305,11 @@ fn le_unhidden_init_scan_pair_discover() {
     // PACS and ASCS
     assert!(uuids.contains(&0x1850) && uuids.contains(&0x184E), "{uuids:x?}");
     let sent = sent.lock().unwrap();
-    for op in [HCI_OPCODE_LE_READ_BUFFER_SIZE_V2, HCI_OPCODE_LE_SET_SCAN_PARAMETERS, HCI_OPCODE_LE_SET_CIG_PARAMETERS] {
+    for op in [HCI_OPCODE_LE_READ_BUFFER_SIZE_V2, HCI_OPCODE_LE_SET_CIG_PARAMETERS] {
         assert!(sent.contains(&op), "0x{op:04x} not sent: {sent:x?}");
     }
+    // LE Set Scan Parameters, or the extended command on an adapter that has it
+    assert!(sent.contains(&HCI_OPCODE_LE_SET_SCAN_PARAMETERS) || sent.contains(&0x2041), "no scan: {sent:x?}");
 }
 
 #[test]
