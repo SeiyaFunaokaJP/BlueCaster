@@ -13,8 +13,8 @@
 //!
 //! - `host.rs`: HCI commands and events, links, data and its buffers; its
 //!   parts for one transport are `classic.rs` and `le.rs`
-//! - `l2cap.rs`, `sdp.rs`, `rfcomm.rs`, `classic_smp.rs`: BR/EDR, `smp.rs`,
-//!   `gatt_server.rs`, `le_channels.rs`, `iso.rs`: LE
+//! - `l2cap.rs`, `sdp.rs`, `rfcomm.rs`, `sco.rs`, `classic_smp.rs`: BR/EDR,
+//!   `smp.rs`, `gatt_server.rs`, `le_channels.rs`, `iso.rs`: LE
 //! - [`client`]: requests to the other side that take several steps (SDP, GATT)
 //! - [`transport`], [`usbip`]: the way to a controller
 //! - [`control`]: the control channel of the virtual adapters
@@ -39,6 +39,7 @@ mod le;
 mod le_channels;
 mod rfcomm;
 pub mod runtime;
+mod sco;
 pub mod sdp;
 mod smp;
 mod ticket;
@@ -55,6 +56,7 @@ pub use iso::IsoDirection;
 pub use l2cap::{ChannelAnswer, ChannelId, ChannelRequest, CloseRequest};
 pub use le::{Advertising, KeyRefusal, LeParameters, OwnAddress};
 pub use le_channels::LeChannelLimits;
+pub use sco::Voice;
 pub use smp::{IoCapability, PairingRules};
 pub use ticket::{Failure, Reply, Ticket};
 pub use uuid::Uuid;

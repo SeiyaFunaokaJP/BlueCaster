@@ -83,6 +83,10 @@ impl Controller {
                     self.disconnect_stream(opcode, handle, reason);
                     return Some(());
                 }
+                if let Some(peer) = self.sync_peer_of(handle) {
+                    self.disconnect_sync(opcode, peer, reason);
+                    return Some(());
+                }
                 if let Some(peer) = self.le_peer_of(handle) {
                     self.status(opcode, error::SUCCESS);
                     self.flush_streams_of(peer);
@@ -262,6 +266,10 @@ impl Controller {
     }
 
     pub(super) fn drop_link(&mut self, peer: BdAddr, reason: u8) {
+        if self.links.contains_key(&peer) {
+            // Voice needs the connection: it ends first
+            self.drop_sync_of(peer, reason);
+        }
         let Some(link) = self.links.remove(&peer) else { return };
         self.outgoing.push_back(Outgoing::Forget { peer });
         self.note(What::Disconnected { peer, handle: link.handle, reason });

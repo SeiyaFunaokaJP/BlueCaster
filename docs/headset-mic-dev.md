@@ -988,9 +988,18 @@ stack:
 - **CLI**: the LE flow (`cli.rs` `le_run`) uses the same `le_mic_target` /
   `start_mic` and prints "Microphone: LC3 at N Hz -> <target>".
 
-## Emulator (tools/emu)
+## Emulator
 
 ### HFP
+
+The [test runner](emu-test-dev.md#their-microphone) has the voice cases in its
+suite `voice`: `bluecaster-emu-test "voice/*"`. The virtual adapters support
+BR/EDR and carry SCO and eSCO ([details](virtual-controller-dev.md#voice)).
+BTstack therefore turns on synchronous flow control. BTstack then fills all 8
+of the adapter's SCO buffers, which adds 60 ms of delay to BlueCaster's audio.
+
+The rest of this section is about the Python emulator in `tools/emu`, which
+`usb_voice_test.py` still uses.
 
 `emu_sink.py --hfp [cvsd|msbc|lc3swb]` adds an HF role (`hfp_audio.py`:
 `HfpEmuController`, `HfSide`; Bumble `HfProtocol`, HF SDP record, codec
@@ -1028,9 +1037,9 @@ Emulator facts:
   - `msbc`: offers CVSD + mSBC;
   - `lc3swb`: offers CVSD + mSBC + LC3-SWB.
 
-### `run_test.py --voice`
+### The voice cases
 
-`run_test.py --voice [<case> ...]` (base port + 400) runs `--headset-mic --mic-output <out>/mic.wav`. It checks:
+The suite `voice` and `run_test.py --voice [<case> ...]` (base port + 400) run `--headset-mic --mic-output <out>/mic.wav`. They check:
 
 - the negotiated codec in both logs;
 - SCO both ways in both captures;

@@ -13,6 +13,7 @@ use crate::l2cap::{Channel, ChannelId, ChannelRequest, CloseRequest};
 use crate::le::{Le, LeParameters};
 use crate::le_channels::LeChannel;
 use crate::rfcomm::Multiplexer;
+use crate::sco::Sco;
 use crate::sdp::{Records, Search};
 use crate::smp::{Pairing, PairingRules};
 use crate::ticket::Tickets;
@@ -192,6 +193,34 @@ pub enum Event {
         sequence: u16,
         data: Vec<u8>,
     },
+    /// The other side wants to open a voice connection:
+    /// [`Host::accept_voice`] or [`Host::reject_voice`]. Only after
+    /// [`Host::take_voice`]
+    VoiceAsked {
+        link: Link,
+        /// eSCO, not SCO
+        extended: bool,
+    },
+    VoiceUp {
+        link: Link,
+        voice: u16,
+        /// Of HCI: 2 is CVSD, 3 is transparent
+        air_mode: u8,
+    },
+    VoiceFailed {
+        link: Link,
+        reason: u8,
+    },
+    VoiceDown {
+        voice: u16,
+        reason: u8,
+    },
+    VoiceData {
+        voice: u16,
+        /// Of the packet: 0 is received without errors
+        status: u8,
+        data: Vec<u8>,
+    },
     /// This many of the SDUs given to [`Host::send_iso`] have left the
     /// controller
     IsoSent {
@@ -231,6 +260,7 @@ pub struct Host {
     pub(crate) rfcomm_channels: BTreeSet<u8>,
     pub(crate) early_data: BTreeMap<u8, Vec<u8>>,
     pub(crate) multiplexers: BTreeMap<ChannelId, Multiplexer>,
+    pub(crate) sco: Sco,
 
     pub(crate) le: Le,
     pub(crate) iso: Iso,
@@ -359,6 +389,7 @@ impl Host {
             rfcomm_channels: BTreeSet::new(),
             early_data: BTreeMap::new(),
             multiplexers: BTreeMap::new(),
+            sco: Sco::default(),
             le: Le::default(),
             iso: Iso::default(),
             database: Database::default(),
@@ -439,6 +470,9 @@ impl Host {
             Some((&h4::EVENT, rest)) if rest.len() >= 2 => self.on_event(rest[0], &rest[2..], rest),
             Some((&h4::ACL, rest)) => {
                 self.on_acl(rest);
+            }
+            Some((&h4::SCO, rest)) => {
+                self.on_sco(rest);
             }
             Some((&h4::ISO, rest)) => {
                 self.on_iso(rest);
@@ -587,8 +621,9 @@ impl Host {
             }
             Then::ClassicBuffers => {
                 let mut r = Reader(returned.get(1..).unwrap_or_default());
-                if let (Some(length), Some(_sco), Some(packets)) = (r.u16(), r.u8(), r.u16()) {
+                if let (Some(length), Some(_), Some(packets), Some(voice)) = (r.u16(), r.u8(), r.u16(), r.u16()) {
                     self.classic_buffers = Buffers { length: length.into(), packets: packets.into() };
+                    self.set_voice_buffers(voice);
                 }
             }
             Then::LeBuffers => {
@@ -684,7 +719,7 @@ impl Host {
             }
             return Some(());
         }
-        if self.iso_ended(handle, reason) {
+        if self.iso_ended(handle, reason) || self.voice_ended(handle, reason) {
             return Some(());
         }
         let state = self.links.remove(&handle)?;
@@ -808,6 +843,8 @@ impl Host {
                 link.in_controller = link.in_controller.saturating_sub(count.into());
             } else if self.is_stream(handle) {
                 self.tell(Event::IsoSent { stream: handle, count });
+            } else {
+                self.voice_sent(handle, count);
             }
         }
         Some(())

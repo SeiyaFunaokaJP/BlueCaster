@@ -10,18 +10,19 @@ use bluecaster_emu_host::runtime::Application;
 use bluecaster_emu_host::sdp::Element;
 use bluecaster_emu_host::{
     Address, Advertising, ChannelAnswer, ChannelId, ChannelRequest, Config, Event, Host, Identity, IoCapability,
-    LeKeys, Link, PairingRules, StreamId,
+    LeKeys, Link, PairingRules, StreamId, Voice,
 };
 
 use crate::avdtp::{self, Answer, Endpoint, Session, State, Step, signal};
 use crate::codecs::{self, Codec};
-use crate::description::{Description, EndsLink, LeKeyAnswer, LowEnergy};
+use crate::description::{Description, EndsLink, LeKeyAnswer, LowEnergy, VoiceCodec};
 use crate::earbuds::{self, Act, Earbuds, Out, Place};
 use crate::hands_free::{self, HandsFree};
 use crate::jobs::Job;
 use crate::links::{self, OwnJob};
 use crate::media::Counts;
 use crate::tozo::{self, Tozo};
+use crate::voice::{Heard, Microphone};
 use crate::{buttons, low_energy, records};
 
 pub const AVDTP: u16 = 0x0019;
@@ -47,6 +48,14 @@ const PAIRING_REQUEST: u8 = 0x01;
 /// A line for the log. All of the program's output is in lines, flushed
 pub fn say(line: &str) {
     println!("{line}");
+}
+
+/// What became of a turn of the microphone
+pub struct Spoken {
+    /// The controller had no room
+    pub waits: bool,
+    /// The time to the next turn
+    pub after: Duration,
 }
 
 /// The maker's control channel
@@ -98,6 +107,10 @@ pub struct Headset {
     remote_control: Option<ChannelId>,
     pub(crate) button_answers: BTreeMap<u8, buttons::Answer>,
     hands_free: Option<(StreamId, HandsFree)>,
+    /// The voice link and what goes over it
+    speaking: Option<(u16, Microphone)>,
+    heard: Heard,
+    reports_voice: bool,
     echo: Option<StreamId>,
     tozo: Tozo,
     /// Of TOZO's service: the commands' handle, and the answers'
@@ -145,6 +158,9 @@ impl Headset {
             remote_control: None,
             button_answers: BTreeMap::new(),
             hands_free: None,
+            speaking: None,
+            heard: Heard::default(),
+            reports_voice: false,
             echo: None,
             tozo: Tozo::default(),
             tozo_handles: None,
@@ -204,9 +220,10 @@ impl Headset {
         }
         if let Some(rules) = self.description.hands_free {
             host.listen_rfcomm(HANDS_FREE_CHANNEL);
-            host.add_record(HANDS_FREE_RECORD, records::hands_free(HANDS_FREE_CHANNEL));
+            host.add_record(HANDS_FREE_RECORD, records::hands_free(HANDS_FREE_CHANNEL, rules.codec));
+            host.take_voice();
             if rules.early {
-                host.send_early(HANDS_FREE_CHANNEL, hands_free::first().as_bytes());
+                host.send_early(HANDS_FREE_CHANNEL, hands_free::first(rules.codec).as_bytes());
             }
         }
         if self.description.echo {
@@ -583,9 +600,9 @@ impl Headset {
             (HANDS_FREE_CHANNEL, Some(rules)) => {
                 say("HFP: service level connection starting");
                 if !rules.early {
-                    host.write(stream, hands_free::first().as_bytes());
+                    host.write(stream, hands_free::first(rules.codec).as_bytes());
                 }
-                self.hands_free = Some((stream, HandsFree::new()));
+                self.hands_free = Some((stream, HandsFree::new(rules.codec)));
             }
             (ECHO_CHANNEL, _) if self.description.echo => {
                 say("echo: channel open");
@@ -605,9 +622,52 @@ impl Headset {
             if let Some(command) = out.send {
                 host.write(stream, command.as_bytes());
             }
+            self.heard.codec = out.codec.unwrap_or(self.heard.codec);
         } else if self.control.as_ref().is_some_and(|c| c.channel == Channel::Stream(stream)) {
             self.tell_earbuds(host, |e, out| e.data(data, out));
         }
+    }
+
+    // --- Voice
+
+    fn voice_asked(&mut self, host: &mut Host, link: Link, extended: bool) {
+        say(&format!("HFP: audio connection request (link type {})", if extended { 2 } else { 0 }));
+        let cvsd = self.heard.codec == VoiceCodec::Cvsd;
+        host.accept_voice(link.address, if cvsd { Voice::Cvsd } else { Voice::Transparent });
+    }
+
+    fn voice_up(&mut self, voice: u16, air_mode: u8) {
+        let codec = self.heard.codec;
+        say(&format!("HFP: audio connection up, SCO 0x{voice:04X}, codec {}, air mode {air_mode}", codec.name()));
+        self.heard.link_up();
+        self.speaking = Some((voice, Microphone::new(codec)));
+        self.job(Job::Speak { voice });
+        if !std::mem::replace(&mut self.reports_voice, true) {
+            self.job(Job::ReportVoice);
+        }
+    }
+
+    fn voice_down(&mut self, voice: u16) {
+        self.speaking.take_if(|(v, _)| *v == voice);
+        say("HFP: audio connection down");
+        self.report_voice();
+    }
+
+    pub fn report_voice(&self) {
+        say(&self.heard.to_string());
+    }
+
+    /// Sends the next packet of the microphone. None: the link is down
+    pub fn speak(&mut self, host: &mut Host, voice: u16) -> Option<Spoken> {
+        let (_, microphone) = self.speaking.as_mut().filter(|(v, _)| *v == voice)?;
+        let waits = !host.takes_more_voice();
+        if waits {
+            self.heard.waits += 1;
+        } else {
+            host.send_voice(voice, &microphone.packet());
+            self.heard.sent += 1;
+        }
+        Some(Spoken { waits, after: microphone.period() })
     }
 
     fn stream_closed(&mut self, host: &mut Host, stream: StreamId) {
@@ -842,11 +902,16 @@ impl Application for Headset {
                 self.stream_opened_by_pc(host, link.handle, stream, channel);
             }
             Event::EarlySent { credits, had, .. } => {
-                let command = hands_free::first();
+                let command = hands_free::first(self.description.hands_free.unwrap_or_default().codec);
                 say(&format!("HFP: {} sent with {credits} credits, {had} credits from the AG", command.trim()));
             }
             Event::StreamData { stream, data } => self.on_stream_data(host, stream, &data),
             Event::StreamClosed { stream } => self.stream_closed(host, stream),
+            Event::VoiceAsked { link, extended } => self.voice_asked(host, link, extended),
+            Event::VoiceUp { voice, air_mode, .. } => self.voice_up(voice, air_mode),
+            Event::VoiceFailed { reason, .. } => say(&format!("HFP: audio connection failed (0x{reason:02X})")),
+            Event::VoiceDown { voice, .. } => self.voice_down(voice),
+            Event::VoiceData { status, data, .. } => self.heard.add(status, &data),
             Event::Written { link, handle, value } => self.on_written(host, link, handle, &value),
             Event::Subscribed { link, handle, on: true } => self.on_subscribed(host, link, handle),
             Event::LinkKeyMade { key, .. } => self.made_link_key = Some(key),

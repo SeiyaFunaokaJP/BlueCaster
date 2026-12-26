@@ -8,7 +8,7 @@ pub const USAGE: &str = "\
 bluecaster-emu --controller PORT ADDRESS [--capture FILE] [--secure-connections]
                [--le | --le-legacy] [--le-buffers BYTES PACKETS]
                [--le-iso-buffers BYTES PACKETS] [--le-iso-delay MS] [--company ID]
-               [--link-quality N] [--controller ...] [--control [HOST:]PORT]
+               [--link-quality N] [--sco-buffers BYTES PACKETS] [--controller ...] [--control [HOST:]PORT]
                [--token TOKEN]
 
   --controller PORT ADDRESS   a virtual adapter with this Bluetooth address, served on 127.0.0.1:PORT (0: any free port)
@@ -22,6 +22,7 @@ bluecaster-emu --controller PORT ADDRESS [--capture FILE] [--secure-connections]
   --le-iso-delay MS           the preceding adapter frees such a buffer this long after it sent the data (default: 0)
   --company ID                the maker of the preceding adapter's chip, as its Bluetooth company number (default: 0xFFFF)
   --link-quality N            the link quality the preceding adapter reports, 0 to 255 (default: 255)
+  --sco-buffers BYTES PACKETS the preceding adapter carries voice (SCO and eSCO) and has these buffers for it
   --control [HOST:]PORT       serves the control channel at this address (0: any free port)
   --token TOKEN               the token control clients must send (or set BLUECASTER_EMU_TOKEN); required unless HOST is
                               this PC
@@ -47,6 +48,7 @@ pub struct Controller {
     pub le: Option<LeConfig>,
     pub company: Option<u16>,
     pub link_quality: Option<u8>,
+    pub sco: Option<(u8, u16)>,
 }
 
 /// None: the usage was asked for
@@ -69,6 +71,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
                     le: None,
                     company: None,
                     link_quality: None,
+                    sco: None,
                 });
             }
             "--control" => parsed.control = Some(control_address(&value()?)?),
@@ -81,7 +84,8 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
             | "--le-iso-buffers"
             | "--le-iso-delay"
             | "--company"
-            | "--link-quality" => {
+            | "--link-quality"
+            | "--sco-buffers" => {
                 let last =
                     parsed.controllers.last_mut().ok_or_else(|| format!("{arg} belongs after a --controller"))?;
                 match arg.as_str() {
@@ -99,6 +103,14 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
                         let quality = value()?;
                         let number = quality.parse().map_err(|_| format!("--link-quality {quality}: not 0 to 255"))?;
                         last.link_quality = Some(number);
+                    }
+                    "--sco-buffers" => {
+                        let (bytes, packets) = (value()?, value()?);
+                        let numbers = (bytes.parse().ok(), packets.parse().ok());
+                        let (Some(length @ 1..), Some(count @ 1..)) = numbers else {
+                            return Err(format!("--sco-buffers {bytes} {packets}: 1 to 255, and a number above 0"));
+                        };
+                        last.sco = Some((length, count));
                     }
                     "--le" => _ = last.le.get_or_insert_default(),
                     "--le-legacy" => last.le.get_or_insert_default().extended_advertising = false,
@@ -202,6 +214,17 @@ mod tests {
         assert_eq!((args.controllers[0].company, args.controllers[0].link_quality), (Some(0x94), Some(230)));
         for wrong in ["--company x", "--link-quality 256", "--company"] {
             assert!(of(&format!("--controller 0 00:A2:D0:00:00:01 {wrong}")).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn voice_is_asked_for() {
+        let sco = |options: &str| Ok::<_, String>(of(options)?.unwrap().controllers[0].sco);
+        let one = "--controller 0 00:A2:D0:00:00:01";
+        assert_eq!(sco(one), Ok(None));
+        assert_eq!(sco(&format!("{one} --sco-buffers 60 8")), Ok(Some((60, 8))));
+        for wrong in ["256 8", "60 0", "0 8", "60"] {
+            assert!(sco(&format!("{one} --sco-buffers {wrong}")).is_err(), "{wrong}");
         }
     }
 
