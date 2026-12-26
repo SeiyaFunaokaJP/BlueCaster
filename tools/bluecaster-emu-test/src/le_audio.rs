@@ -4,10 +4,12 @@
 //! - this file: what a case is, and how it runs
 //! - `devices.rs`: the devices, from the arguments of `emu_le_audio_sink.py`
 //! - `judge.rs`: what must be true of every stream
+//! - `microphone.rs`: the way back, from the headphones to BlueCaster
 //! - `special.rs`: what only some cases look at
 
 mod devices;
 mod judge;
+mod microphone;
 mod special;
 
 use std::collections::BTreeMap;
@@ -22,7 +24,8 @@ use crate::suites::codecs::strings;
 use crate::tone::Tones;
 use crate::{BLUECASTER_ADDRESS, read_text};
 
-pub use special::Special;
+pub use microphone::Microphone;
+pub use special::{Pace, Special};
 
 /// The left tone and the right one
 pub const STEREO: Tones = [&[(1000.0, 0.5)], &[(1500.0, 0.5)]];
@@ -72,6 +75,8 @@ pub struct LeAudioCase {
     pub error: Option<&'static str>,
     /// A run before it leaves the bonds
     pub bond_first: bool,
+    /// BlueCaster takes the microphone, too
+    pub microphone: Option<Microphone>,
     pub special: &'static [Special],
 }
 
@@ -168,6 +173,10 @@ fn once(stage: &Stage, case: &LeAudioCase) -> Result<Outcome, String> {
     let capture = stage.out.join("bluecaster.pklg");
     let mut more = strings(&[&["--hci-capture-keep", "audio", "--hci-capture", &capture.to_string_lossy()]]);
     more.extend(strings(&[case.args]));
+    let recording = stage.out.join("mic.wav");
+    if case.microphone.is_some() {
+        more.extend(strings(&[&["--headset-mic", "--mic-output", &recording.to_string_lossy()]]));
+    }
     let exit = start("bluecaster", seconds, &more)?;
     sinks.iter_mut().for_each(Running::stop);
     controllers.stop();
@@ -193,8 +202,14 @@ fn once(stage: &Stage, case: &LeAudioCase) -> Result<Outcome, String> {
     if let Some(received) = &received {
         outcome.failures.extend(judge::locations(received, &setup.devices));
     }
+    let sides = [sent.as_ref(), received.as_ref()];
     for special in case.special {
-        special.check(&left, received.as_ref(), &mut outcome);
+        special.check(&left, sides, &mut outcome);
+    }
+    if let Some(microphone) = &case.microphone {
+        let (wrong, detail) = microphone.check(&left, sides, &recording);
+        outcome.failures.extend(wrong);
+        outcome.detail.extend(detail.map(|d| format!(" | {d}")));
     }
     outcome.failures.splice(0..0, failures);
     Ok(outcome)

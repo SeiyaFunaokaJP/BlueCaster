@@ -96,9 +96,18 @@ arguments of `emu_le_audio_sink.py` into these options. Adapter problems, such a
 a refused stream, are [faults](virtual-controller-dev.md#control-channel) that the runner installs
 in the virtual controller.
 
+With `--microphone`, the headphones send a 1 kHz tone back to BlueCaster. The
+runner looks for the tone in the WAV file that BlueCaster writes. It also
+compares the number of audio packets at each step.
+
 A case fails if BlueCaster sends audio data too late for its interval. Heavy
 load on the PC can cause this. If a case fails only for this reason and
 `--jobs` is 1, the runner retries it once.
+
+A slow disk is a common cause. While BlueCaster records its Bluetooth
+traffic (`--hci-capture`), its Bluetooth thread waits for every write. On a busy
+hard disk, one write can take up to a second, and no audio is sent during that
+time. Put the `--out` folder on an SSD.
 
 ## Adding a case
 
@@ -127,7 +136,7 @@ BLUECASTER_EMU_TEST_ARGS="--bluecaster PATH --controllers PATH --decoder PATH" \
 | `--sink b2b-*` | 3 | 3, suite `b2b` | `bluecaster-emu` and a second BlueCaster, no Python |
 | Other `--sink` cases | 32 | – | |
 | `--peer` | 21 | 20, suite `peer` | `bluecaster-emu-peer` and `bluecaster-emu-headset`, no Python |
-| `--le-audio` | 73 | 26, suite `le-audio` | `bluecaster-emu-le-headset`, no Python |
+| `--le-audio` | 73 | 42, suite `le-audio` | `bluecaster-emu-le-headset`, no Python |
 | `--link` | 40 | – | |
 | `--hid` | 25 | 25, suite `hid` | `bluecaster-emu-peer`, no Python |
 | `--auracast` | 16 | – | |
@@ -142,15 +151,13 @@ peer. For the Rust peer, run
 `cargo test -p bluecaster-emu-peer -p bluecaster-emu-host`. `peer-gamepad` exists
 only in the runner.
 
-The other 47 cases of `--le-audio` need features that
+The other 31 cases of `--le-audio` need features that
 `bluecaster-emu-le-headset` does not have yet:
 
 | Cases | Missing feature |
 |---|---|
-| `mic-*` (9) | Microphone streams |
 | `csip-*` (8) | Sets of two earbuds |
 | `mcp-*` (8) and `ccp-*` (4) | Reading and controlling media and calls on the PC |
-| `tmap-*` and `gmap-*` (7) | The roles for telephony, media and gaming |
 | `vcp-*` (6) | Volume control |
 | `gatt-*` (5) | Services that change, and a device that does not respond |
 
@@ -222,9 +229,14 @@ audio through PipeWire on Linux, which the runner does not support yet.
 
 ## Behavior kept from `run_test.py`
 
-The checks and their limits are the same as in Python, with one exception: in
-the `b2b` cases, the receiver must decode every packet that was sent. Python
-accepts up to 5 missing packets.
+The checks and their limits are the same as in Python, with these exceptions:
+
+- In the `b2b` cases, the receiver must decode every packet that was sent.
+  Python accepts up to 5 missing packets.
+- In `stereo-agent` and `mic-stereo-agent`, up to 1 second of silence at the
+  start is accepted instead of 0.3 seconds. The virtual controllers connect so
+  quickly that the stream starts before the session agent is ready. For the same
+  reason, `mic.wav` may lack audio that the headphones sent before then.
 
 These details are also the same:
 

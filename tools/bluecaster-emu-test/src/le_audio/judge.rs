@@ -323,6 +323,7 @@ mod tests {
         least_audio: None,
         error: None,
         bond_first: false,
+        microphone: None,
         special: &[],
     };
     const LOG: &str = "\
