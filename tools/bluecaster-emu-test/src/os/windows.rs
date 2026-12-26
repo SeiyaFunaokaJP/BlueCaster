@@ -72,6 +72,14 @@ unsafe extern "system" {
         left: *mut u32,
     ) -> i32;
     fn LocalFree(memory: *mut c_void) -> *mut c_void;
+    fn GetCurrentProcess() -> RawHandle;
+}
+
+#[link(name = "advapi32")]
+unsafe extern "system" {
+    fn OpenProcessToken(process: RawHandle, access: u32, token: *mut RawHandle) -> i32;
+    fn GetTokenInformation(token: RawHandle, class: i32, info: *mut c_void, size: u32, used: *mut u32) -> i32;
+    fn ConvertSidToStringSidW(sid: *const c_void, text: *mut *mut u16) -> i32;
 }
 
 #[link(name = "crypt32")]
@@ -237,11 +245,32 @@ pub struct Connection(File);
 
 /// The user's security identifier, which is in the name of the pipe
 fn user_sid() -> io::Result<String> {
-    let mut command = Command::new("whoami");
-    command.args(["/user", "/fo", "csv", "/nh"]).creation_flags(CREATE_NO_WINDOW);
-    let text = String::from_utf8_lossy(&command.output()?.stdout).into_owned();
-    let sid = text.trim().rsplit(',').next().map(|s| s.trim_matches('"').to_string());
-    sid.filter(|s| s.starts_with("S-")).ok_or_else(|| io::Error::other("whoami names no user"))
+    const TOKEN_QUERY: u32 = 8;
+    /// TOKEN_USER: starts with a pointer to the SID, which is behind it
+    const TOKEN_USER: i32 = 1;
+    let mut token = std::ptr::null_mut();
+    // SAFETY: `token` can be written; the process's own handle needs no close
+    check(unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) })?;
+    // SAFETY: a new handle that nothing else owns
+    let token = unsafe { OwnedHandle::from_raw_handle(token) };
+    let (mut user, mut used) = ([0usize; 32], 0);
+    let size = size_of_val(&user) as u32;
+    // SAFETY: `user` has `size` bytes, aligned for a pointer
+    check(unsafe {
+        GetTokenInformation(token.as_raw_handle(), TOKEN_USER, user.as_mut_ptr().cast(), size, &mut used)
+    })?;
+    let mut text = std::ptr::null_mut::<u16>();
+    // SAFETY: the SID is in `user`, which is still there; `text` can be written
+    check(unsafe { ConvertSidToStringSidW(user[0] as *const c_void, &mut text) })?;
+    // SAFETY: Windows ends the text with a zero, and it is freed only after it
+    // was copied
+    let sid = unsafe {
+        let length = (0..).take_while(|&i| *text.add(i) != 0).count();
+        let sid = String::from_utf16_lossy(std::slice::from_raw_parts(text, length));
+        LocalFree(text.cast());
+        sid
+    };
+    Ok(sid)
 }
 
 impl Connection {
@@ -273,5 +302,16 @@ impl Connection {
         let mut bytes = vec![0; available as usize];
         self.0.read_exact(&mut bytes)?;
         Ok(bytes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_user_is_the_one_whoami_names() {
+        let output =
+            std::process::Command::new("whoami").args(["/user", "/fo", "csv", "/nh"]).output().expect("whoami");
+        let sid = super::user_sid().expect("a user");
+        assert!(sid.starts_with("S-1-") && String::from_utf8_lossy(&output.stdout).contains(&format!("\"{sid}\"")));
     }
 }
