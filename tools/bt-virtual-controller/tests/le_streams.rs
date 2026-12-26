@@ -365,6 +365,37 @@ fn a_host_is_not_late_when_the_clock_was() {
     assert_eq!(net.late(), []);
 }
 
+/// A host that keeps six SDUs in the queue and sends one for each that is
+/// completed, all the time
+fn refill(net: &mut Net, handle: u16, next: &mut u16, millis: u64) {
+    let sent = |net: &Net| net.link.controllers()[A].counters().iso_completed;
+    for _ in 0..millis {
+        net.wait(ms(1));
+        while u64::from(*next) < sent(net) + 6 {
+            net.sdu(handle, *next, &[0; 100]);
+            *next += 1;
+        }
+    }
+}
+
+/// The queue ran empty, but only as the clock was not looked at. Until the
+/// host has caught up, over several rounds of the queue, it is not late
+#[test]
+fn a_host_catches_up_after_the_clock_stood_still() {
+    let mut net = with_streams(|_| {});
+    let a = one(&mut net).a[0];
+    let mut next = 0;
+    refill(&mut net, a, &mut next, 50);
+    net.wait(ms(127));
+    refill(&mut net, a, &mut next, 300);
+    assert_eq!(net.late(), []);
+    // The host itself does nothing for as long
+    net.pass(127);
+    refill(&mut net, a, &mut next, 300);
+    // Its six SDUs lasted for about half of that
+    assert!(net.late().first().is_some_and(|(_, by)| *by > ms(50)), "{:?}", net.late());
+}
+
 #[test]
 fn a_stream_ends_and_what_waits_still_arrives() {
     for by_central in [true, false] {

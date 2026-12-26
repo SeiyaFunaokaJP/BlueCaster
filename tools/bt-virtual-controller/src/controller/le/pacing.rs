@@ -50,9 +50,11 @@ pub struct Sending {
     begun: Option<Sdu>,
     /// Buffers of SDUs that arrived, which are given back after a while, or
     /// not at all
-    held: VecDeque<(u64, usize)>,
+    held: VecDeque<Held>,
     pub returns: Returns,
-    /// The last completion was this late, because the caller's clock was
+    /// The last buffer came back this late, and not because of the host: the
+    /// caller did not look at the clock. The host can only be as early as
+    /// that lets it
     held_up: Time,
     late: u32,
     /// Sequence number and time of the last SDU sent
@@ -69,15 +71,32 @@ pub enum Returns {
     Never,
 }
 
+/// The buffers of an SDU that arrived
+struct Held {
+    id: u64,
+    packets: usize,
+    /// When they should be free
+    due: Time,
+}
+
 struct Sdu {
     id: u64,
     /// µs since the link began
     at: u64,
+    /// How late the host was with it
+    late: Time,
     sequence: u16,
     /// The length the host told
     length: u16,
     packets: usize,
     data: Vec<u8>,
+}
+
+impl Sdu {
+    /// At the start of its interval, or as soon as the host sent it
+    fn should_arrive(&self) -> Time {
+        Time::from_micros(self.at) + self.late
+    }
 }
 
 impl Sending {
@@ -98,7 +117,7 @@ impl Sending {
     }
 
     pub fn buffers_used(&self) -> usize {
-        let held = self.held.iter().map(|h| h.1);
+        let held = self.held.iter().map(|h| h.packets);
         self.waiting.iter().chain(&self.begun).map(|s| s.packets).chain(held).sum()
     }
 
@@ -155,7 +174,8 @@ impl Controller {
         let header = if boundary == FIRST || boundary == COMPLETE {
             let _stamp = if stamped { r.u32() } else { None };
             let (Some(sequence), Some(length)) = (r.u16(), r.u16()) else { return };
-            let begun = Sdu { id, at: 0, sequence, length: length & 0x0FFF, packets: 0, data: Vec::new() };
+            let begun =
+                Sdu { id, at: 0, late: Time::ZERO, sequence, length: length & 0x0FFF, packets: 0, data: Vec::new() };
             sending.begun.replace(begun).is_none()
         } else {
             sending.begun.is_some()
@@ -200,6 +220,8 @@ impl Controller {
         let sending = &mut self.le.streams.get_mut(&handle).expect("the stream of the SDU").sending;
         let (slot, late) = sending.slot(now, self.lag);
         sdu.at = anchor.as_micros() as u64 + slot * u64::from(sending.interval);
+        // Less if it went into a later interval
+        sdu.late = late.min(self.now.saturating_sub(Time::from_micros(sdu.at)));
         let (id, sequence, at) = (sdu.id, sdu.sequence, Time::from_micros(sdu.at));
         sending.waiting.push_back(sdu);
         if late > LATE {
@@ -215,13 +237,11 @@ impl Controller {
 
     /// The interval of an SDU begins
     pub(super) fn sdu_due(&mut self, handle: u16, id: u64) {
-        let lag = self.lag;
+        let real = self.now + self.lag;
         let Some(stream) = self.le.streams.get_mut(&handle) else { return };
         // One that went early, with the end of an earlier stream
-        if stream.sending.waiting.front().is_none_or(|s| s.id != id) {
-            return;
-        }
-        stream.sending.held_up = lag;
+        let Some(sdu) = stream.sending.waiting.front().filter(|s| s.id == id) else { return };
+        stream.sending.held_up = real.saturating_sub(sdu.should_arrive());
         self.send_sdu(handle);
     }
 
@@ -233,7 +253,8 @@ impl Controller {
         stream.sending.last = Some((sdu.sequence, stamp));
         let returns = stream.sending.returns;
         if returns != Returns::AtOnce {
-            stream.sending.held.push_back((sdu.id, sdu.packets));
+            let due = sdu.should_arrive() + if let Returns::After(time) = returns { time } else { Time::ZERO };
+            stream.sending.held.push_back(Held { id: sdu.id, packets: sdu.packets, due });
         }
         let to = stream.to();
         let frame = IsoFrame { stream: stream.name(), sequence: sdu.sequence, stamp, data: sdu.data };
@@ -249,12 +270,12 @@ impl Controller {
     }
 
     pub(super) fn sdu_returns(&mut self, handle: u16, id: u64) {
-        let lag = self.lag;
+        let real = self.now + self.lag;
         let Some(stream) = self.le.streams.get_mut(&handle) else { return };
-        let Some(at) = stream.sending.held.iter().position(|h| h.0 == id) else { return };
-        stream.sending.held_up = lag;
-        let packets = stream.sending.held.remove(at).map_or(0, |h| h.1);
-        self.completed_iso(handle, packets);
+        let Some(at) = stream.sending.held.iter().position(|h| h.id == id) else { return };
+        let Some(held) = stream.sending.held.remove(at) else { return };
+        stream.sending.held_up = real.saturating_sub(held.due);
+        self.completed_iso(handle, held.packets);
     }
 
     /// A stream is about to end: what waits goes out, and every buffer comes
