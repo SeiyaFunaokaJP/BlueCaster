@@ -13,7 +13,7 @@ fn blocks(sound: &Sound) -> Vec<bool> {
     let n = (f64::from(sound.rate) * BLOCK_S) as usize;
     let has_tone = |b: usize| {
         let mut channels = sound.channels.iter().zip(TEST_TONE);
-        channels.all(|(xs, tone)| block(&xs[b * n..(b + 1) * n], sound.rate, tone).0)
+        channels.all(|(xs, tone)| block(&xs[b * n..(b + 1) * n], sound.rate, &[tone]).0)
     };
     (0..sound.length() / n.max(1)).map(has_tone).collect()
 }

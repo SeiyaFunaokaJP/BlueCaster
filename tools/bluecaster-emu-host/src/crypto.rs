@@ -101,6 +101,18 @@ pub fn long_term_key_from(link_key: &[u8; 16], h7: bool) -> [u8; 16] {
     cmac(&between, &[b"brle"])
 }
 
+/// The link key made from an LE long term key (2.4.2.4): the other way round
+pub fn link_key_from(long_term_key: &[u8; 16], h7: bool) -> [u8; 16] {
+    let between = if h7 {
+        let mut salt = [0; 16];
+        salt[12..].copy_from_slice(b"tmp1");
+        cmac(&salt, &[long_term_key])
+    } else {
+        cmac(long_term_key, &[b"tmp1"])
+    };
+    cmac(&between, &[b"lebr"])
+}
+
 /// The hash in a private address (ah)
 fn address_hash(key: &[u8; 16], random: [u8; 3]) -> [u8; 3] {
     let mut block = [0; 16];
@@ -177,6 +189,13 @@ mod tests {
         let salt = hex("000000000000000000000000746D7031");
         assert_eq!(cmac(&salt, &[&key]), hex("fb173597c6a3c0ecd2998c2a75a57011"));
         assert_ne!(long_term_key_from(&key, true), long_term_key_from(&key, false));
+    }
+
+    #[test]
+    fn link_keys_from_long_term_keys() {
+        let key = hex("368df9bce3264b58bd066c33334fbf64");
+        assert_eq!(link_key_from(&key, true), hex("287ad379dca402530a39f1f43047b835"));
+        assert_eq!(link_key_from(&key, false), hex("bc1ca4ef633fc1bd0d8230afee388fb0"));
     }
 
     #[test]

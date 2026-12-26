@@ -107,7 +107,7 @@ impl Devices {
         addresses.extend(around.headset.as_ref().map(|_| SINK_ADDRESS));
         addresses.extend(around.second_headset.as_ref().map(|_| SECOND_HEADSET_ADDRESS));
         addresses.extend(around.phone.as_ref().map(|_| PHONE_ADDRESS));
-        let adapters: Vec<String> = addresses.iter().map(|a| format!("{a} {}", stage::LOW_ENERGY)).collect();
+        let adapters: Vec<String> = addresses.iter().map(|a| format!("{a} {}", stage::LE_AUDIO_ADAPTER)).collect();
         let adapters: Vec<&str> = adapters.iter().map(String::as_str).collect();
         let (controllers, ports, control) = stage.controlled(&adapters)?;
         let mut links = ports[first_device..].iter().map(|port| format!("tcp:127.0.0.1:{port}"));

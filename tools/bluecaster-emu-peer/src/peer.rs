@@ -593,6 +593,10 @@ impl Application for Peer {
             }
             // It lists no channel for them
             Event::LeKeysAsked(_) | Event::LeKeysMade { .. } | Event::LeKeysFailed { .. } => {}
+            // Its LE pairings leave none
+            Event::LinkKeyMade { .. } => {}
+            // It takes no streams
+            Event::IsoAsked { .. } | Event::IsoUp { .. } | Event::IsoDown { .. } | Event::IsoData { .. } => {}
             Event::Problem(problem) => self.event("problem", json!({"error": problem})),
             // Not asked for here
             Event::ChannelRequested(_) | Event::CloseHeld(_) | Event::Searched(_) | Event::EarlySent { .. } => {}

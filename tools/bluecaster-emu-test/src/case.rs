@@ -10,7 +10,10 @@ use std::time::Duration;
 use bluecaster_emu_headset::description::Description;
 
 use crate::clients;
+use crate::hearing_aid::HearingAidCase;
 use crate::hid::HidCase;
+use crate::le_audio::LeAudioCase;
+use crate::le_pairing::LePairingCase;
 use crate::pairing::Look;
 use crate::peer::cases::PeerCase;
 use crate::sink::SinkCase;
@@ -53,6 +56,13 @@ pub struct Headset {
     pub adapter: &'static str,
     /// The same for the headphones' adapter
     pub own_adapter: &'static str,
+}
+
+impl Headset {
+    /// At the usual address, with ordinary adapters
+    pub fn new(what: Description) -> Headset {
+        Headset { what, address: crate::SINK_ADDRESS, adapter: "", own_adapter: "" }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -231,6 +241,12 @@ pub enum Steps {
     Multi(&'static Row),
     /// BlueCaster's A2DP sink tool (`crate::sink`)
     Sink(SinkCase),
+    /// Pairing over LE and what it leaves for BR/EDR
+    LePairing(LePairingCase),
+    /// Audio to LE Audio headphones
+    LeAudio(LeAudioCase),
+    /// Audio to hearing aids over ASHA
+    HearingAid(HearingAidCase),
 }
 
 #[derive(Debug, Clone)]

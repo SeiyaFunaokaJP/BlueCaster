@@ -394,7 +394,7 @@ Le reste de cette page décrit BlueCaster sous Windows. Sur un Mac, voici ce qui
 - **Mises à jour :** BlueCaster ne peut pas se mettre à jour lui-même sous macOS. Remplacez l'application par la nouvelle version.
 - **Dossier des paramètres :** BlueCaster conserve ses paramètres dans `~/Library/Application Support/BlueCaster`.
 - **Pilotes :** macOS n'a besoin d'aucun pilote. BlueCaster n'affiche donc pas les boutons de pilote et ne peut pas importer les associations de Windows.
-- **Pas encore disponible :** Le démarrage automatique à l'ouverture de session, les raccourcis clavier, les notifications, les boutons lecture/pause et de changement de piste du casque, la sauvegarde et la restauration des paramètres, ainsi que l'importation et l'exportation de fichiers d'égaliseur.
+- **Pas encore disponible :** Le démarrage automatique à l'ouverture de session, les raccourcis clavier, les notifications, ainsi que les boutons lecture/pause et de changement de piste du casque.
 
 ## Dossier des paramètres {#settings-folder}
 

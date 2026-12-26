@@ -79,7 +79,7 @@ mod cid {
     pub const CLASSIC_SMP: u16 = 0x0007;
 }
 
-mod code {
+pub(crate) mod code {
     pub const REJECT: u8 = 0x01;
     pub const CONNECTION_REQUEST: u8 = 0x02;
     pub const CONNECTION_RESPONSE: u8 = 0x03;
@@ -93,6 +93,9 @@ mod code {
     pub const INFORMATION_RESPONSE: u8 = 0x0B;
     pub const PARAMETER_UPDATE_REQUEST: u8 = 0x12;
     pub const PARAMETER_UPDATE_RESPONSE: u8 = 0x13;
+    pub const LE_CONNECTION_REQUEST: u8 = 0x14;
+    pub const LE_CONNECTION_RESPONSE: u8 = 0x15;
+    pub const CREDITS: u8 = 0x16;
 }
 
 pub(crate) mod psm {
@@ -221,22 +224,28 @@ impl Host {
 
     /// Whether data can be sent
     pub fn is_open(&self, channel: ChannelId) -> bool {
-        self.channels.get(&channel).is_some_and(|c| c.we_configured && c.they_configured && !c.closing)
+        let classic = self.channels.get(&channel);
+        classic.is_some_and(|c| c.we_configured && c.they_configured && !c.closing) || self.le_channel_is_open(channel)
     }
 
     /// The longest payload the other side takes
     pub fn channel_mtu(&self, channel: ChannelId) -> usize {
-        self.channels.get(&channel).map_or(0, |c| c.mtu)
+        self.channels.get(&channel).map_or_else(|| self.le_channel_mtu(channel), |c| c.mtu)
     }
 
     pub fn send(&mut self, channel: ChannelId, payload: &[u8]) {
-        if self.is_open(channel) {
+        if self.le_channels.contains_key(&channel) {
+            self.send_sdu(channel, payload);
+        } else if self.is_open(channel) {
             let (link, remote) = (self.channels[&channel].link, self.channels[&channel].remote);
             self.send_frame(link, remote, payload);
         }
     }
 
     pub fn close_channel(&mut self, id: ChannelId) -> Ticket {
+        if self.le_channels.contains_key(&id) {
+            return self.close_le_channel(id);
+        }
         let ticket = self.tickets.new_ticket();
         let Some(channel) = self.channels.get_mut(&id) else {
             // Closed already, which is what was wanted
@@ -319,7 +328,7 @@ impl Host {
                     }
                 }
             }
-            _ => {}
+            (_, true) => self.on_le_packet(handle, cid, payload),
         }
     }
 
@@ -332,7 +341,7 @@ impl Host {
         self.send_frame(handle, if le { cid::SMP } else { cid::CLASSIC_SMP }, pdu);
     }
 
-    fn next_identifier(&mut self, handle: u16) -> u8 {
+    pub(crate) fn next_identifier(&mut self, handle: u16) -> u8 {
         let Some(link) = self.links.get_mut(&handle) else { return 1 };
         let identifier = link.next_identifier;
         // 0 is not allowed
@@ -346,7 +355,7 @@ impl Host {
         self.send_frame(handle, cid, &[&[code, identifier], &length[..], data].concat());
     }
 
-    fn signal(&mut self, handle: u16, code: u8, identifier: u8, fields: &[u16]) {
+    pub(crate) fn signal(&mut self, handle: u16, code: u8, identifier: u8, fields: &[u16]) {
         let data: Vec<u8> = fields.iter().flat_map(|f| f.to_le_bytes()).collect();
         self.signal_bytes(handle, code, identifier, &data);
     }
@@ -547,7 +556,13 @@ impl Host {
                 let parameters = [&handle.to_le_bytes(), r.bytes(8)?, &[0, 0, 0, 0][..]].concat();
                 self.command(cmd::LE_CONNECTION_UPDATE, &parameters, Then::Nothing);
             }
-            code::REJECT | code::PARAMETER_UPDATE_RESPONSE => {}
+            code::PARAMETER_UPDATE_RESPONSE => {}
+            code::REJECT
+            | code::DISCONNECTION_REQUEST
+            | code::DISCONNECTION_RESPONSE
+            | code::LE_CONNECTION_REQUEST
+            | code::LE_CONNECTION_RESPONSE
+            | code::CREDITS => self.on_le_channel_signal(handle, code, identifier, data)?,
             _ => self.signal(handle, code::REJECT, identifier, &[0]),
         }
         Some(())

@@ -5,7 +5,7 @@
 use bluecaster_emu_headset::codecs::Codec;
 use bluecaster_emu_headset::description::{
     Airpods, AirpodsModel, Button, Buttons, Description, DeviceId, Earfun, EndsLink, HandsFree, Huawei, LeKeyAnswer,
-    LeKeys, LowEnergy, Maker, Nothing, Oppo, Sony, Soundcore, SoundcoreModel, Vivo,
+    LeKeys, LePairing, LowEnergy, Maker, Nothing, Oppo, Sony, Soundcore, SoundcoreModel, Vivo,
 };
 
 /// The options with their values, which follow until the next option
@@ -219,6 +219,19 @@ fn link_option(d: &mut Description, option: &str, values: &[&str]) -> Result<boo
     Ok(true)
 }
 
+/// The options about what a pairing over LE leaves; false: it is none of them
+fn pairing_option(d: &mut Description, option: &str, values: &[&str]) -> Result<bool, String> {
+    let Some(pairing) = &mut d.le_pairing else { return Ok(false) };
+    match (option, values) {
+        ("--le-link-key", [value]) => pairing.link_key = on(value)?,
+        ("--le-ct2", []) => pairing.h7 = true,
+        ("--keeps-classic-key", [key]) => pairing.keeps_link_key = Some(key.to_string()),
+        ("--no-smp-br-edr", []) => d.le_keys = None,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
 /// Describes the headphones that these options of `emu_sink.py` stand for.
 /// An option it does not know is an error: nothing is left out silently
 pub fn describe(args: &[String]) -> Result<Description, String> {
@@ -236,6 +249,10 @@ pub fn describe(args: &[String]) -> Result<Description, String> {
             }
         } else if *option == "--ctkd" {
             d.le_keys = Some(LeKeys::default());
+        } else if *option == "--le-link-key" {
+            // Bumble makes LE keys over BR/EDR unless it is told not to
+            d.le_keys = Some(LeKeys { public_identity: true, ..LeKeys::default() });
+            d.le_pairing = Some(LePairing::default());
         }
     }
     for (option, values) in &options {
@@ -281,9 +298,12 @@ pub fn describe(args: &[String]) -> Result<Description, String> {
             ("--ctkd-public-identity", [], Some(keys)) => keys.public_identity = true,
             ("--le-audio-gatt", ["on"], _) => d.low_energy = Some(LowEnergy::LeAudio),
             ("--le-audio-gatt", ["no-ascs"], _) => d.low_energy = Some(LowEnergy::Battery),
+            // They always look at the link key here
+            ("--check-link-key", [], _) => {}
             ("--le-drop-first", [reason], _) => d.drops_first_le_link = Some(small(hex(reason)?)?),
             (option, values, _) => {
                 let known = link_option(&mut d, option, values)?
+                    || pairing_option(&mut d, option, values)?
                     || match &mut d.maker {
                         Some(maker) => maker_option(maker, option, values)?,
                         None => false,

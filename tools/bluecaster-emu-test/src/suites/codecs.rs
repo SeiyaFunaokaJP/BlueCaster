@@ -111,7 +111,7 @@ pub fn counterpart(options: &Options, name: &str, args: Vec<String>) -> Counterp
         return Counterpart::PythonSink(args);
     }
     let what = describe(&args).unwrap_or_else(|e| panic!("{name}: {e}"));
-    Counterpart::Headset(Box::new(Headset { what, address: SINK_ADDRESS, adapter: "", own_adapter: "" }))
+    Counterpart::Headset(Box::new(Headset::new(what)))
 }
 
 fn checks(options: &Options, row: &Row, own_args: &[String]) -> Vec<Check> {

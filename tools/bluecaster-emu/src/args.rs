@@ -1,13 +1,15 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
+use std::time::Duration;
 
 use bt_virtual_controller::{BdAddr, LeConfig};
 
 pub const USAGE: &str = "\
 bluecaster-emu --controller PORT ADDRESS [--capture FILE] [--secure-connections]
                [--le | --le-legacy] [--le-buffers BYTES PACKETS]
-               [--le-iso-buffers BYTES PACKETS] [--company ID] [--link-quality N]
-               [--controller ...] [--control [HOST:]PORT] [--token TOKEN]
+               [--le-iso-buffers BYTES PACKETS] [--le-iso-delay MS] [--company ID]
+               [--link-quality N] [--controller ...] [--control [HOST:]PORT]
+               [--token TOKEN]
 
   --controller PORT ADDRESS   a virtual adapter with this Bluetooth address, served on 127.0.0.1:PORT (0: any free port)
   --capture FILE              writes the preceding adapter's HCI traffic to a .pklg file, including addresses and keys
@@ -16,7 +18,8 @@ bluecaster-emu --controller PORT ADDRESS [--capture FILE] [--secure-connections]
   --le-legacy                 like --le, but without extended advertising
   --le-buffers BYTES PACKETS  the preceding adapter's buffers for LE data (0 0: shared with BR/EDR; default: 251 8)
   --le-iso-buffers BYTES PACKETS
-                              buffers for LE Audio data the preceding adapter reports; it carries no such data
+                              the preceding adapter carries LE Audio streams and has these buffers for them
+  --le-iso-delay MS           the preceding adapter frees such a buffer this long after it sent the data (default: 0)
   --company ID                the maker of the preceding adapter's chip, as its Bluetooth company number (default: 0xFFFF)
   --link-quality N            the link quality the preceding adapter reports, 0 to 255 (default: 255)
   --control [HOST:]PORT       serves the control channel at this address (0: any free port)
@@ -76,6 +79,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
             | "--le-legacy"
             | "--le-buffers"
             | "--le-iso-buffers"
+            | "--le-iso-delay"
             | "--company"
             | "--link-quality" => {
                 let last =
@@ -105,6 +109,11 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
                             return Err(format!("--le-iso-buffers {bytes} {packets}: two numbers above 0"));
                         };
                         last.le.get_or_insert_default().iso_buffers = Some((length, count));
+                    }
+                    "--le-iso-delay" => {
+                        let ms = value()?;
+                        let after = ms.parse().map_err(|_| format!("--le-iso-delay {ms}: not a number"))?;
+                        last.le.get_or_insert_default().iso_completes_after = Duration::from_millis(after);
                     }
                     _ => {
                         let (bytes, packets) = (value()?, value()?);
@@ -180,6 +189,8 @@ mod tests {
         assert_eq!(le("--le-legacy --le-buffers 27 4"), Ok(Some(legacy)));
         assert_eq!(le("--le --le-buffers 0 0").unwrap().unwrap().buffers, None);
         assert_eq!(le("--le --le-iso-buffers 960 24").unwrap().unwrap().iso_buffers, Some((960, 24)));
+        assert_eq!(le("--le --le-iso-delay 40").unwrap().unwrap().iso_completes_after, Duration::from_millis(40));
+        assert!(le("--le-iso-delay -1").is_err());
         assert!(le("--le-iso-buffers 0 24").is_err());
         assert!(le("--le-buffers 26 1").is_err());
         assert!(le("--le-buffers 27").is_err());

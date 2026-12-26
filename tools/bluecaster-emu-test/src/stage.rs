@@ -8,21 +8,23 @@ use std::time::Duration;
 use bluecaster_emu_headset::description::Description;
 
 use crate::args::Options;
-use crate::case::{After, AgentKill, Case, Core, Counterpart, ExitCheck, Plan, Steps, Until};
+use crate::case::{After, AgentKill, Case, Core, Counterpart, ExitCheck, Headset, Plan, Steps, Until};
 use crate::process::{Command, Exit, Programs, Running, kill, wait_for};
 use crate::runner::Console;
-use crate::{BLUECASTER_ADDRESS, checks, clients, hid, multi, peer, read_text, regex, sink};
+use crate::{
+    BLUECASTER_ADDRESS, checks, clients, hearing_aid, hid, le_audio, le_pairing, multi, peer, read_text, regex, sink,
+};
 
 /// How long an emulated device may take to start. A cold start of the Python
 /// ones takes seconds
 pub const DEVICE_START: Duration = Duration::from_secs(30);
-/// Of every virtual adapter: Bluetooth LE as in any of today, with buffers for
-/// LE Audio, without which BlueCaster never looks at an LE side
-pub const LOW_ENERGY: &str = "--le --le-iso-buffers 960 24";
 /// How long the agent that is to be killed may take to start
 const AGENT_START: Duration = Duration::from_secs(60);
 /// How long an agent that stays may take to go back to waiting
 const AGENT_WAITS: Duration = Duration::from_secs(5);
+
+/// The options of an adapter that BlueCaster takes for one with LE Audio
+pub const LE_AUDIO_ADAPTER: &str = "--le --le-iso-buffers 960 24";
 
 /// The result of a case: it passed if nothing failed
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -135,6 +137,22 @@ impl<'a> Stage<'a> {
         Ok(self.programs.start_ready(&command, &self.out.join(format!("{name}.log")), DEVICE_START)?.0)
     }
 
+    /// Starts BlueCaster's adapter and headphones on another one, log
+    /// `sink.log`. Returns the programs, the one to stop first at the front,
+    /// and the adapters' ports
+    pub fn headphones(&self, headset: &Headset) -> Result<(Vec<Running>, Vec<u16>), String> {
+        // Bluetooth LE as in any adapter of today. LE keys and link keys are
+        // made from each other with Secure Connections only, and BlueCaster
+        // looks at an LE side only with an adapter for LE Audio
+        let what = &headset.what;
+        let secure = if what.le_keys.is_some() || what.le_pairing.is_some() { "--secure-connections" } else { "" };
+        let adapters = [(BLUECASTER_ADDRESS, headset.adapter), (headset.address, headset.own_adapter)];
+        let adapters = adapters.map(|(address, own)| format!("{address} {LE_AUDIO_ADAPTER} {secure} {own}"));
+        let (controllers, ports, control) = self.controlled(&adapters.each_ref().map(String::as_str))?;
+        let headset = self.headset("sink", &format!("tcp:127.0.0.1:{}", ports[1]), &control, what)?;
+        Ok((vec![headset, controllers], ports))
+    }
+
     /// Starts a core. Its log is `<name>.log`
     pub fn core(&self, name: &str, config: &Path, args: &[String], env: &[(&str, &str)]) -> Result<Running, String> {
         let mut command =
@@ -164,6 +182,9 @@ pub fn run(options: &Options, case: &Case, console: &Console) -> Outcome {
             Steps::Hid(case) => hid::run(&stage, case),
             Steps::Multi(row) => multi::run(&stage, row),
             Steps::Sink(case) => sink::run(&stage, *case),
+            Steps::LePairing(case) => le_pairing::run(&stage, case),
+            Steps::LeAudio(case) => le_audio::run(&stage, case),
+            Steps::HearingAid(case) => hearing_aid::run(&stage, case),
         };
         // Also after an error: nothing of the case may go on
         let left = stage.programs.end();
@@ -229,15 +250,7 @@ fn run_plan(stage: &Stage, port: u16, plan: &Plan) -> Result<Outcome, String> {
             let (controllers, ports) = stage.controllers(addresses)?;
             (vec![controllers], ports)
         }
-        Counterpart::Headset(headset) => {
-            // LE keys come from a pairing with Secure Connections only
-            let secure = if headset.what.le_keys.is_some() { "--secure-connections" } else { "" };
-            let adapters = [(BLUECASTER_ADDRESS, headset.adapter), (headset.address, headset.own_adapter)];
-            let adapters = adapters.map(|(address, own)| format!("{address} {LOW_ENERGY} {secure} {own}"));
-            let (controllers, ports, control) = stage.controlled(&adapters.each_ref().map(String::as_str))?;
-            let headset = stage.headset("sink", &format!("tcp:127.0.0.1:{}", ports[1]), &control, &headset.what)?;
-            (vec![headset, controllers], ports)
-        }
+        Counterpart::Headset(headset) => stage.headphones(headset)?,
         Counterpart::PythonSink(args) => {
             let port = stage.free_port(port)?;
             (vec![stage.python("emu_sink.py", "sink", port, args)?.0], vec![port])

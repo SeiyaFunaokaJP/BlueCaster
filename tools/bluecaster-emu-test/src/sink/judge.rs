@@ -174,7 +174,7 @@ pub fn clock(out: &Path, ppm: f64, packets: usize, outcome: &mut Outcome) {
     let mut notes = Vec::new();
     for (samples, (hz, amplitude)) in sound.channels.iter().zip(TEST_TONE) {
         let Some(samples) = samples.get(middle..middle + count) else { continue };
-        let (ok, said) = tone::block(samples, sound.rate, (hz * (1.0 + mean * 1e-6), amplitude));
+        let (ok, said) = tone::block(samples, sound.rate, &[(hz * (1.0 + mean * 1e-6), amplitude)]);
         if !ok {
             failures.push(format!("tone in the middle: {said}"));
         }

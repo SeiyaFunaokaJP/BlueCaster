@@ -149,7 +149,7 @@ impl<A: Application> Runtime<A> {
 
 impl<A: Application> State<A> {
     fn capture(&mut self, packet: &[u8], from_controller: bool) {
-        if let Some(capture) = &self.capture {
+        if let Some(capture) = &mut self.capture {
             capture.write(packet, from_controller);
         }
     }

@@ -1,4 +1,4 @@
-use crate::{BdAddr, commands};
+use crate::{BdAddr, Time, commands};
 
 /// A controller as its maker built it. What a host writes is not here.
 #[derive(Debug, Clone)]
@@ -37,9 +37,13 @@ pub struct LeConfig {
     /// Bytes of data in an LE packet from the host, and how many packets the
     /// controller buffers for LE alone. None: LE uses the buffers of BR/EDR.
     pub buffers: Option<(u16, u8)>,
-    /// Bytes and number of the buffers for isochronous data it tells of. It
-    /// has no isochronous channels: this is for hosts that only ask.
+    /// Bytes and number of the buffers for isochronous data. None: it has no
+    /// isochronous channels.
     pub iso_buffers: Option<(u16, u8)>,
+    /// How long after an SDU was sent its buffer is free, as with a
+    /// controller that sends until the flush timeout. The flush timeout it
+    /// tells follows this.
+    pub iso_completes_after: Time,
     /// Extended advertising and scanning, as from version 5.0 on
     pub extended_advertising: bool,
     /// The level at which others hear it, in dBm
@@ -48,7 +52,13 @@ pub struct LeConfig {
 
 impl Default for LeConfig {
     fn default() -> LeConfig {
-        LeConfig { buffers: Some((251, 8)), iso_buffers: None, extended_advertising: true, rssi: -55 }
+        LeConfig {
+            buffers: Some((251, 8)),
+            iso_buffers: None,
+            iso_completes_after: Time::ZERO,
+            extended_advertising: true,
+            rssi: -55,
+        }
     }
 }
 
@@ -97,6 +107,6 @@ impl Config {
             && !self.without_commands.contains(&opcode)
             && (self.le.is_some() || !commands::is_le(opcode))
             && (extended || !commands::is_extended_advertising(opcode))
-            && (iso || opcode != commands::LE_READ_BUFFER_SIZE_V2)
+            && (iso || !commands::is_isochronous(opcode))
     }
 }

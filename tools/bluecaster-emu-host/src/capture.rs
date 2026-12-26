@@ -16,6 +16,8 @@ use crate::hci::h4;
 pub struct Capture {
     records: Option<Sender<Vec<u8>>>,
     writer: Option<JoinHandle<()>>,
+    /// LE links that come up before anything is written
+    links_to_skip: u32,
 }
 
 impl Capture {
@@ -32,17 +34,34 @@ impl Capture {
                 }
             }
         });
-        Capture { records: Some(records), writer: Some(writer) }
+        Capture { records: Some(records), writer: Some(writer), links_to_skip: 0 }
+    }
+
+    /// Leaves out what comes before the LE link after `links` others
+    pub fn after_links(mut self, links: u32) -> Capture {
+        self.links_to_skip = links + u32::from(links > 0);
+        self
     }
 
     /// One packet, H4 type first, with the time of this call
-    pub fn write(&self, packet: &[u8], from_controller: bool) {
+    pub fn write(&mut self, packet: &[u8], from_controller: bool) {
+        if self.links_to_skip > 0 {
+            use crate::hci::{event::LE_META, le_event::*};
+            let up =
+                matches!(packet, [h4::EVENT, LE_META, _, CONNECTION_COMPLETE | ENHANCED_CONNECTION_COMPLETE, 0, ..]);
+            self.links_to_skip -= u32::from(up);
+            if self.links_to_skip > 0 {
+                return;
+            }
+        }
         let Some((&kind, packet)) = packet.split_first() else { return };
         let kind = match (kind, from_controller) {
             (h4::COMMAND, _) => 0,
             (h4::EVENT, _) => 1,
             (h4::ACL, false) => 2,
             (h4::ACL, true) => 3,
+            (h4::ISO, false) => 0x0C,
+            (h4::ISO, true) => 0x0D,
             _ => return,
         };
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
@@ -90,7 +109,7 @@ mod tests {
     #[test]
     fn a_slow_disk_holds_nothing_up_and_loses_nothing() {
         let file = Arc::new(Mutex::new(Vec::new()));
-        let capture = Capture::to(Slow(file.clone()));
+        let mut capture = Capture::to(Slow(file.clone()));
         let began = Instant::now();
         (0..10).for_each(|i| capture.write(&[h4::EVENT, i], true));
         assert!(began.elapsed() < Duration::from_millis(250), "{:?}", began.elapsed());

@@ -185,7 +185,7 @@ fn volume(stage: &Stage, log: &str, phone: &str, packets: usize, outcome: &mut O
     for (name, start, gain) in [("first quarter", length / 8, 1.0), ("last quarter", length * 6 / 8, quieter)] {
         for (samples, (hz, amplitude)) in sound.channels.iter().zip(tone::TEST_TONE) {
             let expected = amplitude * gain;
-            let (ok, said) = tone::block(&samples[start..start + half_second], sound.rate, (hz, expected));
+            let (ok, said) = tone::block(&samples[start..start + half_second], sound.rate, &[(hz, expected)]);
             if !ok {
                 failures.push(format!("{name}: {said}, expected amp {expected:.3}"));
             }
