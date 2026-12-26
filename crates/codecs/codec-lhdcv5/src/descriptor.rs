@@ -7,7 +7,7 @@ use codec_api::{Accept, Asks, CodecKind, Listed, Negotiate, Offer, OptionDef, Op
 
 use crate::a2dp;
 #[cfg(feature = "encoder")]
-use codec_api::{Codec, Encoder, EncoderConfig, EncoderError, PeerInputs, PeerParams, RateSteps};
+use codec_api::{Codec, Encoder, EncoderConfig, EncoderError, PeerInputs, PeerParams, RadioLoad, RateSteps};
 
 #[cfg(feature = "encoder")]
 use crate::{LhdcV5Encoder, set_kbps_frames_per_packet, set_kbps_range};
@@ -130,6 +130,20 @@ impl Codec for LhdcV5Codec {
         peer.get::<LhdcV5Peer>().low_latency.then_some("LHDC V5 low latency")
     }
 
+    /// At a fixed 1000 kbps / 96 kHz: 200 full packets a second. Low latency
+    /// starts lower but goes up to the same.
+    fn radio_load(&self, c: &EncoderConfig, kbps: u32) -> RadioLoad {
+        if c.abr {
+            RadioLoad::Light
+        } else if c.peer.get::<LhdcV5Peer>().low_latency {
+            RadioLoad::LowLatency
+        } else if c.sample_rate == 96_000 && kbps == 1000 {
+            RadioLoad::Full
+        } else {
+            RadioLoad::Light
+        }
+    }
+
     /// A set bit rate; the plan steps both sides of the frames-per-packet
     /// boundaries and Android's top ABR rate
     fn rate_steps(&self, c: &EncoderConfig) -> Option<RateSteps> {
@@ -138,5 +152,32 @@ impl Codec for LhdcV5Codec {
 
     fn frames_per_packet_at(&self, c: &EncoderConfig, kbps: u32) -> Option<u32> {
         Some(set_kbps_frames_per_packet(c, kbps) as u32)
+    }
+}
+
+#[cfg(all(test, feature = "encoder"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_full_rate_and_low_latency_load_the_radio() {
+        let config = |sample_rate, abr, low_latency| EncoderConfig {
+            sample_rate,
+            channels: 2,
+            quality: Quality::High,
+            mtu: 665,
+            bits_per_sample: 24,
+            abr,
+            peer: PeerParams::with(LhdcV5Peer { bitrate_limits: 0, low_latency }),
+        };
+        let load = |rate, abr, ll, kbps| LHDCV5.radio_load(&config(rate, abr, ll), kbps);
+        assert_eq!(load(96_000, false, false, 1000), RadioLoad::Full);
+        assert_eq!(load(96_000, false, true, 500), RadioLoad::LowLatency);
+        assert_eq!(load(48_000, false, true, 500), RadioLoad::LowLatency);
+        // Lower rates and ABR find their own way
+        assert_eq!(load(96_000, false, false, 900), RadioLoad::Light);
+        assert_eq!(load(48_000, false, false, 1000), RadioLoad::Light);
+        assert_eq!(load(96_000, true, false, 400), RadioLoad::Light);
+        assert_eq!(load(96_000, true, true, 400), RadioLoad::Light);
     }
 }

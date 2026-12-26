@@ -3141,6 +3141,14 @@ impl HostApp {
         }
     }
 
+    /// Reads the AFH map of the link `handle` out of turn, for
+    /// [`crate::BtHost::start_stream`]
+    pub(crate) fn read_afh_map(&mut self, stack: &Stack, handle: u16) {
+        if stack.can_send_command_now() && self.shared.lock().a2dp_con_handle == Some(handle) {
+            stack.cmd_read_afh_channel_map(handle);
+        }
+    }
+
     fn on_radio_command_complete(&mut self, opcode: u16, p: &[u8]) {
         let rp = p.get(5..).unwrap_or(&[]);
         // A reading of the A2DP sink tool's source: not the stream's link
@@ -3180,6 +3188,12 @@ impl HostApp {
                 }
                 if let (Some(m), 1) = (&map, rp[3]) {
                     self.afh_history.record(m, self.afh_sent_map.as_ref());
+                    // Not before the policy in force now went out
+                    if self.afh_policy_version_seen == Some(self.controls.afh_version.load(Ordering::Acquire))
+                        && crate::afh::in_force(m, self.afh_sent_map.as_ref())
+                    {
+                        self.shared.update(|s| s.afh_in_force |= s.a2dp_con_handle == Some(handle));
+                    }
                 }
                 tracing::debug!(
                     "radio: AFH mode {}, {in_use:?} channels in use, map {:02X?} (status 0x{:02X})",

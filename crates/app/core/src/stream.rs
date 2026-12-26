@@ -10,7 +10,8 @@ pub use audio_capture::request::{SourceInfo, SourceRequest};
 use audio_capture::supervise::{AppHost, AppSource, DeviceSource, open_or_recording_side};
 use audio_capture::{Capture, CaptureError, CaptureOptions, Format, Running, SampleFormat, Sink, Source};
 use bt_api::{
-    A2dpSource, Adapter, ConfigureError, ConnectFailure, HeadsetMic, Host, Links, ReconnectError, Sdp, SdpRecord,
+    A2dpSource, Adapter, BusyStart, ConfigureError, ConnectFailure, HeadsetMic, Host, Links, ReconnectError, Sdp,
+    SdpRecord,
 };
 use codec::caps::{self, ConfigError, Configuration, RemoteCaps, Unavailable};
 use codec::{CodecKind, Encoder, EncoderConfig, PeerParams, Quality};
@@ -1753,6 +1754,24 @@ fn connect_error(f: Option<ConnectFailure>) -> Msg {
     })
 }
 
+/// How a stream that takes much of the radio time starts: it waits until the
+/// link hops around the channels left out (AFH). None: at once.
+///
+/// Measured on RTL8761BU adapters (TP-Link UB500 and UB500 Plus) with Realme
+/// Buds Air 8 Pro. At a fixed 1000 kbps a link could stay on all 79 channels
+/// for good, and on the worst day lost 14 to 16 % of the audio there, about
+/// 0.5 % with AFH on. The wait took about 2.5 s. Low latency starts at 500 kbps,
+/// where AFH often came on after 14 to 33 s or not at all, so it waits too,
+/// but not as long.
+fn busy_start(kind: CodecKind, config: &EncoderConfig, kbps: u32) -> Option<BusyStart> {
+    let secs = match codec::descriptor(kind)?.radio_load(config, kbps) {
+        codec::RadioLoad::Light => return None,
+        codec::RadioLoad::LowLatency => 4,
+        codec::RadioLoad::Full => 12,
+    };
+    Some(BusyStart { afh_wait: Duration::from_secs(secs) })
+}
+
 /// The bit rate to show in place of `shown`: LHDC V5's queue guard moves it
 /// (500, 900 or 1000 kbps) while ABR reads off, and the stream starts at its
 /// lowest. Not on a slow link, whose lowered rate shows on its own.
@@ -3273,6 +3292,8 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     let mut guarded = encoder.queue_guard_active();
     tracing::info!("encoder ready: {} {bitrate} kbps, mtu {mtu}, {bits}-bit, ABR {abr}", kind.name());
 
+    let busy = busy_start(kind, &encoder_config, bitrate);
+    host.set_busy_start(busy);
     if !host.start_stream() {
         tracing::debug!("stream: start failed (stop requested {})", stopped());
         host.disconnect();
@@ -4098,6 +4119,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                 }
                 host.set_restore_volume(inner.saved_volume(&addr));
                 host.set_media_keys(inner.media_keys());
+                host.set_busy_start(busy);
                 if stopped() {
                     break;
                 }

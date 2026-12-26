@@ -330,6 +330,20 @@ pub enum BudgetLevel {
     Low,
 }
 
+/// How much of a classic link's radio time a stream takes
+/// ([`Codec::radio_load`])
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum RadioLoad {
+    /// Nothing the link has to be ready for
+    #[default]
+    Light,
+    /// Much of it, in the codec's low latency mode
+    LowLatency,
+    /// Most of it, all the time: at 200 full 2-DH5 packets a second, three
+    /// quarters of the slots before anything is sent again
+    Full,
+}
+
 /// What a bit rate test can step for a stream ([`Codec::rate_steps`])
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RateSteps {
@@ -408,6 +422,13 @@ pub trait Codec: Negotiate {
     /// log); None when it does not
     fn low_latency(&self, _peer: &PeerParams) -> Option<&'static str> {
         None
+    }
+
+    /// How much of the radio time a stream set up as `config` takes, with its
+    /// encoder at `kbps`: the core has the stack get the link ready for a
+    /// heavy one before it starts
+    fn radio_load(&self, _config: &EncoderConfig, _kbps: u32) -> RadioLoad {
+        RadioLoad::Light
     }
 
     /// What a bit rate test can step for a stream set up as `config`; None
