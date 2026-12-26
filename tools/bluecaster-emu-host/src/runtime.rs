@@ -101,6 +101,13 @@ impl<A: Application> Runtime<A> {
         self.update(|state| use_them(&mut state.app, &mut state.host))
     }
 
+    /// Ends the capture and waits until its file is complete: for the end of
+    /// the program
+    pub fn end_capture(&self) {
+        let capture = self.lock().capture.take();
+        drop(capture);
+    }
+
     /// Why the controller is gone, once it is
     pub fn lost(&self) -> Option<String> {
         self.lock().lost.clone()

@@ -52,7 +52,7 @@ pub use classic_smp::LeKeys;
 pub use crypto::private_address;
 pub use host::{Config, Event, Host, Identity, Link, StreamId};
 pub use iso::IsoDirection;
-pub use l2cap::ChannelId;
+pub use l2cap::{ChannelAnswer, ChannelId, ChannelRequest, CloseRequest};
 pub use le::{Advertising, KeyRefusal, LeParameters, OwnAddress};
 pub use le_channels::LeChannelLimits;
 pub use smp::{IoCapability, PairingRules};

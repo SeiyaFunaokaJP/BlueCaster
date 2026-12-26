@@ -6,8 +6,8 @@ use bluecaster_emu_host::gatt_server::{Characteristic, Service, property};
 use bluecaster_emu_host::keys::KeyStore;
 use bluecaster_emu_host::sdp::{self, Element, Record, attribute, uuid};
 use bluecaster_emu_host::{
-    Address, Advertising, Config, Event, Failure, Host, Identity, IoCapability, IsoDirection, KeyRefusal,
-    LeChannelLimits, LeKeys, OwnAddress, PairingRules, Reply, Ticket, Uuid, data,
+    Address, Advertising, ChannelAnswer, Config, Event, Failure, Host, Identity, IoCapability, IsoDirection,
+    KeyRefusal, LeChannelLimits, LeKeys, OwnAddress, PairingRules, Reply, Ticket, Uuid, data,
 };
 use bt_virtual_controller::{BdAddr, Config as ControllerConfig, ControllerId, LeConfig, Link};
 
@@ -271,6 +271,108 @@ fn streams_carry_more_than_the_window() {
     assert_eq!(two.ask(0, |h| h.close_rfcomm(link)), Ok(Reply::Done));
     assert!(two.has(1, |e| matches!(e, Event::StreamClosed { .. })));
     two.assert_no_problems();
+}
+
+#[test]
+fn the_application_decides_on_channels() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let link = two.connect();
+    two.hosts[1].listen(0x19);
+    two.hosts[1].ask_about_channels();
+    let mut ask = |answer: Option<ChannelAnswer>| {
+        two.events[1].clear();
+        let ticket = two.hosts[0].open_channel(link, 0x19);
+        two.run();
+        let request = two.events[1].iter().find_map(|e| match e {
+            Event::ChannelRequested(request) => Some(*request),
+            _ => None,
+        });
+        let request = request.expect("it is asked");
+        assert_eq!(request.psm, 0x19);
+        if let Some(answer) = answer {
+            two.hosts[1].answer_channel(request, answer);
+            two.run();
+        }
+        (two.hosts[0].result(ticket), two.has(1, |e| matches!(e, Event::ChannelOpened { .. })))
+    };
+    assert_eq!(ask(Some(ChannelAnswer::Refuse(4))), (Some(Err(Failure::ChannelRefused(4))), false));
+    assert_eq!(ask(None), (None, false));
+    assert_eq!(ask(Some(ChannelAnswer::LeaveUnconfigured)), (None, false));
+    let (result, opened) = ask(Some(ChannelAnswer::Accept));
+    assert!(matches!(result, Some(Ok(Reply::Channel(_)))) && opened, "{result:?}");
+}
+
+#[test]
+fn a_close_can_be_confirmed_late() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let link = two.connect();
+    two.hosts[1].listen(0x11);
+    two.hosts[1].hold_next_close(0x11);
+    let Ok(Reply::Channel(channel)) = two.ask(0, |h| h.open_channel(link, 0x11)) else { panic!("no channel") };
+    let ticket = two.hosts[0].close_channel(channel);
+    two.run();
+    assert_eq!(two.hosts[0].result(ticket), None);
+    let held = two.events[1].iter().find_map(|e| if let Event::CloseHeld(held) = e { Some(*held) } else { None });
+    assert!(!two.has(1, |e| matches!(e, Event::ChannelClosed { .. })));
+    two.hosts[1].confirm_close(held.expect("it is told"));
+    two.run();
+    assert_eq!(two.hosts[0].result(ticket), Some(Ok(Reply::Done)));
+    // Only that one
+    let Ok(Reply::Channel(channel)) = two.ask(0, |h| h.open_channel(link, 0x11)) else { panic!("no channel") };
+    assert_eq!(two.ask(0, |h| h.close_channel(channel)), Ok(Reply::Done));
+}
+
+#[test]
+fn a_search_is_told_once_answered() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let link = two.connect();
+    assert!(!two.has(1, |e| matches!(e, Event::Searched(_))));
+    two.ask(0, |h| h.find_services(link, uuid::OBJECT_PUSH)).unwrap();
+    assert!(two.has(1, |e| matches!(e, Event::Searched(_))));
+}
+
+#[test]
+fn early_data_comes_with_the_first_credits() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let link = two.connect();
+    two.hosts[1].listen_rfcomm(9);
+    two.hosts[1].send_early(9, b"AT\r");
+    let Ok(Reply::Stream(stream)) = two.ask(0, |h| h.open_stream(link, 9)) else { panic!("no stream") };
+    assert!(two.has(1, |e| matches!(e, Event::EarlySent { credits: 1.., .. })));
+    assert!(two.has(0, |e| *e == Event::StreamData { stream, data: b"AT\r".to_vec() }), "{:?}", two.events[0]);
+    // The credits hold for what comes after it
+    let sent = vec![7; 20_000];
+    two.hosts[0].write(stream, &sent);
+    two.run();
+    let received = two.events[1]
+        .iter()
+        .filter_map(|e| if let Event::StreamData { data, .. } = e { Some(data.len()) } else { None });
+    assert_eq!(received.sum::<usize>(), sent.len());
+}
+
+#[test]
+fn a_device_can_keep_its_name_from_inquiries() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    two.hosts[1].set_inquiry_data(&[]);
+    two.hosts[1].set_visible(true);
+    two.hosts[0].inquire(4);
+    two.sleep(8);
+    let nameless = |e: &Event| matches!(e, Event::InquiryResult { data, .. } if data::name(data).is_none());
+    assert!(two.has(0, nameless));
+    assert_eq!(two.ask(0, |h| h.remote_name(Address::public(B))), Ok(Reply::Bytes(b"Host 1".to_vec())));
+}
+
+#[test]
+fn a_host_that_ignores_a_link_answers_nothing_on_it() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let link = two.connect();
+    two.hosts[1].listen(0x11);
+    let other = two.other_link();
+    two.hosts[1].ignore_data(other);
+    let ticket = two.hosts[0].open_channel(link, 0x11);
+    two.sleep(5);
+    assert_eq!(two.hosts[0].result(ticket), None);
+    assert!(!two.has(1, |e| matches!(e, Event::ChannelOpened { .. })));
 }
 
 #[test]

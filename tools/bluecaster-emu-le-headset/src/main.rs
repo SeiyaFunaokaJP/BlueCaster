@@ -190,7 +190,10 @@ fn run(args: Args) -> Result<(), String> {
                     what => runtime.with(|headset, host| headset.act(host, what)),
                 }
             }
-            Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            Err(RecvTimeoutError::Disconnected) => {
+                runtime.end_capture();
+                return Ok(());
+            }
         }
     }
 }

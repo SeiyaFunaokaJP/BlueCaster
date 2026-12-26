@@ -2,15 +2,18 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bluecaster_emu_headset::description::Description;
 
 use crate::args::Options;
-use crate::case::{After, AgentKill, Case, Core, Counterpart, ExitCheck, Plan, Steps, Until};
+use crate::case::{After, AgentKill, Case, Core, Counterpart, ExitCheck, Headset, Plan, Steps, Until};
 use crate::process::{Command, Exit, Programs, Running, kill, wait_for};
 use crate::runner::Console;
-use crate::{BLUECASTER_ADDRESS, SINK_ADDRESS, checks, hearing_aid, hid, le_audio, le_pairing, peer, read_text, regex};
+use crate::{
+    BLUECASTER_ADDRESS, checks, clients, hearing_aid, hid, le_audio, le_pairing, multi, peer, read_text, regex, sink,
+};
 
 /// How long an emulated device may take to start. A cold start of the Python
 /// ones takes seconds
@@ -108,7 +111,7 @@ impl<'a> Stage<'a> {
     }
 
     fn start_controllers(&self, addresses: &[&str], more: &[&str]) -> Result<(Running, Vec<u16>, String), String> {
-        let each = addresses.iter().flat_map(|a| ["--controller", "0"].into_iter().chain(a.split(' ')));
+        let each = addresses.iter().flat_map(|a| ["--controller", "0"].into_iter().chain(a.split_whitespace()));
         let command = Command::new(&self.options.controllers).args(each).args(more);
         let (running, ready) = self.programs.start_ready(&command, &self.out.join("controllers.log"), DEVICE_START)?;
         let (controls, ports): (Vec<&str>, Vec<&str>) =
@@ -137,13 +140,14 @@ impl<'a> Stage<'a> {
     /// Starts BlueCaster's adapter and headphones on another one, log
     /// `sink.log`. Returns the programs, the one to stop first at the front,
     /// and the adapters' ports
-    pub fn headphones(&self, what: &Description) -> Result<(Vec<Running>, Vec<u16>), String> {
+    pub fn headphones(&self, headset: &Headset) -> Result<(Vec<Running>, Vec<u16>), String> {
         // Bluetooth LE as in any adapter of today. LE keys and link keys are
         // made from each other with Secure Connections only, and BlueCaster
         // looks at an LE side only with an adapter for LE Audio
-        let secure = what.le_keys.is_some() || what.le_pairing.is_some();
-        let options = if secure { format!("{LE_AUDIO_ADAPTER} --secure-connections") } else { LE_AUDIO_ADAPTER.into() };
-        let adapters = [BLUECASTER_ADDRESS, SINK_ADDRESS].map(|address| format!("{address} {options}"));
+        let what = &headset.what;
+        let secure = if what.le_keys.is_some() || what.le_pairing.is_some() { "--secure-connections" } else { "" };
+        let adapters = [(BLUECASTER_ADDRESS, headset.adapter), (headset.address, headset.own_adapter)];
+        let adapters = adapters.map(|(address, own)| format!("{address} {LE_AUDIO_ADAPTER} {secure} {own}"));
         let (controllers, ports, control) = self.controlled(&adapters.each_ref().map(String::as_str))?;
         let headset = self.headset("sink", &format!("tcp:127.0.0.1:{}", ports[1]), &control, what)?;
         Ok((vec![headset, controllers], ports))
@@ -176,6 +180,8 @@ pub fn run(options: &Options, case: &Case, console: &Console) -> Outcome {
             Steps::Plan(plan) => run_plan(&stage, port, plan),
             Steps::Peer(case) => peer::cases::run(&stage, *case, port),
             Steps::Hid(case) => hid::run(&stage, case),
+            Steps::Multi(row) => multi::run(&stage, row),
+            Steps::Sink(case) => sink::run(&stage, *case),
             Steps::LePairing(case) => le_pairing::run(&stage, case),
             Steps::LeAudio(case) => le_audio::run(&stage, case),
             Steps::HearingAid(case) => hearing_aid::run(&stage, case),
@@ -202,6 +208,28 @@ fn fill(args: &[String], out: &Path, duration: u32, ports: &[u16]) -> Vec<String
         .collect()
 }
 
+/// Where the core has its socket, on systems without named pipes: a short
+/// path, as the system needs
+pub struct SocketFolder(pub PathBuf);
+
+impl SocketFolder {
+    pub fn new(instance: &str) -> Result<SocketFolder, String> {
+        let folder = std::env::temp_dir().join(format!("bc-{instance}"));
+        if cfg!(unix) {
+            std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        }
+        Ok(SocketFolder(folder))
+    }
+}
+
+impl Drop for SocketFolder {
+    fn drop(&mut self) {
+        if cfg!(unix) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
 struct Started<'p> {
     core: &'p Core,
     running: Running,
@@ -222,7 +250,7 @@ fn run_plan(stage: &Stage, port: u16, plan: &Plan) -> Result<Outcome, String> {
             let (controllers, ports) = stage.controllers(addresses)?;
             (vec![controllers], ports)
         }
-        Counterpart::Headset(what) => stage.headphones(what)?,
+        Counterpart::Headset(headset) => stage.headphones(headset)?,
         Counterpart::PythonSink(args) => {
             let port = stage.free_port(port)?;
             (vec![stage.python("emu_sink.py", "sink", port, args)?.0], vec![port])
@@ -255,16 +283,40 @@ fn start<'p>(
     // The same for cores with the same settings folder: an agent finds its core
     let instance =
         format!("emu-{}{}", ports.first().copied().unwrap_or_default(), core.config.trim_start_matches("config"));
-    let env: &[(&str, &str)] = if core.own_instance { &[("BLUECASTER_INSTANCE", &instance)] } else { &[] };
-    let mut running = stage.core(core.name, &stage.out.join(core.config), &args, env)?;
+    let mut env = Vec::new();
+    if core.own_instance {
+        env.push(("BLUECASTER_INSTANCE", instance.as_str()));
+    }
+    if core.debug_log {
+        env.push(("BLUECASTER_LOG", "debug"));
+    }
+    let sockets = core.client.map(|_| SocketFolder::new(&instance)).transpose()?;
+    let socket_folder = sockets.as_ref().map(|s| s.0.to_string_lossy().into_owned());
+    if let Some(folder) = &socket_folder {
+        env.push(("XDG_RUNTIME_DIR", folder));
+    }
+    let mut running = stage.core(core.name, &stage.out.join(core.config), &args, &env)?;
     let log = stage.out.join(format!("{}.log", core.name));
+    let over = AtomicBool::new(false);
     let exit = match core.until {
         Until::Says(text, limit) => {
             wait_for(limit, || (read_text(&log).contains(text) || running.ended().is_some()).then_some(()));
             None
         }
         Until::Ends(limit) => match plan.agent_kill {
-            None => Some(running.finish(limit)),
+            None => Some(std::thread::scope(|scope| {
+                let client = core.client.zip(sockets.as_ref()).map(|(kind, sockets)| {
+                    let core = clients::Core { instance: &instance, folder: &sockets.0, out: &stage.out, over: &over };
+                    scope.spawn(move || clients::run(kind, &core))
+                });
+                let exit = running.finish(limit);
+                over.store(true, Ordering::Relaxed);
+                if let Some(client) = client {
+                    let failures = client.join().unwrap_or_else(|_| vec!["the IPC client panicked".to_string()]);
+                    outcome.failures.extend(failures);
+                }
+                exit
+            })),
             Some(kill) => Some(std::thread::scope(|scope| {
                 let by_hand = kill.core.and_then(|name| before.iter().find(|s| s.core.name == name));
                 let by_hand = by_hand.map(|s| s.running.id());

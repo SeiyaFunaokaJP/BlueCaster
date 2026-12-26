@@ -5,9 +5,13 @@ use std::process::Command;
 
 use bluecaster_emu_test::args::Options;
 use bluecaster_emu_test::case::Count;
+use bluecaster_emu_test::clients::Kind;
+use bluecaster_emu_test::multi;
 use bluecaster_emu_test::pairing::Look;
+use bluecaster_emu_test::sink::SinkCase;
 use bluecaster_emu_test::suites::codec_table::{Args, CONFIGS, ROWS, Row};
 use bluecaster_emu_test::suites::codecs::NOT_DECODED;
+use bluecaster_emu_test::suites::{link_table, multi_table, scan, sink};
 use serde_json::{Map, Value, json};
 
 /// Prints the tables of run_test.py. Without its other suites, some of which
@@ -17,7 +21,7 @@ import json, sys, unittest.mock
 for other in "multi_tests", "sink_tests":
     sys.modules[other] = unittest.mock.MagicMock()
 import run_test as rt
-print(json.dumps([{
+codecs = [{
     'name': name, 'codec': codec, 'sink': sink, 'expected': expected or '', 'core': core,
     'settings': rt.DEV_SETTINGS.get(name), 'device_codecs': rt.SEED_CODECS.get(name),
     'logs': rt.LOG_CHECKS.get(name, []), 'error': rt.EXPECT_ERROR.get(name),
@@ -26,11 +30,31 @@ print(json.dumps([{
     'system_sound': name in rt.SYSTEM_SOUND, 'config': rt.CONFIG_PATTERN.get(expected),
     'decoded': expected not in rt.NO_DECODER,
 } for name in rt.CODECS + list(rt.NEGOTIATION)
-  for codec, sink, expected, core in [rt.NEGOTIATION.get(name, (name, [], name, []))]]))
+  for codec, sink, expected, core in [rt.NEGOTIATION.get(name, (name, [], name, []))]]
+link = [{
+    'name': name, 'sink': sink, 'core': core, 'checks': checks, 'settings': rt.LINK_SETTINGS.get(name),
+    'client': getattr(rt.LINK_CLIENTS.get(name), '__name__', None), 'address': rt.LINK_ADDRESSES.get(name),
+} for name, (sink, core, checks) in rt.LINK_CASES.items()]
+scan = [{'name': name, 'sink': sink, 'pattern': pattern, 'most': most, 'core': rt.SCAN_LE_CASES.get(name, [])}
+        for name, (sink, pattern, most) in rt.SCAN_CASES.items()]
+for needs_bumble in "emu_phone", "rust_controllers":
+    sys.modules[needs_bumble] = unittest.mock.MagicMock()
+del sys.modules['multi_tests'], sys.modules['sink_tests']
+import multi_tests as mt, sink_tests as st
+multi = [{
+    'name': 'multi-' + name, 'core': core, 'first_args': first_args, 'second_args': second_args,
+    'first': mt.CONFIGS[first], 'second': mt.CONFIGS[second], 'log': mt.CODEC_LOG.get(name),
+} for name, (core, first_args, second_args, first, second) in mt.CASES.items()]
+sink = [{
+    'name': 'sink-' + name, 'codec': st.CODEC_CASES.get(name), 'lead_byte': name in st.LEAD_BYTE_CASES,
+    'ppm': st.CLOCK_CASES.get(name), 'relay': st.RELAY_CASES.get(name), 'second': name in st.ADAPTER2_CASES,
+    'prefers_opus': st.PREFER_OPUS_CASES.get(name, [None, None, None])[2],
+} for name in st.CASES if name not in st.B2B_CASES]
+print(json.dumps({'codecs': codecs, 'link': link, 'scan': scan, 'multi': multi, 'sink': sink}))
 "#;
 
 /// The Python of the emulated devices, or the system's
-fn python_table() -> Vec<Value> {
+fn python_table(suite: &str) -> Vec<Value> {
     let options = Options::default();
     let own = options.python.exists().then(|| options.python.into_os_string());
     let candidates = own.into_iter().chain(["python3".into(), "python".into()]);
@@ -40,7 +64,9 @@ fn python_table() -> Vec<Value> {
         // Windows' stand-in for a Python that is not installed fails, too
         let Ok(output) = command.output() else { continue };
         if output.status.success() {
-            return serde_json::from_slice(&output.stdout).expect("the tables as JSON");
+            let mut tables: Value = serde_json::from_slice(&output.stdout).expect("the tables as JSON");
+            let Value::Array(table) = tables[suite].take() else { panic!("no table of {suite}") };
+            return table;
         }
         let said = String::from_utf8_lossy(&output.stderr);
         assert!(!said.contains("Traceback"), "run_test.py does not load:\n{said}");
@@ -80,19 +106,106 @@ fn rust_table() -> Vec<Value> {
     ROWS.iter().map(row).collect()
 }
 
-#[test]
-fn the_table_is_that_of_run_test_py() {
-    let (python, rust) = (python_table(), rust_table());
+/// Compares the tables of a suite by the names of the cases
+fn compare(suite: &str, rust: &[Value], least: usize) {
+    let python = python_table(suite);
     let by_name = |table: &[Value]| -> Map<String, Value> {
         table.iter().map(|row| (row["name"].as_str().unwrap_or_default().to_string(), row.clone())).collect()
     };
-    let (python, rust) = (by_name(&python), by_name(&rust));
-    assert!(python.len() >= 199, "{} cases read", python.len());
+    let (python, rust) = (by_name(&python), by_name(rust));
+    assert!(python.len() >= least, "{} cases read", python.len());
     let mut wrong = Vec::new();
     for name in python.keys().chain(rust.keys().filter(|n| !python.contains_key(*n))) {
         if python.get(name) != rust.get(name) {
             wrong.push(format!("{name}:\n  Python {:?}\n  Rust   {:?}", python.get(name), rust.get(name)));
         }
     }
-    assert!(wrong.is_empty(), "codec_table.rs and run_test.py differ in:\n{}", wrong.join("\n"));
+    assert!(wrong.is_empty(), "{suite}: the table and run_test.py differ in:\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn the_codec_cases_are_those_of_run_test_py() {
+    compare("codecs", &rust_table(), 199);
+}
+
+#[test]
+fn the_link_cases_are_those_of_run_test_py() {
+    let row = |row: &link_table::Row| {
+        let checks = row.checks.iter().map(|check| {
+            let said = link_table::SAID_OTHERWISE.iter().find(|(_, ours)| *ours == check.pattern);
+            json!([check.file, said.map_or(check.pattern, |(python, _)| python), check.present])
+        });
+        let client = row.client.map(|kind| match kind {
+            Kind::Rfcomm => "rfcomm_client",
+            Kind::Buttons => "buttons_client",
+            Kind::Noise(_) if row.address.is_some() => "tozo_client",
+            Kind::Noise(_) => "noise_client",
+            Kind::OtherApp => "other_app_client",
+            Kind::Equalizer => "eq_client",
+        });
+        json!({
+            "name": row.name, "sink": row.sink, "core": row.core, "checks": checks.collect::<Vec<_>>(),
+            "settings": parsed(row.settings), "client": client, "address": row.address,
+        })
+    };
+    compare("link", &link_table::ROWS.iter().map(row).collect::<Vec<_>>(), 40);
+}
+
+#[test]
+fn the_scan_cases_are_those_of_run_test_py() {
+    let row = |row: &scan::Row| {
+        let (pattern, most) = if row.check.name_asked_for { ("remote name", 15.0) } else { ("inquiry result", 3.0) };
+        json!({"name": row.name, "sink": row.sink, "pattern": pattern, "most": most, "core": row.core})
+    };
+    compare("scan", &scan::ROWS.iter().map(row).collect::<Vec<_>>(), 3);
+}
+
+#[test]
+fn the_cases_with_several_headphones_are_those_of_multi_tests_py() {
+    let row = |row: &multi_table::Row| {
+        let delay = |option: &str, ms: Option<f32>| -> Vec<String> {
+            ms.map(|ms| vec![option.to_string(), ms.to_string()]).unwrap_or_default()
+        };
+        let mut second = vec!["--second-codecs".to_string()];
+        second.extend(row.second_codecs.iter().map(|c| c.to_string()));
+        second.extend(delay("--second-delay-report", row.second_delay));
+        // The other lines it looks for are in its code
+        let log = row.logs.iter().find(|l| l.starts_with("more headphones: ") && l.ends_with(')'));
+        json!({
+            "name": row.name, "core": row.core, "first_args": delay("--delay-report", row.first_delay),
+            "second_args": second, "first": multi::config(row.first), "second": multi::config(row.second),
+            "log": log.filter(|_| row.name != "multi-switch"),
+        })
+    };
+    compare("multi", &multi_table::ROWS.iter().map(row).collect::<Vec<_>>(), 13);
+}
+
+#[test]
+fn the_sink_cases_are_those_of_sink_tests_py() {
+    let row = |&(name, case): &(&str, SinkCase)| {
+        let mut row = json!({
+            "name": name, "codec": null, "lead_byte": false, "ppm": null, "relay": null, "second": false,
+            "prefers_opus": null,
+        });
+        match case {
+            SinkCase::Codec { source, said, lead_byte } => {
+                row["codec"] = json!([source, said]);
+                row["lead_byte"] = json!(lead_byte);
+            }
+            SinkCase::Clock(ppm) => row["ppm"] = json!(ppm),
+            SinkCase::Relay { source, said, rate } => {
+                let more = rate.map(|r| vec!["--rate".to_string(), r.to_string()]).unwrap_or_default();
+                row["relay"] = json!([source, "sbc", more, said]);
+            }
+            SinkCase::SecondAdapter(_) => row["second"] = json!(true),
+            // Whether the phone falls back to its second choice
+            SinkCase::PrefersOpus { offered } => row["prefers_opus"] = json!(!offered),
+            SinkCase::Volume | SinkCase::Concurrent | SinkCase::PcLink { .. } => {}
+        }
+        row
+    };
+    let mut rust: Vec<Value> = sink::CASES.iter().map(row).collect();
+    let nothing = SinkCase::Volume;
+    rust.extend(sink::PYTHON_ONLY.iter().map(|name| row(&(name, nothing))));
+    compare("sink", &rust, 32);
 }

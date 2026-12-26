@@ -7,8 +7,9 @@ use bt_virtual_controller::{BdAddr, LeConfig};
 pub const USAGE: &str = "\
 bluecaster-emu --controller PORT ADDRESS [--capture FILE] [--secure-connections]
                [--le | --le-legacy] [--le-buffers BYTES PACKETS]
-               [--le-iso-buffers BYTES PACKETS] [--le-iso-delay MS] [--controller ...]
-               [--control [HOST:]PORT] [--token TOKEN]
+               [--le-iso-buffers BYTES PACKETS] [--le-iso-delay MS] [--company ID]
+               [--link-quality N] [--controller ...] [--control [HOST:]PORT]
+               [--token TOKEN]
 
   --controller PORT ADDRESS   a virtual adapter with this Bluetooth address, served on 127.0.0.1:PORT (0: any free port)
   --capture FILE              writes the preceding adapter's HCI traffic to a .pklg file, including addresses and keys
@@ -19,6 +20,8 @@ bluecaster-emu --controller PORT ADDRESS [--capture FILE] [--secure-connections]
   --le-iso-buffers BYTES PACKETS
                               the preceding adapter carries LE Audio streams and has these buffers for them
   --le-iso-delay MS           the preceding adapter frees such a buffer this long after it sent the data (default: 0)
+  --company ID                the maker of the preceding adapter's chip, as its Bluetooth company number (default: 0xFFFF)
+  --link-quality N            the link quality the preceding adapter reports, 0 to 255 (default: 255)
   --control [HOST:]PORT       serves the control channel at this address (0: any free port)
   --token TOKEN               the token control clients must send (or set BLUECASTER_EMU_TOKEN); required unless HOST is
                               this PC
@@ -42,6 +45,8 @@ pub struct Controller {
     pub capture: Option<PathBuf>,
     pub secure_connections: bool,
     pub le: Option<LeConfig>,
+    pub company: Option<u16>,
+    pub link_quality: Option<u8>,
 }
 
 /// None: the usage was asked for
@@ -62,6 +67,8 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
                     capture: None,
                     secure_connections: false,
                     le: None,
+                    company: None,
+                    link_quality: None,
                 });
             }
             "--control" => parsed.control = Some(control_address(&value()?)?),
@@ -72,12 +79,27 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
             | "--le-legacy"
             | "--le-buffers"
             | "--le-iso-buffers"
-            | "--le-iso-delay" => {
+            | "--le-iso-delay"
+            | "--company"
+            | "--link-quality" => {
                 let last =
                     parsed.controllers.last_mut().ok_or_else(|| format!("{arg} belongs after a --controller"))?;
                 match arg.as_str() {
                     "--capture" => last.capture = Some(value()?.into()),
                     "--secure-connections" => last.secure_connections = true,
+                    "--company" => {
+                        let id = value()?;
+                        let number = match id.strip_prefix("0x") {
+                            Some(digits) => u16::from_str_radix(digits, 16).ok(),
+                            None => id.parse().ok(),
+                        };
+                        last.company = Some(number.ok_or_else(|| format!("--company {id}: not a company number"))?);
+                    }
+                    "--link-quality" => {
+                        let quality = value()?;
+                        let number = quality.parse().map_err(|_| format!("--link-quality {quality}: not 0 to 255"))?;
+                        last.link_quality = Some(number);
+                    }
                     "--le" => _ = last.le.get_or_insert_default(),
                     "--le-legacy" => last.le.get_or_insert_default().extended_advertising = false,
                     "--le-iso-buffers" => {
@@ -172,6 +194,15 @@ mod tests {
         assert!(le("--le-iso-buffers 0 24").is_err());
         assert!(le("--le-buffers 26 1").is_err());
         assert!(le("--le-buffers 27").is_err());
+    }
+
+    #[test]
+    fn the_chip_can_be_named() {
+        let args = of("--controller 0 00:A2:D0:00:00:01 --company 0x0094 --link-quality 230").unwrap().unwrap();
+        assert_eq!((args.controllers[0].company, args.controllers[0].link_quality), (Some(0x94), Some(230)));
+        for wrong in ["--company x", "--link-quality 256", "--company"] {
+            assert!(of(&format!("--controller 0 00:A2:D0:00:00:01 {wrong}")).is_err(), "{wrong}");
+        }
     }
 
     #[test]

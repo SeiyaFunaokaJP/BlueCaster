@@ -7,7 +7,13 @@ pub mod hearing_aid;
 pub mod hid;
 pub mod le_audio;
 pub mod le_pairing;
+pub mod link;
+pub mod link_table;
+pub mod multi;
+pub mod multi_table;
 pub mod peer;
+pub mod scan;
+pub mod sink;
 
 use crate::args::Options;
 use crate::case::Case;
@@ -18,6 +24,7 @@ pub struct Needs {
     pub controllers: bool,
     pub peer: bool,
     pub headset: bool,
+    pub phone: bool,
     pub hearing_aid: bool,
     pub le_headset: bool,
     pub decoder: bool,
@@ -46,6 +53,10 @@ pub fn all(options: &Options) -> Vec<Suite> {
     vec![
         b2b::suite(options),
         codecs::suite(options),
+        scan::suite(options),
+        link::suite(options),
+        multi::suite(),
+        sink::suite(),
         peer::suite(options),
         hid::suite(),
         le_audio::suite(),

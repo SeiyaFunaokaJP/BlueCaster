@@ -6,11 +6,11 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::mpsc::channel;
-use std::time::Duration;
 
 use bluecaster_emu_headset::description::Description;
 use bluecaster_emu_headset::headset::{self, Headset, say};
-use bluecaster_emu_headset::jobs::{self, Control, Job};
+use bluecaster_emu_headset::jobs::{self, Adapters, Control};
+use bluecaster_emu_headset::links;
 use bluecaster_emu_host::capture::Capture;
 use bluecaster_emu_host::keys::KeyStore;
 use bluecaster_emu_host::runtime::Runtime;
@@ -69,28 +69,19 @@ fn run(args: Args) -> Result<(), String> {
     let capture = args.capture.map(|path| Capture::create(&path).map_err(|e| format!("{}: {e}", path.display())));
     let link = transport::tcp(&args.transport).map_err(|e| format!("{}: {e}", args.transport))?;
     let host = Host::new(headset::config(&description), KeyStore::in_memory());
-    let page = description.pages_first.as_ref().map(|first| {
-        let after = Duration::try_from_secs_f32(first.after).map_err(|e| format!("pages_first: {e}"))?;
-        Ok::<_, String>(Job::PagePc { pc: first.pc.parse()?, after })
-    });
-    let page = page.transpose()?;
     let (sender, waiting) = channel();
-    let jobs = sender.clone();
     let runtime = Runtime::start(link, host, Headset::new(description, sender), capture.transpose()?)?;
     let faults = runtime.clone();
-    let control = args
-        .control
-        .map(|address| Control::connect(&address, move |kind| faults.with(|headset, _| headset.on_fault(kind))));
-    let control = control.transpose()?;
+    let control = args.control.map(|address| {
+        Control::connect(&address, move |kind, rule| faults.with(|headset, _| headset.on_fault(kind, rule)))
+    });
+    let adapters = Adapters::new(control.transpose()?);
+    links::prepare(&runtime, &adapters)?;
     runtime.with(|headset, host| headset.turn_on(host));
     let address = runtime.with(|_, host| host.address());
     say(&format!("READY tcp:{} address={address}", args.transport));
-    if let Some(page) = page {
-        let _ = jobs.send(page);
-    }
-    // The headset has its own: the jobs end with it
-    drop(jobs);
-    jobs::run(waiting, &runtime, control);
+    jobs::run(waiting, &runtime, &adapters);
+    runtime.end_capture();
     Ok(())
 }
 
