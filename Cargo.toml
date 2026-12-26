@@ -86,6 +86,7 @@ members = [
     "tools/bluecaster-emu",
     "tools/bluecaster-emu-headset",
     "tools/bluecaster-emu-hearing-aid",
+    "tools/bluecaster-emu-broadcast-sink",
     "tools/bluecaster-emu-le-headset",
     "tools/bluecaster-emu-host",
     "tools/bluecaster-emu-peer",
