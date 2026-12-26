@@ -203,8 +203,9 @@ fn judge_tones(case: &LeAudioCase, wavs: &[PathBuf], failures: &mut Vec<String>)
     let mut details = Vec::new();
     for (i, path) in wavs.iter().enumerate() {
         let label = if wavs.len() > 1 { format!("stream {}: ", i + 1) } else { String::new() };
+        let end_gap = if i + 1 < wavs.len() { END_GAP_S + case.plays_on } else { END_GAP_S };
         let (ok, notes) = wav::read(path)
-            .map_or_else(|e| (false, e), |s| tone::check_stream_of(&s, tones, [case.start_gap, END_GAP_S]));
+            .map_or_else(|e| (false, e), |s| tone::check_stream_of(&s, tones, [case.start_gap, end_gap]));
         if !ok {
             failures.push(format!("{label}test tone: {notes}"));
         }
@@ -238,7 +239,9 @@ fn judge_pace(case: &LeAudioCase, seconds: u32, log: &str, config: &str, failure
 
 /// The steps of every stream that ended in order
 fn judge_log(case: &LeAudioCase, log: &str, failures: &mut Vec<String>) {
-    for step in ["Streaming LE Audio:", "unicast: Disable", "unicast: Release", "CIG 1 removed"] {
+    // Its service for calls is there for every device
+    let calls = "LE Audio: CCP: GTBS handles";
+    for step in ["Streaming LE Audio:", "unicast: Disable", "unicast: Release", "CIG 1 removed", calls] {
         if !log.contains(step) {
             failures.push(format!("bluecaster.log: no \"{step}\""));
         }
@@ -323,10 +326,13 @@ mod tests {
         least_audio: None,
         error: None,
         bond_first: false,
+        first_only: false,
+        plays_on: 0.0,
         microphone: None,
         special: &[],
     };
     const LOG: &str = "\
+LE Audio: CCP: GTBS handles 0x1-0x9
 Streaming LE Audio: x
 LE Audio: no audio for SDU set 480
 unicast: Disable
@@ -354,6 +360,7 @@ CIG 1 removed
             ("0 late", "3 late", "CIS 0x60: 3 SDUs dropped as late"),
             ("unicast: Release", "Release timed out", "bluecaster.log: no \"unicast: Release\""),
             ("CIG 1", "CIG 2", "bluecaster.log: no \"CIG 1 removed\""),
+            ("GTBS", "", "bluecaster.log: no \"LE Audio: CCP: GTBS handles\""),
             ("stopped sending", "went on", "no \"LE Audio: stopped sending\""),
             ("sets sent", "sets", "no LE Audio statistics line"),
             ("CIS 0x60", "", "no per-CIS counters"),

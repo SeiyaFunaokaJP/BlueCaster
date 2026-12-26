@@ -6,11 +6,19 @@
 //! - `judge.rs`: what must be true of every stream
 //! - `microphone.rs`: the way back, from the headphones to BlueCaster
 //! - `special.rs`: what only some cases look at
+//! - `cache.rs`, `services.rs`, `set.rs` and `volume.rs`: the same for one
+//!   service each
+//! - `scripts.rs`: what the headphones ask of BlueCaster's own services
 
+mod cache;
 mod devices;
 mod judge;
 mod microphone;
+mod scripts;
+mod services;
+mod set;
 mod special;
+mod volume;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -24,8 +32,12 @@ use crate::suites::codecs::strings;
 use crate::tone::Tones;
 use crate::{BLUECASTER_ADDRESS, read_text};
 
+pub use cache::Cache;
 pub use microphone::Microphone;
+pub use services::{Calls, Media};
+pub use set::Set;
 pub use special::{Pace, Special};
+pub use volume::Volume;
 
 /// The left tone and the right one
 pub const STEREO: Tones = [&[(1000.0, 0.5)], &[(1500.0, 0.5)]];
@@ -75,6 +87,11 @@ pub struct LeAudioCase {
     pub error: Option<&'static str>,
     /// A run before it leaves the bonds
     pub bond_first: bool,
+    /// BlueCaster is told of the first device only
+    pub first_only: bool,
+    /// How long a stream may go on, in seconds, after the tone stopped on one
+    /// of its two devices
+    pub plays_on: f64,
     /// BlueCaster takes the microphone, too
     pub microphone: Option<Microphone>,
     pub special: &'static [Special],
@@ -149,10 +166,10 @@ fn once(stage: &Stage, case: &LeAudioCase) -> Result<Outcome, String> {
         addresses.push(address.to_string());
     }
 
-    let start = |name: &str, seconds: u32, more: &[String]| {
+    let start = |name: &str, seconds: u32, told: &[String], more: &[String]| {
         let adapter = format!("127.0.0.1:{}", ports[0]);
         let mut args = strings(&[&["--cli", "--hci-tcp", &adapter, "--le-audio", "-d", &addresses[0]]]);
-        args.extend(addresses[1..].iter().flat_map(|a| ["--le-device".to_string(), a.clone()]));
+        args.extend(told.iter().flat_map(|a| ["--le-device".to_string(), a.clone()]));
         args.extend(["--test-tone".to_string(), "--duration".into(), seconds.to_string()]);
         args.extend_from_slice(more);
         // An agent finds its core by the instance
@@ -164,7 +181,7 @@ fn once(stage: &Stage, case: &LeAudioCase) -> Result<Outcome, String> {
     };
     let mut failures = Vec::new();
     if case.bond_first {
-        let exit = start("first", BOND_SECONDS, &[])?;
+        let exit = start("first", BOND_SECONDS, &addresses[1..], &[])?;
         if !exit.ok() {
             failures.push(format!("the bonding run exited with {exit} (see first.log)"));
         }
@@ -177,7 +194,8 @@ fn once(stage: &Stage, case: &LeAudioCase) -> Result<Outcome, String> {
     if case.microphone.is_some() {
         more.extend(strings(&[&["--headset-mic", "--mic-output", &recording.to_string_lossy()]]));
     }
-    let exit = start("bluecaster", seconds, &more)?;
+    let others = if case.first_only { &[] } else { &addresses[1..] };
+    let exit = start("bluecaster", seconds, others, &more)?;
     sinks.iter_mut().for_each(Running::stop);
     controllers.stop();
 

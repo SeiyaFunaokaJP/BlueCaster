@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::Layout;
+use super::{Layout, scripts};
 
 /// The adapter of a device
 pub const ADAPTER: &str = "--le --le-iso-buffers 960 24";
@@ -49,15 +49,26 @@ fn devices(layout: Layout) -> Vec<Device> {
     }
 }
 
+/// `VALUE@N`: for the device N, counted from 0
+fn at(text: &str, usual: usize) -> Result<(&str, usize), String> {
+    match text.split_once('@') {
+        None => Ok((text, usual)),
+        Some((value, to)) => to.parse().map(|to| (value, to)).map_err(|_| format!("{text}: no device")),
+    }
+}
+
 /// An unknown argument is an error: a case must not pass without what it is
 /// about
 pub fn setup(layout: Layout, args: &[&str]) -> Result<Setup, String> {
     let mut devices = devices(layout);
+    let count = devices.len();
     let mut faults = Vec::new();
     let (mut length, mut buffers) = (LENGTH, Some(BUFFERS));
     let mut delay = None;
     // Which devices have a microphone, and its frequencies
     let (mut microphones, mut rates) = (Vec::new(), "16000,32000");
+    let (mut media, mut media_again) = (None::<scripts::Media>, false);
+    let mut calls = None;
     let mut fault = |kind: &str, more: Value| {
         let mut command = json!({"cmd": "install", "controller": 0, "kind": kind});
         for (name, value) in more.as_object().into_iter().flatten() {
@@ -69,9 +80,81 @@ pub fn setup(layout: Layout, args: &[&str]) -> Result<Setup, String> {
     while let Some(&arg) = args.next() {
         let mut value = || args.next().copied().ok_or_else(|| format!("{arg}: a value is missing"));
         let number = |text: &str| text.parse::<f64>().map_err(|_| format!("{arg} {text}: not a number"));
+        let mut give = |to: usize, more: &[&str]| {
+            let device = devices.get_mut(to).ok_or(format!("{arg}: there is no device {}", to + 1))?;
+            device.args.extend(more.iter().map(|a| a.to_string()));
+            Ok::<(), String>(())
+        };
+
+        match arg {
+            "--csip-ranks" | "--vcp-volume" | "--bas" => {
+                let option = match arg {
+                    "--csip-ranks" => "--set-rank",
+                    "--vcp-volume" => "--volume",
+                    _ => "--battery",
+                };
+                // One each; the last one for those left over
+                let values: Vec<&str> = value()?.split(',').collect();
+                for i in 0..count {
+                    give(i, &[option, values[i.min(values.len() - 1)]])?;
+                }
+                continue;
+            }
+            "--csip-missing" => {
+                give(1, &["--out-of-range"])?;
+                continue;
+            }
+            "--csip-lock-deny" => {
+                let (times, to) = at(value()?, 1)?;
+                give(to, &["--set-lock-denied", times])?;
+                continue;
+            }
+            "--vcp-press" | "--vcp-press-on-write" | "--vcp-press-before-write" => {
+                let option = match arg {
+                    "--vcp-press" => "--press",
+                    "--vcp-press-on-write" => "--press-after-write",
+                    _ => "--press-before-write",
+                };
+                let (press, to) = at(value()?, 0)?;
+                give(to, &[option, press])?;
+                continue;
+            }
+            "--mcp-mtu" => {
+                give(0, &["--att-mtu", value()?])?;
+                continue;
+            }
+            "--gatt-change" => {
+                give(0, &["--services-change"])?;
+                continue;
+            }
+            _ => {}
+        }
         let mut every =
             |more: &[&str]| devices.iter_mut().for_each(|d| d.args.extend(more.iter().map(|a| a.to_string())));
         match arg {
+            "--csip-set" => {
+                every(&["--set", value()?]);
+                for (i, device) in devices.iter_mut().enumerate() {
+                    device.args.extend(["--set-rank".to_string(), (i + 1).to_string()]);
+                }
+            }
+            "--csip-no-lock" => every(&["--set-no-lock"]),
+            "--csip-no-rsi" => every(&["--set-not-shown"]),
+            // The volume says it
+            "--vcp" => {}
+            "--vcp-muted" => every(&["--muted"]),
+            "--vcp-bump-counter" => every(&["--volume-counter-jumps", value()?]),
+            "--mcp-client" => media = Some(media.unwrap_or_default()),
+            "--mcp-check-db-hash" => media.get_or_insert_default().hash = true,
+            "--mcp-unsubscribed-write" => media.get_or_insert_default().unsubscribed = true,
+            "--mcp-long-read-race" => media.get_or_insert_default().race = true,
+            "--mcp-ops" => media.get_or_insert_default().operations = value()?,
+            "--mcp-resume" => media_again = true,
+            "--ccp" => calls = Some(calls.unwrap_or_default()),
+            "--ccp-ops" => calls = Some(value()?),
+            "--ccp-mtu" => every(&["--att-mtu", value()?]),
+            "--empty-db-hash" => every(&["--no-database-hash"]),
+            "--silent-gatt" => every(&["--silent-gatt"]),
             // All of them, unless their numbers follow
             "--mic" => {
                 microphones = match args.next_if(|next| !next.starts_with("--")) {
@@ -122,15 +205,17 @@ pub fn setup(layout: Layout, args: &[&str]) -> Result<Setup, String> {
                 let change = value()?.to_string();
                 devices[0].args.extend(["--battery-change".into(), change]);
             }
-            "--bas" => {
-                // One level each; the last one for those left over
-                let levels: Vec<&str> = value()?.split(',').collect();
-                for (i, device) in devices.iter_mut().enumerate() {
-                    device.args.extend(["--battery".to_string(), levels[i.min(levels.len() - 1)].into()]);
-                }
-            }
+
             _ => return Err(format!("{arg}: the headphones have no such option yet")),
         }
+    }
+    let media = media.map(|media| media.script()).transpose()?;
+    let calls = calls.map(scripts::call_script).transpose()?;
+    for script in media.into_iter().chain(calls) {
+        devices[0].args.extend(["--client".to_string(), script]);
+    }
+    if media_again {
+        devices[0].args.extend(["--client-again".to_string(), scripts::media_again()]);
     }
     for i in microphones {
         let device = devices.get_mut(i).ok_or(format!("--mic {}: there is no such device", i + 1))?;
@@ -166,7 +251,25 @@ mod tests {
         assert_eq!(args(&["--mic", "1"]).collect::<Vec<_>>(), [&microphone[..], &[]]);
         assert_eq!(args(&["--mic", "--mic-rates", "16000"]).collect::<Vec<_>>(), [["--microphone", "16000"]; 2]);
         assert!(setup(Layout::Mono, &["--mic", "2"]).is_err());
-        assert!(setup(Layout::Mono, &["--csip-set", "plaintext"]).is_err());
+        assert!(setup(Layout::Mono, &["--csip-missing"]).is_err());
+        assert!(setup(Layout::Mono, &["--vcp-press", "8:60@1"]).is_err());
         assert!(setup(Layout::Mono, &["--bas"]).is_err());
+        assert!(setup(Layout::Mono, &["--teleport"]).is_err());
+        let set = ["--csip-set", "encrypted", "--csip-ranks", "2,1", "--csip-lock-deny", "2"];
+        assert_eq!(
+            args(&set).map(|a| a.join(" ")).collect::<Vec<_>>(),
+            [
+                "--set encrypted --set-rank 1 --set-rank 2",
+                "--set encrypted --set-rank 2 --set-rank 1 --set-lock-denied 2"
+            ]
+        );
+        let volume = ["--vcp", "--vcp-volume", "100,140", "--vcp-press", "8:60@1"];
+        assert_eq!(
+            args(&volume).map(|a| a.join(" ")).collect::<Vec<_>>(),
+            ["--volume 100", "--volume 140 --press 8:60"]
+        );
+        let client = setup(Layout::Stereo, &["--mcp-client", "--mcp-mtu", "64", "--mcp-resume"]).unwrap();
+        assert_eq!(client.devices[0].args[8..11], ["--att-mtu", "64", "--client"]);
+        assert_eq!(client.devices[0].args[12], "--client-again");
     }
 }
