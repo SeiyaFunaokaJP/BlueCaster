@@ -254,9 +254,9 @@ flowchart LR
 | `crates/stack` | `bt-config` | 協定堆疊啟動時使用的設定，不含協定堆疊本身：`HostConfig`、介面卡名稱、AFH 通道原則、媒體排清逾時 |
 | `crates/stack` | `bt-api` | 供協定堆疊之上的程式碼使用、不依賴特定協定堆疊的 API：每種角色一個 trait（A2DP 串流、音量和按鍵、語音連結、LE Audio、廣播、助聽器、鍵盤和滑鼠、配對、裝置搜尋、RFCOMM、L2CAP、GATT、SDP）、其資料型別，以及以原始編解碼器資訊表示的 A2DP 串流端點。`bt-host`（`BtHost`）與 `bt-stack-host`（`StackHost`）實作這些 trait |
 | `crates/stack` | `bt-store` | 配對檔案：連結金鑰、LE 繫結、從 Windows 取得的 LE 金鑰、協調集、GATT 快取和 HID 描述元。協定堆疊執行時由協定堆疊使用，停止時由核心修改 |
-| `crates/stack` | `bt-stack-host` | 以 `bt-api` 提供的 BlueCaster 自有協定堆疊：連線原則、連結金鑰、事件與記錄行。鍵盤和滑鼠尚未實作（`src/missing`） |
+| `crates/stack` | `bt-stack-host` | 以 `bt-api` 提供的 BlueCaster 自有協定堆疊：連線原則、連結金鑰、事件與記錄行 |
 | `crates/stack` | `bt-stack` | 在專用執行緒上執行 `bt-engine`，並負責傳輸層、HCI 擷取、計時器與媒體佇列。會先執行 `bt-chips` 的晶片載入程式 |
-| `crates/stack` | `bt-engine` | BlueCaster 自有協定堆疊的狀態機，不含 I/O、執行緒或時鐘：HCI、ACL 連結、L2CAP、SDP、AVDTP source 與 sink、AVRCP、RFCOMM、HFP，以及含 GATT 用戶端、配對與 ISO 串流的 LE |
+| `crates/stack` | `bt-engine` | BlueCaster 自有協定堆疊的狀態機，不含 I/O、執行緒或時鐘：HCI、ACL 連結、L2CAP、SDP、AVDTP source 與 sink、AVRCP、RFCOMM、HFP、HID 主機，以及含 GATT 用戶端、配對與 ISO 串流的 LE |
 | `crates/stack` | `bt-proto` | 為 `bt-engine` 編碼與解析藍牙封包：HCI、L2CAP、SDP、AVDTP、AVRCP、RFCOMM、HFP、ATT、SMP、RTP。不保存任何狀態 |
 | `crates/transport` | `bt-hci` | 協定堆疊與其 HCI 傳輸之間的約定：封包、USB 控制要求、回到協定堆疊的路徑；HCI 擷取（`.pklg`） |
 | `crates/transport` | `hci-transport` | HCI over USB（「H2」），以 `nusb`（WinUSB、macOS 的 IOKit、Linux 的 usbfs）或 BlueCaster 自有的 Windows 驅動程式傳輸；透過 TCP 以 H4 連線到虛擬控制器（`tools/emu`）；以及在 Linux 上，透過 `bluecaster-hci-open` 開啟的原始 socket 傳輸 HCI。也能與系統本身的藍牙協定堆疊共用介面卡（`shared`，實驗性） |

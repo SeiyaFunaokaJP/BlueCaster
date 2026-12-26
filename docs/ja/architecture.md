@@ -254,9 +254,9 @@ OS を呼び出すコードは、その機能を受け持つ層に置きます�
 | `crates/stack` | `bt-config` | スタックの起動時に渡す設定（スタック本体は含まない）: `HostConfig`、アダプターの名前、AFH のチャネルポリシー、メディアのフラッシュタイムアウト |
 | `crates/stack` | `bt-api` | スタックの上のコードが使う、スタックに依存しない API。役割ごとの呼び出し（A2DP ストリーム、音量とボタン、音声リンク、LE Audio、ブロードキャスト、補聴器、キーボードとマウス、ペアリング、デバイスの検索、RFCOMM、L2CAP、GATT、SDP）のトレイトと、そのデータ型。生のコーデック情報としての A2DP ストリームエンドポイント。トレイトは `bt-host`（`BtHost`）と `bt-stack-host`（`StackHost`）が実装する |
 | `crates/stack` | `bt-store` | ペアリングのファイル: リンクキー、LE のボンディング情報、Windows から引き継いだ LE のキー、コーディネートセット、GATT キャッシュ、HID ディスクリプター。動作中はスタックが使い、スタックの停止中はコアが変更する |
-| `crates/stack` | `bt-stack-host` | `bt-api` を実装する、BlueCaster 独自のスタックの窓口: 接続ポリシー、リンクキー、イベント、ログの行。キーボードとマウスは未実装（`src/missing`） |
+| `crates/stack` | `bt-stack-host` | `bt-api` を実装する、BlueCaster 独自のスタックの窓口: 接続ポリシー、リンクキー、イベント、ログの行 |
 | `crates/stack` | `bt-stack` | `bt-engine` を専用スレッドで動かし、トランスポート、HCI キャプチャ、タイマー、メディアキューをつなぐ。最初に `bt-chips` のチップローダーを実行する |
-| `crates/stack` | `bt-engine` | BlueCaster 独自のスタックの状態機械。I/O、スレッド、時計は持たない: HCI、ACL リンク、L2CAP、SDP、AVDTP ソースとシンク、AVRCP、RFCOMM、HFP、LE（GATT クライアント、ペアリング、ISO ストリームを含む） |
+| `crates/stack` | `bt-engine` | BlueCaster 独自のスタックの状態機械。I/O、スレッド、時計は持たない: HCI、ACL リンク、L2CAP、SDP、AVDTP ソースとシンク、AVRCP、RFCOMM、HFP、HID ホスト、LE（GATT クライアント、ペアリング、ISO ストリームを含む） |
 | `crates/stack` | `bt-proto` | `bt-engine` のために Bluetooth のパケットを組み立て、解析する: HCI、L2CAP、SDP、AVDTP、AVRCP、RFCOMM、HFP、ATT、SMP、RTP。状態は持たない |
 | `crates/transport` | `bt-hci` | スタックと HCI トランスポートの間の取り決め: パケット、USB のコントロール要求、スタックへ戻る経路。HCI キャプチャ（`.pklg`） |
 | `crates/transport` | `hci-transport` | HCI over USB（"H2"。`nusb` を使用: WinUSB、macOS では IOKit、Linux では usbfs。または BlueCaster 独自の Windows ドライバーを使用）、仮想コントローラー（`tools/emu`）への H4 over TCP、Linux では `bluecaster-hci-open` が開く生のソケット上の HCI。アダプターをシステム自身の Bluetooth スタックと共有する機能もある（`shared`、実験的） |

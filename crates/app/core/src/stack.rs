@@ -199,12 +199,13 @@ fn firmware(host: &HostConfig, transport: &TransportConfig) -> Option<Firmware> 
     })
 }
 
-/// LE Audio's devices, or only the LE keys of classic devices
+/// LE Audio's devices, hearing aids, keyboards and mice, or only the LE keys
+/// of classic devices
 fn le_setup(host: &mut HostConfig) -> Option<LeSetup> {
     let files = match (&host.le_audio, &host.le_keys) {
         (Some(le), _) => BondFiles { bonds: le.bonds_file.clone(), imported: le.imported_bonds_file.clone() },
         (None, Some(k)) => BondFiles { bonds: Some(k.bonds_file.clone()), imported: k.imported_bonds_file.clone() },
-        (None, None) if host.asha => BondFiles::default(),
+        (None, None) if host.asha || host.hid.is_some() => BondFiles::default(),
         (None, None) => return None,
     };
     let audio = host.le_audio.take().map(|le| LeAudio {
@@ -251,6 +252,7 @@ fn start_own(config: StackConfig, stats: Arc<LinkStats>) -> Result<Arc<dyn Host>
         le,
         battery: host.battery,
         voice: host.voice,
+        hid: host.hid,
         usb,
     };
     Ok(Arc::new(StackHost::start(config, Box::new(transport), stats)?))
