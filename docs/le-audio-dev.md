@@ -1469,6 +1469,10 @@ How switching works:
 
 ### Broadcast in the emulator
 
+The suite `auracast` of [`bluecaster-emu-test`](emu-test-dev.md) covers the same
+cases as `run_test.py --auracast` and runs in CI. Its receiver is
+`bluecaster-emu-broadcast-sink`. The Python version is still available:
+
 `emu_le_audio_sink.py --layout auracast [--broadcast-code CODE]`:
 
 - `le_audio/broadcast.py`: BIG source and synchronized receiver in the

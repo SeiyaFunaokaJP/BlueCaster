@@ -398,16 +398,9 @@ jobs:
       - name: bluecaster-emu-test link, scan, multi, sink, b2b
         if: ${{ !cancelled() }}
         run: |
-          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-test
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-broadcast-sink -p bluecaster-emu-test
           target/release/bluecaster-emu-test.exe "link/*" "scan/*" "multi/*" "sink/*" "b2b/*" --jobs 4 --decoder build/a2dp_decode/Release/bluecaster_decode.exe --out emu-out-rust
-      # Python for the cases that bluecaster-emu-test does not have yet.
-      # Auracast: the broadcast layouts against one sink per broadcast
-      - name: run_test.py --auracast
-        if: ${{ !cancelled() }}
-        run: >
-          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --auracast --jobs 4
-          --bluecaster target/release/bluecaster-core.exe
-          --out emu-out-auracast
+      # Python for the cases that bluecaster-emu-test does not have yet
       - name: run_test.py --voice
         if: ${{ !cancelled() }}
         run: >
@@ -415,21 +408,13 @@ jobs:
           --bluecaster target/release/bluecaster-core.exe
           --decoder build/a2dp_decode/Release/bluecaster_decode.exe
           --out emu-out-voice
-      - name: bluecaster-emu-test le-audio, le-pairing, asha
-        # LE Audio headphones, pairing over LE and hearing aids, without Python
+      - name: bluecaster-emu-test le-audio, auracast, le-pairing, asha
+        # LE Audio headphones, broadcasts, pairing over LE and hearing aids,
+        # without Python
         if: ${{ !cancelled() }}
         run: |
-          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-hearing-aid -p bluecaster-emu-le-headset -p bluecaster-emu-test
-          target/release/bluecaster-emu-test.exe "le-audio/*" "le-pairing/*" "asha/*" --jobs 4 --decoder build/a2dp_decode/Release/bluecaster_decode.exe --out emu-out-low-energy
-      # The A2DP sink tool as the source of a broadcast
-      - name: run_test.py --sink (Auracast)
-        if: ${{ !cancelled() }}
-        run: >
-          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py
-          --sink relay-auracast relay-auracast-adapter2
-          --bluecaster target/release/bluecaster-core.exe
-          --decoder build/a2dp_decode/Release/bluecaster_decode.exe
-          --out emu-out-sink
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-hearing-aid -p bluecaster-emu-le-headset -p bluecaster-emu-broadcast-sink -p bluecaster-emu-test
+          target/release/bluecaster-emu-test.exe "le-audio/*" "auracast/*" "le-pairing/*" "asha/*" --jobs 4 --decoder build/a2dp_decode/Release/bluecaster_decode.exe --out emu-out-low-energy
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

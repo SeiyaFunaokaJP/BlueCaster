@@ -140,6 +140,7 @@ A test in `tools/bt-virtual-controller/tests` covers each of these:
 | Private addresses that the controller creates and resolves, network and device privacy | `le_connection.rs` |
 | LE encryption with the right key, a wrong key and no key, and every LE fault for connections | `le_faults.rs` |
 | Connected isochronous streams (CIS): both ways to set a group, accept, reject, cancel and timeouts, data paths, data in one or several packets, one SDU per interval, late SDUs, full buffers, TX sync, the end of a stream and of its connection, and every fault for streams | `le_streams.rs` |
+| Broadcasts: periodic advertising, gaining and losing synchronization with it, broadcast isochronous groups (BIG) with and without encryption, joining some or all of their streams, and the end of a group from either side | `le_broadcasts.rs` |
 
 A host must not mix legacy and extended advertising commands between two
 resets. The controllers reject whichever kind comes second with "Command
@@ -189,16 +190,16 @@ ordinary waits can end up to 16 ms late.
 - **Not implemented:** SCO, eSCO, PIN pairing, out-of-band pairing,
   QoS, stored link keys, flow control from controller to host, and vendor
   commands.
-- **Not implemented in LE:** periodic advertising, broadcast isochronous
-  streams (BIG), the ISO test modes, the coded PHY, anonymous
-  advertising, scans that repeat periodically, the extended scanner filter
+- **Not implemented in LE:** the periodic advertiser list, periodic
+  advertising sync transfer, the ISO test modes, the coded PHY,
+  anonymous advertising, scans that repeat periodically, the extended scanner filter
   policies, and the controller commands for P-256 keys. The controllers do not
   report these features as supported, and they reject parameters that request
   them.
 
 Unknown commands get Command Complete with "Unknown HCI Command".
 
-To add SCO or periodic advertising, add its messages in `message.rs` and
+To add SCO, add its messages in `message.rs` and
 a module for its commands in `controller/` or `controller/le/`. SCO also needs
 its packet type in `Link::from_host`.
 
@@ -215,5 +216,5 @@ checks.
 5. SCO in the controllers, and hands-free peers.
 6. LE peers: pairing, cross-transport keys, a GATT server and hearing aids.
    The controllers already support LE.
-7. ISO in the controllers for LE Audio (done) and Auracast.
+7. ISO in the controllers for LE Audio and Auracast (done).
 8. The remaining cases, then the removal of the Python code.
