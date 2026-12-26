@@ -39,14 +39,12 @@ impl Host {
 
     /// What an inquiry finds: the name, and these services (16-bit UUIDs)
     pub fn set_inquiry_response(&mut self, services: &[u16]) {
-        // The first byte: no error correction needed
-        let mut response = [&[0][..], &data::field(data::NAME, self.config.name.as_bytes())].concat();
+        let mut response = data::field(data::NAME, self.config.name.as_bytes());
         if !services.is_empty() {
             let uuids: Vec<u8> = services.iter().flat_map(|uuid| uuid.to_le_bytes()).collect();
             response.extend(data::field(data::ALL_16_BIT_SERVICES, &uuids));
         }
-        response.resize(241, 0);
-        self.command(cmd::WRITE_EXTENDED_INQUIRY_RESPONSE, &response, Then::Nothing);
+        self.set_inquiry_data(&response);
     }
 
     /// Lets others switch roles and use sniff mode on the links from now on

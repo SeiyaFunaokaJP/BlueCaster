@@ -9,7 +9,7 @@ use crate::gatt_server::Database;
 use crate::hci::{COMMAND_BITS, command as cmd, event as ev, h4};
 use crate::iso::Iso;
 use crate::keys::{KeyStore, PeerKeys};
-use crate::l2cap::{Channel, ChannelId};
+use crate::l2cap::{Channel, ChannelId, ChannelRequest, CloseRequest};
 use crate::le::{Le, LeParameters};
 use crate::le_channels::LeChannel;
 use crate::rfcomm::Multiplexer;
@@ -98,6 +98,12 @@ pub enum Event {
         link: Link,
         number: u32,
     },
+    /// Only after [`Host::ask_about_channels`]
+    ChannelRequested(ChannelRequest),
+    /// Only after [`Host::hold_next_close`]
+    CloseHeld(CloseRequest),
+    /// The other side asked for services of this host, and has the answer
+    Searched(Link),
     /// The other side opened a channel to a PSM of [`Host::listen`]
     ChannelOpened {
         link: Link,
@@ -116,6 +122,14 @@ pub enum Event {
         link: Link,
         stream: StreamId,
         channel: u8,
+    },
+    /// The data of [`Host::send_early`] is on its way
+    EarlySent {
+        stream: StreamId,
+        /// Those given to the other side in the same frame
+        credits: u8,
+        /// Those the other side had given until then
+        had: u32,
     },
     StreamData {
         stream: StreamId,
@@ -202,11 +216,14 @@ pub struct Host {
 
     pub(crate) classic: Classic,
     pub(crate) psms: BTreeSet<u16>,
+    pub(crate) asks_about_channels: bool,
+    pub(crate) held_closes: BTreeSet<u16>,
     pub(crate) channels: BTreeMap<ChannelId, Channel>,
     pub(crate) le_channels: BTreeMap<ChannelId, LeChannel>,
     pub(crate) records: Records,
     pub(crate) searches: BTreeMap<ChannelId, Search>,
     pub(crate) rfcomm_channels: BTreeSet<u8>,
+    pub(crate) early_data: BTreeMap<u8, Vec<u8>>,
     pub(crate) multiplexers: BTreeMap<ChannelId, Multiplexer>,
 
     pub(crate) le: Le,
@@ -256,6 +273,7 @@ pub(crate) struct LinkState {
     in_controller: usize,
     /// The start of an L2CAP frame whose rest is still to come
     partial: Vec<u8>,
+    deaf: bool,
     pub next_identifier: u8,
     pub next_cid: u16,
     pub disconnecting: Option<Ticket>,
@@ -290,6 +308,7 @@ impl LinkState {
             waiting: VecDeque::new(),
             in_controller: 0,
             partial: Vec::new(),
+            deaf: false,
             next_identifier: 1,
             next_cid: FIRST_DYNAMIC_CID,
             disconnecting: None,
@@ -325,11 +344,14 @@ impl Host {
             last_id: 0,
             classic: Classic::default(),
             psms: BTreeSet::new(),
+            asks_about_channels: false,
+            held_closes: BTreeSet::new(),
             channels: BTreeMap::new(),
             le_channels: BTreeMap::new(),
             records: Records::default(),
             searches: BTreeMap::new(),
             rfcomm_channels: BTreeSet::new(),
+            early_data: BTreeMap::new(),
             multiplexers: BTreeMap::new(),
             le: Le::default(),
             iso: Iso::default(),
@@ -363,6 +385,15 @@ impl Host {
     pub fn set_class_of_device(&mut self, class: u32) {
         self.config.class_of_device = class;
         self.command(cmd::WRITE_CLASS_OF_DEVICE, &class.to_le_bytes()[..3], Then::Nothing);
+    }
+
+    /// What inquiries are told beside the class of device: by default the name
+    pub fn set_inquiry_data(&mut self, data: &[u8]) {
+        let mut response = data.to_vec();
+        response.resize(240, 0);
+        // The first byte: no error correction needed
+        response.insert(0, 0);
+        self.command(cmd::WRITE_EXTENDED_INQUIRY_RESPONSE, &response, Then::Nothing);
     }
 
     pub fn links(&self) -> impl Iterator<Item = &Link> {
@@ -779,12 +810,19 @@ impl Host {
         self.links.get(&handle).is_none_or(|l| l.waiting.is_empty() && l.in_controller == 0)
     }
 
+    /// From now on, what arrives on a link gets no answer
+    pub fn ignore_data(&mut self, handle: u16) {
+        if let Some(link) = self.links.get_mut(&handle) {
+            link.deaf = true;
+        }
+    }
+
     fn on_acl(&mut self, packet: &[u8]) -> Option<()> {
         let mut r = Reader(packet);
         let (head, length) = (r.u16()?, r.u16()?);
         let (handle, continues) = (head & 0x0FFF, head >> 12 & 3 == 1);
         let part = r.bytes(length.into())?;
-        let link = self.links.get_mut(&handle)?;
+        let link = self.links.get_mut(&handle).filter(|link| !link.deaf)?;
         if !continues {
             link.partial.clear();
         } else if link.partial.is_empty() {

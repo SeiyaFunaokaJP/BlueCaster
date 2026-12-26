@@ -46,6 +46,8 @@ free port. These options apply to the preceding `--controller`:
 | `--le-buffers BYTES PACKETS` | Sets the adapter's buffers for LE data. The default is `251 8`. With `0 0`, LE and BR/EDR share the same buffers. |
 | `--le-iso-buffers BYTES PACKETS` | The adapter supports LE Audio streams and has these buffers for their data. Without this option, the adapter does not support LE Audio streams. |
 | `--le-iso-delay MS` | How long a buffer for LE Audio data stays occupied after the data is sent. The default is 0. The flush timeout that the adapter reports includes this delay. |
+| `--company ID` | Sets the maker of the adapter's chip, as a Bluetooth company ID. The default is `0xFFFF`. |
+| `--link-quality N` | Sets the link quality that the adapter reports, from 0 to 255. The default is 255. |
 
 Connect BlueCaster with `--hci-tcp 127.0.0.1:9001`, or a Bumble host with the
 transport `tcp-client:127.0.0.1:9001`. When a host disconnects, its adapter

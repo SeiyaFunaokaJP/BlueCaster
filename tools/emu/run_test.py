@@ -2438,7 +2438,7 @@ LINK_CASES = {
     'details-unanswered': (['--silent-remote-version'], ['--duration', '12'], [
         ('bluecaster.log', r'no answer to command 0x041D in \d+ ms', True),
         ('bluecaster.log', r'no answer to command 0x041D.*supervision timeout Some\(32000\) slots', True),
-        ('bluecaster.log', r'no answer to command 0x041D.*radio: link quality 230', True),
+        ('bluecaster.log', r'no answer to command 0x041D.*radio: [^|]*link quality 230', True),
         ('bluecaster.log', r'remote controller of ', False),
         ('bluecaster.log', r'Bluetooth stack stalled', False),
     ]),

@@ -126,5 +126,6 @@ fn run(args: Args) -> Result<(), String> {
     let _ = wait.recv();
     // The answer to "quit" still has to go out
     std::thread::sleep(Duration::from_millis(100));
+    runtime.end_capture();
     Ok(())
 }

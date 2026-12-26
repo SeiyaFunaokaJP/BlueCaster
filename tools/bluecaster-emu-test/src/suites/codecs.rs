@@ -10,7 +10,9 @@ use super::codec_table::{CONFIGS, ROWS, Row};
 use super::{Needs, Suite, needs_windows};
 use crate::SINK_ADDRESS;
 use crate::args::Options;
-use crate::case::{After, AgentKill, Case, Check, Core, Counterpart, ExitCheck, Plan, Steps, StreamCheck, Until};
+use crate::case::{
+    After, AgentKill, Case, Check, Core, Counterpart, ExitCheck, Headset, Plan, Steps, StreamCheck, Until,
+};
 use crate::headphones::describe;
 
 /// Configurations whose audio is not decoded: the codecs have no open-source
@@ -73,6 +75,8 @@ fn case(options: &Options, row: &Row, port: u16) -> Case {
         args,
         config: "config",
         own_instance: own.iter().any(|a| a == "--session-agent" || a == "--capture-agent"),
+        debug_log: false,
+        client: None,
         until: Until::Ends(Duration::from_secs(u64::from(longest) + 90)),
         after: After::Stopped,
         exit: if row.error.is_some() { ExitCheck::Failure } else { ExitCheck::Success },
@@ -89,7 +93,7 @@ fn case(options: &Options, row: &Row, port: u16) -> Case {
     files.extend(row.settings.map(|json| ("config/settings.json", json)));
     files.extend(row.device_codecs.map(|json| ("config/devices/device_codecs.json", json)));
     let plan = Plan {
-        counterpart: counterpart(options, row),
+        counterpart: counterpart(options, row.name, strings(row.sink)),
         files,
         cores: if row.agent_first { vec![agent, core] } else { vec![core] },
         agent_kill: row.agent_killed.map(|share| AgentKill {
@@ -101,12 +105,13 @@ fn case(options: &Options, row: &Row, port: u16) -> Case {
     Case { name: row.name, folder: row.name.to_string(), port, skip: skip(row), steps: Steps::Plan(Box::new(plan)) }
 }
 
-fn counterpart(options: &Options, row: &Row) -> Counterpart {
-    let args = strings(row.sink);
+/// Headphones with these options of `emu_sink.py`
+pub fn counterpart(options: &Options, name: &str, args: Vec<String>) -> Counterpart {
     if options.python_headset {
         return Counterpart::PythonSink(args);
     }
-    Counterpart::Headset(Box::new(describe(&args).unwrap_or_else(|e| panic!("{}: {e}", row.name))))
+    let what = describe(&args).unwrap_or_else(|e| panic!("{name}: {e}"));
+    Counterpart::Headset(Box::new(Headset::new(what)))
 }
 
 fn checks(options: &Options, row: &Row, own_args: &[String]) -> Vec<Check> {
@@ -119,17 +124,17 @@ fn checks(options: &Options, row: &Row, own_args: &[String]) -> Vec<Check> {
     }
     checks.extend(row.le_side.map(|(saved, look)| Check::LeSide { saved, look }));
     checks.push(Check::Stream(StreamCheck {
-        config: config(row.expected),
         streams: value_of(own_args, "--sessions").unwrap_or(1) as usize,
         decoded: !NOT_DECODED.contains(&row.expected),
         eq: row.eq,
         may_lose_s: if row.agent_killed.is_some() { AGENT_RESTART_S } else { 0.0 },
         counted: !options.python_headset,
+        ..StreamCheck::of(config(row.expected))
     }));
     checks
 }
 
-fn config(name: &str) -> &'static str {
+pub fn config(name: &str) -> &'static str {
     let found = CONFIGS.iter().find(|(n, _)| *n == name);
     found.unwrap_or_else(|| panic!("{name}: no such configuration in the table")).1
 }
