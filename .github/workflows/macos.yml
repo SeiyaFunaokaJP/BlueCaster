@@ -76,26 +76,21 @@ jobs:
         # It passes without a keychain it can use, and says so: nextest shows
         # no output of a passing test, so it runs once more here
         run: cargo test -p os-host --locked a_real_keychain -- --nocapture
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: ${{ !cancelled() }}
-        with:
-          python-version: "3.12"
-      - name: Bumble environment
-        if: ${{ !cancelled() }}
-        run: python tools/emu/setup_env.py
       - name: bluecaster_decode (decoder tool)
         if: ${{ !cancelled() }}
         run: |
           cmake -S tools/a2dp_decode -B build/a2dp_decode -DCMAKE_BUILD_TYPE=Release
           cmake --build build/a2dp_decode --parallel
-      - name: bluecaster-core
-        if: ${{ !cancelled() }}
-        run: cargo build --release --locked -p bluecaster-core-exe
-      - name: run_test.py --codecs sbc
+      - name: bluecaster-core and the emulated headphones
         if: ${{ !cancelled() }}
         run: >
-          tools/emu/.venv/bin/python tools/emu/run_test.py --codecs sbc
-          --bluecaster target/release/bluecaster-core
+          cargo build --release --locked -p bluecaster-core-exe
+          -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-test
+      - name: Emulator test (SBC)
+        if: ${{ !cancelled() }}
+        run: >
+          target/release/bluecaster-emu-test codecs/sbc
+          --decoder build/a2dp_decode/bluecaster_decode
           --out emu-out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
@@ -144,17 +139,13 @@ jobs:
         run: |
           cargo build --locked -p bluecaster-core-exe
           cargo build --locked -p bluecaster-ui --features ui-shot --target-dir target/shot
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: The emulated headphones and the test program
         if: ${{ !cancelled() }}
-        with:
-          python-version: "3.12"
-      - name: Bumble environment
-        if: ${{ !cancelled() }}
-        run: python tools/emu/setup_env.py
-      - name: ui_smoke.py
+        run: cargo build --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-test
+      - name: The window on the runner's desktop
         if: ${{ !cancelled() }}
         run: >
-          tools/emu/.venv/bin/python tools/emu/ui_smoke.py --shot
+          target/debug/bluecaster-emu-test "window/*"
           --bluecaster target/debug/bluecaster-core
           --window target/shot/debug/bluecaster
           --out ui-smoke-out

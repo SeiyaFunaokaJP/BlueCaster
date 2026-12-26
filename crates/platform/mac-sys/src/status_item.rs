@@ -148,7 +148,8 @@ impl Target {
     }
 }
 
-// The item itself needs the main thread of an application: ui_smoke.py
+// The item itself needs the main thread of an application, so the suite
+// "window" of bluecaster-emu-test tests it
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -23,6 +23,7 @@ use crate::suites::stack;
 use crate::system::SystemCase;
 use crate::tone::EqPoint;
 use crate::voice::VoiceCase;
+use crate::window::WindowCase;
 
 /// How often a log must have a text
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -261,6 +262,8 @@ pub enum Steps {
     /// BlueCaster's own Bluetooth stack without the core
     /// This system's own Bluetooth
     System(SystemCase),
+    /// BlueCaster's window
+    Window(WindowCase),
     Stack(&'static stack::Row),
 }
 

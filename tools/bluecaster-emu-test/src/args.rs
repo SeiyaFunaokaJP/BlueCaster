@@ -27,6 +27,8 @@ any text (\"huawei-*\"). SUITE/CASE selects from one suite only (\"b2b/*\").
   --decoder FILE       bluecaster_decode (default: build/a2dp_decode, as CMake builds it)
   --python FILE        Python with Bumble, for the devices still written in Python
                        (default: tools/emu/.venv, or the environment in BLUECASTER_EMU_VENV)
+  --window FILE        bluecaster, for the suite window: opens it on this desktop. Not on Windows. The case
+                       window-picture needs one built with the feature ui-shot
   --system             also run the cases that take over this system's own Bluetooth. They need Linux and
                        root, best in a virtual machine (hci_socket_test.sh and share_linux_test.sh in
                        tools/emu)
@@ -55,6 +57,8 @@ pub struct Options {
     /// `host_smoke` of `bt-stack-host`
     pub stack_example: PathBuf,
     pub hci_open: PathBuf,
+    /// BlueCaster's window
+    pub window: Option<PathBuf>,
     /// The cases that take over this system's Bluetooth may run
     pub system: bool,
     pub decoder: PathBuf,
@@ -123,6 +127,7 @@ impl Default for Options {
             broadcast_sink: workspace_program(&repository, "bluecaster-emu-broadcast-sink"),
             stack_example: workspace_program(&repository, "examples/host_smoke"),
             hci_open: workspace_program(&repository, "bluecaster-hci-open"),
+            window: None,
             system: false,
             decoder: decoder(&repository),
             python: python(&emu),
@@ -163,6 +168,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Request, String> {
             "--python-peer" => options.python_peer = true,
             "--stack-example" => options.stack_example = path(&value()?)?,
             "--hci-open" => options.hci_open = path(&value()?)?,
+            "--window" => options.window = Some(path(&value()?)?),
             "--system" => options.system = true,
             "--decoder" => options.decoder = path(&value()?)?,
             "--python" => options.python = path(&value()?)?,

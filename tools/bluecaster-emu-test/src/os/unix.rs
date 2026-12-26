@@ -201,12 +201,12 @@ impl Connection {
     }
 }
 
-#[cfg(test)]
+// Only Linux can tell which programs a case left
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 
     #[test]
-    #[cfg(target_os = "linux")]
     fn a_child_in_a_group_of_its_own_belongs_to_the_case() {
         let group = Group::new().unwrap();
         let mut shell = Command::new("/bin/sh");

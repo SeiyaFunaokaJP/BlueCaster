@@ -18,6 +18,7 @@ pub mod sink;
 pub mod stack;
 pub mod system;
 pub mod voice;
+pub mod window;
 
 use crate::args::Options;
 use crate::case::Case;
@@ -71,6 +72,7 @@ pub fn all(options: &Options) -> Vec<Suite> {
         le_pairing::suite(),
         hearing_aid::suite(),
         stack::suite(options),
+        window::suite(options),
     ];
     suites.extend(system::suites(options));
     suites

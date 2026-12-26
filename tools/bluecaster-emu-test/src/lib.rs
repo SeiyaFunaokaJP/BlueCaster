@@ -23,6 +23,7 @@
 //! - [`pipewire`]: a sound system for the cases that capture the system's
 //!   sound on Linux, also for other tests (`bluecaster-emu-pipewire`)
 //! - [`system`]: the cases that use this Linux system's own Bluetooth
+//! - [`window`]: the cases of BlueCaster's window
 //! - [`watch`]: what the virtual adapters tell during a case
 
 pub mod args;
@@ -56,6 +57,7 @@ pub mod tone;
 pub mod voice;
 pub mod watch;
 pub mod wav;
+pub mod window;
 
 /// The address of the emulated headphones (`bluecaster-emu-headset`, `emu_sink.py`)
 pub const SINK_ADDRESS: &str = "00:A2:D0:00:00:02";
