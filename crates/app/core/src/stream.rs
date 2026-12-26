@@ -1898,6 +1898,8 @@ pub(crate) fn extra_codec(
         abr: abr_capable(kind),
         peer: peer_params(host, &remote, kind, channels, &req),
     };
+    // Read from the first headphones' link, not from this one's
+    encoder.peer.radio_packet = 0;
     if let Some(b) = budget {
         apply_budget(kind, b, &mut encoder);
     }
@@ -1931,6 +1933,9 @@ fn peer_params(
     let mut peer = peer_inputs(remote, kind, channels, req);
     if timed_by_link_clock(kind, &peer) {
         peer.link_clock = piconet_clock(host);
+    }
+    if codec::descriptor(kind).is_some_and(|c| c.fits_radio_packet()) {
+        peer.radio_packet = crate::link::frame_radio_packet(host.stats().link().remote_features.as_ref());
     }
     peer
 }

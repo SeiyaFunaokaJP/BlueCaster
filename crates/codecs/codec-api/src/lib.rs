@@ -138,6 +138,10 @@ pub struct PeerParams {
     /// reconnect sets the encoder up again when it changed, as when one
     /// flat setup held every codec's fields
     pub listed_key: u64,
+    /// The most bytes one radio packet of the link takes, L2CAP and RTP
+    /// headers included, for a codec that keeps each frame within one
+    /// ([`Codec::fits_radio_packet`]; 0: no limit)
+    pub radio_packet: u16,
     /// A stream timed by the link's clock ([`Codec::timed_by_link_clock`]):
     /// the piconet clock in µs and when it was read (None: no reading, the
     /// encoder is unavailable)
@@ -397,6 +401,12 @@ pub trait Codec: Negotiate {
     /// Adaptive source-timed): its encoder starts from a reading of it,
     /// [`PeerParams::link_clock`], and a reconnect sets it up anew
     fn timed_by_link_clock(&self, _peer: &PeerParams) -> bool {
+        false
+    }
+
+    /// Each frame should fit one radio packet: the encoder keeps to
+    /// [`PeerParams::radio_packet`]
+    fn fits_radio_packet(&self) -> bool {
         false
     }
 
