@@ -16,6 +16,8 @@ by BlueCaster at the same time. Realtek firmware: --rtk-firmware-dir (for
 example BlueCaster's %APPDATA%\\BlueCaster\\firmware), passed to Bumble as
 BUMBLE_RTK_FIRMWARE_DIR.
 
+    python -m venv .venv
+    .venv\\Scripts\\pip install -r requirements.txt
     .venv\\Scripts\\python lea_probe.py --transport usb:0B05:1D70 \\
         --rtk-firmware-dir %APPDATA%\\BlueCaster\\firmware --out out\\probe
 
@@ -34,10 +36,10 @@ output device (--list-audio); vendor codecs are only recorded. --play and
 
 Build lc3.dll from the repository root in a VS developer prompt:
 
-    mkdir tools\\emu\\out\\lc3
+    mkdir tools\\lea_probe\\out\\lc3
     cl /LD /O2 /Iextern\\btstack\\3rd-party\\lc3-google\\include ^
        extern\\btstack\\3rd-party\\lc3-google\\src\\*.c ^
-       /Fo:tools\\emu\\out\\lc3\\ /Fe:tools\\emu\\out\\lc3\\lc3.dll
+       /Fo:tools\\lea_probe\\out\\lc3\\ /Fe:tools\\lea_probe\\out\\lc3\\lc3.dll
 
 The ASEs report the probe's preferred QoS (--preferred-*), not the
 headset's. A source may choose its QoS from these values.
@@ -65,12 +67,39 @@ from bumble.keys import JsonKeyStore
 from bumble.pairing import PairingConfig, PairingDelegate
 from bumble.profiles.ascs import (ASE_Operation, AseReasonCode, AseResponseCode, AseStateMachine, AudioRole,
                                   AudioStreamControlService)
+from bumble.snoop import Snooper
 from bumble.transport import open_transport
-
-from le_audio.controller import PacketLoggerSnooper
 
 log = logging.getLogger('lea_probe')
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+class PacketLoggerSnooper(Snooper):
+    """Writes HCI packets in PacketLogger format (as BlueCaster's own capture),
+    ISO data included. Nothing is written while `paused`."""
+
+    def __init__(self, path):
+        self.file = open(path, 'wb', buffering=0)  # unbuffered: survives being killed
+        self.paused = False
+
+    def snoop(self, hci_packet, direction):
+        if self.paused:
+            return
+        h4_type, payload = hci_packet[0], hci_packet[1:]
+        to_controller = direction == Snooper.Direction.HOST_TO_CONTROLLER
+        if h4_type == hci.HCI_COMMAND_PACKET:
+            pl_type = 0x00
+        elif h4_type == hci.HCI_EVENT_PACKET:
+            pl_type = 0x01
+        elif h4_type == hci.HCI_ACL_DATA_PACKET:
+            pl_type = 0x02 if to_controller else 0x03
+        elif h4_type == hci.HCI_ISO_DATA_PACKET:
+            pl_type = 0x0C if to_controller else 0x0D
+        else:
+            return
+        now = time.time()
+        sec, usec = int(now), int((now - int(now)) * 1e6)
+        self.file.write(struct.pack('>IIIB', 9 + len(payload), sec, usec, pl_type) + payload)
 
 
 def pac(text):
@@ -720,7 +749,7 @@ if __name__ == '__main__':
     parser.add_argument('--transport', help='Bumble transport, e.g. usb:0B05:1D70 (WinUSB adapter)')
     parser.add_argument('--profile', choices=sorted(PROFILES), default='earfun-air-pro-4')
     parser.add_argument('--name', help='advertised name (default: the profile\'s, "LEA Probe")')
-    # Defaults under tools/emu/out (ignored by git), wherever the probe runs from:
+    # Defaults under tools/lea_probe/out (ignored by git), wherever the probe runs from:
     # the keys and the capture hold Bluetooth addresses
     parser.add_argument('--out', default=os.path.join(HERE, 'out', 'lea_probe'), help='output directory')
     parser.add_argument('--keys', default=os.path.join(HERE, 'out', 'lea_probe_keys.json'),

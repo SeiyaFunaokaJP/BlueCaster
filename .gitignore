@@ -42,11 +42,12 @@ app/src/ui/src-tauri/
 *~
 .temp/
 
-# Python (tools/emu, tools/linux_sink)
+# Python (tools/lea_probe, tools/linux_sink)
 .venv/
 __pycache__/
 *.pyc
 tools/emu/out/
+tools/lea_probe/out/
 tools/linux_sink/bluecaster_sink_keys.json
 
 # IDE / editor
