@@ -28,7 +28,7 @@ fn type_into(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, d: &E
     let input = cx.read(|cx| d.read(cx).input(n).clone());
     h.on(cx, w, |window, cx| {
         input.update(cx, |s, cx| s.focus(window, cx));
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.press("backspace", cx);
         window.input(text, cx);
     });
@@ -200,7 +200,7 @@ fn search(h: &mut Harness, cx: &mut TestAppContext, w: AnyWindowHandle, d: &Enti
     let input = cx.read(|cx| d.read(cx).search.clone());
     h.on(cx, w, |window, cx| {
         input.update(cx, |s, cx| s.focus(window, cx));
-        window.press("ctrl-a", cx);
+        window.press("secondary-a", cx);
         window.press("backspace", cx);
         window.input(text, cx);
     });
@@ -354,4 +354,49 @@ fn each_topic_has_its_tab(cx: &mut TestAppContext) {
     for id in ["dev-assume-supported", "dev-feature-services", "dev-feature-pairing-keys", "dev-keys-compare"] {
         assert!(shows(&mut h, cx, w, id), "{id}");
     }
+}
+
+/// What only Windows has is not offered elsewhere, not even by the search
+#[gpui_kit::test]
+fn a_system_without_windows_parts_offers_none(cx: &mut TestAppContext) {
+    let (_h, _, d) = open(cx);
+    let ids = |offers: Offers, cx: &TestAppContext| -> Vec<&'static str> {
+        cx.read(|cx| {
+            let snap = d.read(cx).core.read(cx).snap().cloned().unwrap();
+            let rows = Developer::sections(&snap, offers).into_iter().flat_map(|s| s.rows);
+            rows.filter_map(|r| match r {
+                Row::Switch(f, _) => Some(f.id),
+                Row::ProcessPriority => Some("priority"),
+                Row::KeysCompare => Some("keys"),
+                _ => None,
+            })
+            .collect()
+        })
+    };
+    let (all, portable) = (ids(Offers::WINDOWS, cx), ids(Offers::PORTABLE, cx));
+    let mut gone: Vec<_> = all.into_iter().filter(|id| !portable.contains(id)).collect();
+    gone.sort_unstable();
+    assert_eq!(
+        gone,
+        [
+            "dev-feature-peripherals",
+            "dev-feature-realtek-package-patch",
+            "dev-feature-tray-battery",
+            "dev-hide-cable-warning",
+            "dev-le-keys-to-windows",
+            "dev-own-driver",
+            "dev-usb-priority-completions",
+            "dev-volume-mixer",
+            "keys",
+            "priority",
+        ]
+    );
+    // The tool too, though the settings have it on
+    cx.update(|cx| {
+        let mut s = d.read(cx).settings(cx).unwrap();
+        s.hid_host = true;
+        assert!(offered_tools(&s, cx).contains(&Tool::Hid));
+        host::set_offers(Offers::PORTABLE, cx);
+        assert!(!offered_tools(&s, cx).contains(&Tool::Hid));
+    });
 }

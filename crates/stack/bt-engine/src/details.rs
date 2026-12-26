@@ -1,9 +1,11 @@
 //! What the controllers tell of a link: who made the device's, how well the
 //! link does, and the clock a stream may follow. Nothing depends on an
-//! answer: a command the controller does not have is not sent again.
+//! answer: a command the controller refuses is not sent again for the links
+//! there are, one it does not answer never.
 //!
 //! Also here, as they go with the stream: no sniff mode while it plays, and
-//! the central's role for a stream that follows the link's clock.
+//! the central's role for a stream that follows the link's clock; and with
+//! the voice link, after which the link gets its packet types again.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -12,6 +14,7 @@ use bt_proto::hci::{Command, Event, Role, opcode, status};
 
 use crate::Time;
 use crate::hci::Commands;
+use crate::link::PACKET_TYPES;
 
 /// One round of readings; the channel map and the others take turns
 const POLL: Duration = Duration::from_millis(2500);
@@ -69,7 +72,8 @@ pub enum Output {
 }
 
 /// The commands sent here, and their bits in Read Local Supported Commands
-const COMMANDS: [(u16, usize, u8); 9] = [
+const COMMANDS: [(u16, usize, u8); 10] = [
+    (opcode::CHANGE_CONNECTION_PACKET_TYPE, 1, 6),
     (opcode::READ_REMOTE_SUPPORTED_FEATURES, 2, 5),
     (opcode::READ_REMOTE_VERSION, 2, 7),
     (opcode::WRITE_LINK_POLICY_SETTINGS, 5, 2),
@@ -97,6 +101,8 @@ struct Link {
     /// The central's role was asked for: until when
     central_asked: Option<Time>,
     sniff_off: bool,
+    /// A voice link is up beside it
+    voice: bool,
 }
 
 #[derive(Debug, Default)]
@@ -105,7 +111,10 @@ pub struct Details {
     commands: Commands,
     /// What links may do ([`crate::hci::ControllerInfo`])
     policy: u16,
-    missing: Vec<u16>,
+    /// Commands the controller refused, or did not answer (true)
+    missing: Vec<(u16, bool)>,
+    /// Those not sent now
+    paused: Vec<u16>,
     out: VecDeque<Output>,
 }
 
@@ -122,7 +131,7 @@ impl Details {
         // Every controller has to have this one, listed or not
         let listed = opcode == opcode::READ_REMOTE_SUPPORTED_FEATURES
             || COMMANDS.iter().find(|c| c.0 == opcode).is_some_and(|&(_, octet, bit)| self.commands.lists(octet, bit));
-        listed && !self.missing.contains(&opcode)
+        listed && !self.paused.contains(&opcode)
     }
 
     fn link(&mut self, handle: u16) -> Option<&mut Link> {
@@ -151,6 +160,7 @@ impl Details {
             clock_wanted: false,
             central_asked: None,
             sniff_off: false,
+            voice: false,
         });
     }
 
@@ -161,6 +171,10 @@ impl Details {
     /// The A2DP connection is up: the readings begin
     pub fn on_connected(&mut self, now: Time, handle: u16) {
         if self.link(handle).is_some_and(|l| l.poll_at.replace(now + POLL).is_none()) {
+            // Those refused get one more try with each device; one without an
+            // answer had held up all others
+            let missing = &self.missing;
+            self.paused.retain(|p| missing.contains(&(*p, true)));
             self.send(opcode::READ_REMOTE_VERSION, handle, &[]);
             self.send(opcode::READ_LINK_SUPERVISION_TIMEOUT, handle, &[]);
             self.send(opcode::READ_REMOTE_SUPPORTED_FEATURES, handle, &[]);
@@ -177,6 +191,26 @@ impl Details {
         }
         let policy = if plays { self.policy & !POLICY_SNIFF } else { self.policy };
         self.send(opcode::WRITE_LINK_POLICY_SETTINGS, handle, &policy.to_le_bytes());
+    }
+
+    /// A voice link to the device is up: sniff as the headphones like it
+    pub fn on_voice(&mut self, handle: u16) {
+        if let Some(l) = self.link(handle) {
+            l.voice = true;
+            self.on_stream(handle, false);
+        }
+    }
+
+    /// It ended. Some controllers leave the link with fewer packet types
+    /// than before, and slow (#86): all are allowed again. With a stream to
+    /// `resume`, sniff is off already while that starts.
+    pub fn on_voice_ended(&mut self, handle: u16, resume: bool) {
+        if self.link(handle).is_some_and(|l| std::mem::take(&mut l.voice)) {
+            self.send(opcode::CHANGE_CONNECTION_PACKET_TYPE, handle, &PACKET_TYPES.to_le_bytes());
+            if resume {
+                self.on_stream(handle, true);
+            }
+        }
     }
 
     fn read_clock(&mut self, handle: u16) {
@@ -251,8 +285,11 @@ impl Details {
             return;
         }
         let missing = status.is_none_or(|s| matches!(s, status::UNKNOWN_COMMAND | status::UNSUPPORTED_PARAMETER));
-        if missing && !self.missing.contains(opcode) {
-            self.missing.push(*opcode);
+        if missing && !self.paused.contains(opcode) {
+            self.paused.push(*opcode);
+        }
+        if missing && !self.missing.iter().any(|m| m.0 == *opcode) {
+            self.missing.push((*opcode, status.is_none()));
             self.out.push_back(Output::Missing { opcode: *opcode, status });
         }
         if let Some(&[a, b]) = params.first_chunk()
@@ -367,6 +404,30 @@ mod tests {
     }
 
     #[test]
+    fn a_link_is_put_right_after_a_voice_link() {
+        let mut d = details();
+        d.on_voice_ended(H, true);
+        assert_eq!(opcodes(&mut d), [], "there was none");
+        d.on_stream(H, true);
+        d.on_stream(H, false);
+        sent(&mut d);
+        d.on_voice(H);
+        assert_eq!(opcodes(&mut d), []);
+        d.on_voice_ended(H, true);
+        let commands: Vec<_> = sent(&mut d).iter().map(Command::encode).collect();
+        assert_eq!(commands, [vec![0x0F, 0x04, 4, 0x0B, 0, 0x18, 0xCC], vec![0x0D, 0x08, 4, 0x0B, 0, 1, 0]]);
+        // The stream did not come back before the next one
+        d.on_voice(H);
+        assert_eq!(opcodes(&mut d), [0x080D]);
+        d.on_voice_ended(H, false);
+        assert_eq!(opcodes(&mut d), [0x040F]);
+        d.on_voice(H);
+        d.on_link_down(H);
+        d.on_voice_ended(H, true);
+        assert_eq!(opcodes(&mut d), []);
+    }
+
+    #[test]
     fn readings() {
         let mut d = details();
         assert_eq!(answer(&mut d, 0x0C36, &[0, 0x7D]), Some(Detail::SupervisionTimeout(Some(32000))));
@@ -395,9 +456,18 @@ mod tests {
         assert_eq!(d.next_output(), Some(Output::Told { handle: H, detail: Detail::LinkQuality(None) }));
         d.on_refused(&command(0x041D), None);
         assert_eq!(d.next_output(), Some(Output::Missing { opcode: 0x041D, status: None }));
+        d.on_timeout(POLL);
+        assert_eq!(opcodes(&mut d), []);
+        // The next device: what was refused is tried once more, and not told
+        // again. What was not answered is not.
         d.on_connected(Time::ZERO, H);
         d.on_timeout(POLL);
-        assert_eq!(opcodes(&mut d), [0x0C36, 0x041B, 0x1405, 0x1403]);
+        assert_eq!(opcodes(&mut d), [0x0C36, 0x041B, 0x1405, 0x1401, 0x1403]);
+        d.on_refused(&command(0x1401), Some(1));
+        assert_eq!(d.next_output(), Some(Output::Told { handle: H, detail: Detail::FailedContacts(None) }));
+        d.on_timeout(3 * POLL);
+        d.on_timeout(5 * POLL);
+        assert!(!opcodes(&mut d).contains(&0x1401));
     }
 
     #[test]

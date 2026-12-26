@@ -5,9 +5,16 @@
 //! Every result is computed from the time the stream started, never from the
 //! previous result, so a late timer shifts one notification and not the
 //! stream's rate.
+//!
+//! [`cable`] builds on it: how the audio of one end of a cable reaches the
+//! other. [`rights`] decides which audio must not.
 
 #![no_std]
 #![forbid(unsafe_code)]
+
+pub mod cable;
+pub mod hold;
+pub mod rights;
 
 /// 100 ns units per second (Windows' relative timer unit)
 const HNS_PER_SEC: u128 = 10_000_000;
@@ -65,9 +72,30 @@ impl PacketClock {
     /// Bytes played at `now`, in whole audio frames
     pub fn position(&self, now: u64) -> u64 {
         let Some(started) = self.started else { return self.base };
-        let ticks = now.saturating_sub(started);
+        let frames = self.frames_in(now.saturating_sub(started));
+        self.base.saturating_add(frames.saturating_mul(u64::from(self.block)))
+    }
+
+    /// How often a stream's timer has to look, in 100 ns units: three times
+    /// per packet, but every 1 to 3.3 ms ([`hold`])
+    pub fn look_every(&self) -> u64 {
+        self.third().clamp(10_000, 33_000)
+    }
+
+    /// A third of a packet, in 100 ns units
+    fn third(&self) -> u64 {
+        u64::from(self.packet_bytes) * HNS_PER_SEC as u64 / u64::from(self.bytes_per_sec) / 3
+    }
+
+    /// 100 ns units as counter ticks
+    fn ticks(&self, hns: u64) -> u64 {
+        (u128::from(hns) * u128::from(self.frequency) / HNS_PER_SEC) as u64
+    }
+
+    /// Whole frames that `ticks` counter ticks take
+    fn frames_in(&self, ticks: u64) -> u64 {
         let frames = u128::from(ticks) * u128::from(self.bytes_per_sec / self.block) / u128::from(self.frequency);
-        self.base.saturating_add(u64::try_from(frames).unwrap_or(u64::MAX).saturating_mul(u64::from(self.block)))
+        u64::try_from(frames).unwrap_or(u64::MAX)
     }
 
     /// Audio frames played at `now`

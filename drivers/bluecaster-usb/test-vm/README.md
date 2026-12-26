@@ -35,10 +35,8 @@ the default. Add `-Driver audio` to a command to work on the
    **Enable secure boot** cleared (VM Settings > Options > Advanced). Install
    Windows with a local administrator account, then VMware Tools.
 
-   Windows 11 setup needs a TPM, and VMware encrypts every VM that has
-   one. `vmrun` cannot open an encrypted VM without its password, so remove
-   the TPM and the encryption once Windows is installed (see
-   [Encrypted VM](#encrypted-vm)).
+   Windows 11 setup needs a TPM. Remove the TPM and VMware's encryption once
+   Windows is installed (see [Encrypted VM](#encrypted-vm)).
 
 3. **Pass the test adapter through.** Shut the VM down and add these lines to
    its `.vmx` file, with the adapter's IDs from Device Manager:
@@ -113,7 +111,7 @@ the default. Add `-Driver audio` to a command to work on the
 | `snapshot [name]`, `revert [name]` | Shuts the VM down and takes a snapshot; restores one and starts the VM |
 | `sign` | Signs the package's `.sys` and `.cat` with the test certificate, into `out\pkg` |
 | `deploy` | `sign`, copies the package (and `AppFiles`) to `C:\bc-test\app`, runs `pnputil /add-driver` |
-| `install`, `remove` | Audio driver only: `deploy`, then create the device; remove the device and its package |
+| `install`, `remove` | Audio driver only: `deploy`, then add the first cable, or update the existing ones; remove all cables, their records and the package |
 | `run <command>` | Runs a PowerShell command in the guest and returns its exit code |
 | `verifier on\|off\|query` | Driver Verifier (standard checks, I/O verification included) on the driver |
 | `dump` | Fetches `MEMORY.DMP` and minidumps into `out\dumps\<time>`, runs `!analyze -v` with kd |

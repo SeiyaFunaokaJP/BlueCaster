@@ -1,13 +1,18 @@
-//! Plays to BlueCaster's speaker and measures what comes of it. Runs in the
+//! Plays to a cable and measures what comes out of it. Runs in the
 //! test VM, also without a desktop (over SSH). README.md of the driver,
 //! "Testing in the VM", lists the commands.
 
 mod compare;
 mod reader;
+mod rights;
+mod stalls;
 mod wasapi;
 
 use std::process::ExitCode;
 
+use windows::Win32::Media::Audio::{eCapture, eRender};
+
+use reader::Device;
 use wasapi::{Format, Options, Render, now};
 
 type Outcome = Result<(), String>;
@@ -17,10 +22,18 @@ audio-check formats
 audio-check play shared|exclusive event|timer <seconds> [<rate>:<valid bits>[f][:<container bits>] [<period in us>]]
 audio-check compare shared|exclusive event|timer <seconds> [<format> [<period in us>]]
 audio-check pause <as compare>
+audio-check loop <as compare>
+audio-check both <as compare>
+audio-check record <as play>
+audio-check restarts exclusive event|timer <times> [<format> [<period in us>]]
+audio-check protected copy|digital|both <as compare>
 audio-check misuse
 audio-check abandon
 audio-check meter <seconds>
-audio-check cycle <times>";
+audio-check cycle <times>
+audio-check stalls <seconds>
+With several cables, AUDIO_CHECK_CABLE is the number of the one to test.
+AUDIO_CHECK_DEVICE is a part of another device's name, to test that one";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -32,15 +45,43 @@ fn main() -> ExitCode {
             let options = options(mode, wake, rest)?;
             play(&options, seconds.parse().map_err(|_| USAGE)?)
         }
-        [command @ ("compare" | "pause"), mode, wake, seconds, rest @ ..] => {
+        ["record", mode, wake, seconds, rest @ ..] => {
+            let options = options(mode, wake, rest)?;
+            compare::record_only(&options, seconds.parse().map_err(|_| USAGE)?)
+        }
+        [command @ ("compare" | "pause" | "loop" | "both"), mode, wake, seconds, rest @ ..] => {
             let options = options(mode, wake, rest)?;
             // The engine lowers peaks close to full scale
             let headroom = if options.exclusive { 0 } else { 2 };
-            compare::compare(&options, seconds.parse().map_err(|_| USAGE)?, headroom, *command == "pause")
+            let seconds = seconds.parse().map_err(|_| USAGE)?;
+            match *command {
+                "loop" | "both" => compare::through_the_cable(&options, seconds, headroom, *command == "both"),
+                _ => compare::compare(&options, seconds, headroom, *command == "pause"),
+            }
+        }
+        ["restarts", mode, wake, times, rest @ ..] => {
+            let options = options(mode, wake, rest)?;
+            compare::restarts(&options, times.parse().map_err(|_| USAGE)?)
+        }
+        ["protected", rights, mode, wake, seconds, rest @ ..] => {
+            let options = options(mode, wake, rest)?;
+            let rights = match *rights {
+                "copy" => rights::Rights { copy_protect: true, no_digital_output: false },
+                "digital" => rights::Rights { copy_protect: false, no_digital_output: true },
+                "both" => rights::Rights { copy_protect: true, no_digital_output: true },
+                _ => return Err(USAGE.into()),
+            };
+            let seconds = seconds.parse().map_err(|_| USAGE)?;
+            if options.exclusive {
+                compare::protected(&options, seconds, rights)
+            } else {
+                compare::protected_players(&options, rights)
+            }
         }
         ["misuse"] => reader::misuse(),
         ["abandon"] => reader::abandon(),
         ["meter", seconds] => meter(seconds.parse().map_err(|_| USAGE)?),
+        ["stalls", seconds] => stalls::stalls(seconds.parse().map_err(|_| USAGE)?),
         ["cycle", times] => cycle(times.parse().map_err(|_| USAGE)?),
         _ => Err(USAGE.into()),
     });
@@ -79,8 +120,9 @@ fn options(mode: &str, wake: &str, rest: &[&str]) -> Result<Options, String> {
 }
 
 fn list() -> Outcome {
-    for (name, device) in at("enumerating endpoints", wasapi::endpoints())? {
-        println!("{name}");
+    let all = |flow| at("enumerating endpoints", wasapi::endpoints(flow));
+    for (name, device) in all(eRender)?.into_iter().chain(all(eCapture)?) {
+        println!("{name}{}", wasapi::cable_of(&device).map_or(String::new(), |n| format!(", cable {n}")));
         let client = match wasapi::client(&device) {
             Ok(client) => client,
             Err(e) => {
@@ -172,6 +214,9 @@ fn play(options: &Options, seconds: u64) -> Outcome {
     );
     at("first write", stream.write_silence(stream.buffer))?;
     let begin = now();
+    // The cable's clock stands still while it waits: that is no wrong speed
+    let held = || Device::open().and_then(|d| d.status()).map_or(0.0, |s| f64::from(s.held_ms) / 1000.0);
+    let held_before = held();
     at("start", stream.start())?;
     let started = now();
     let (mut wakes, mut points, mut silent) = (Vec::new(), Vec::new(), 0);
@@ -193,12 +238,23 @@ fn play(options: &Options, seconds: u64) -> Outcome {
         }
     }
     let last = at("position", stream.position())?;
+    let waited = held() - held_before;
     let stopping = now();
     at("stop", stream.stop())?;
     let stopped = now();
     println!("start took {:.1} ms, stop {:.1} ms", (started - begin) as f64 / 1e4, (stopped - stopping) as f64 / 1e4);
     println!("wake-ups: {}, {}", wakes.len(), gaps(&wakes));
-    println!("position after {:.3} s: {:.3} s", (last.1 - begin) as f64 / 1e7, last.0);
+    let took = (last.1 - begin) as f64 / 1e7;
+    println!("position after {took:.3} s: {:.3} s; the cable waited {waited:.3} s", last.0);
+    if waited > 0.0 {
+        // A device that plays, started within the first 50 ms
+        return if (took - waited - last.0).abs() < 0.05 {
+            println!("PASS: the stream is behind only by the time the cable waited");
+            Ok(())
+        } else {
+            Err("the stream runs at the wrong speed".into())
+        };
+    }
     let (run, glitches) = longest_run(&points);
     if run.len() < 3 {
         return Err("too few positions to measure the rate".into());

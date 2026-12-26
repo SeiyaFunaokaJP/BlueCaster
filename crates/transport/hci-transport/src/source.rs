@@ -3,7 +3,8 @@
 
 use bt_hci::{HciBackend, TransportKind, TransportSource, UsbNeeds};
 
-use crate::shared::{SharedRadio, SharedRadioHook};
+use crate::shared::{DeviceBook, SharedRadio, SharedRadioHook};
+use crate::usb::link_carries_sco;
 use crate::{HciSocketTransport, LinkMethod, TcpH4, UsbSelector, usb_backend};
 
 /// How to reach the controller
@@ -20,12 +21,16 @@ pub enum TransportConfig {
     /// Classic audio and BLE peripherals of Windows' on the same USB
     /// adapter (experimental): the stack's host opens the adapter with a
     /// broker in front, and gives Windows a virtual controller over USB/IP.
-    /// Windows only: elsewhere its backend refuses to open.
+    /// On Linux, the system gets one of the kernel's virtual controllers.
+    /// Elsewhere its backend refuses to open.
     SharedRadio {
-        /// The adapter, "VID:PID"
+        /// The adapter, "VID:PID"; Linux: also its instance ID, or the
+        /// controller of the system's own driver ("hci0")
         adapter: String,
         /// The peripherals Windows may connect to, "XX:XX:XX:XX:XX:XX"
         peers: Vec<String>,
+        /// Windows may see and connect to all others too
+        all: bool,
         /// How the adapter is reached: WinUSB or BlueCaster's driver, as
         /// the core picked for it (its firmware loader takes the same link)
         link: LinkMethod,
@@ -59,8 +64,11 @@ pub struct EmulatedShare {
     pub adapter: String,
     /// The peripherals the stand-in for Windows may connect to
     pub peers: Vec<String>,
-    /// The loopback port the virtual controller is served on (USB/IP)
-    pub port: u16,
+    /// It may see and connect to all others too
+    pub all: bool,
+    /// The loopback port the virtual controller is served on (USB/IP).
+    /// None: the system gets it, as with a real adapter
+    pub port: Option<u16>,
     /// Where the broker's trace goes
     pub trace: Option<std::path::PathBuf>,
 }
@@ -71,6 +79,8 @@ pub struct Transport {
     /// Told where the shared radio is ([`TransportConfig::SharedRadio`]),
     /// for the Adapters screen
     pub on_shared_radio: Option<SharedRadioHook>,
+    /// Which devices are this host's and which Windows', for the shared radio
+    pub devices: Option<std::sync::Arc<dyn DeviceBook>>,
 }
 
 /// The config alone, as the log has always shown it
@@ -96,14 +106,16 @@ impl TransportSource for Transport {
         match &self.config {
             TransportConfig::Tcp(addr) => Box::new(TcpH4::new(addr.clone())),
             TransportConfig::SystemController(name) => Box::new(HciSocketTransport::new(name.clone())),
-            TransportConfig::SharedRadio { adapter, peers, link } => Box::new(
+            TransportConfig::SharedRadio { adapter, peers, all, link } => Box::new(
                 SharedRadio::new(adapter, peers, self.on_shared_radio.clone())
+                    .with_devices(self.devices.clone())
                     .with_mediatek(needs.mediatek)
+                    .with_all(*all)
                     .with_link(*link),
             ),
             #[cfg(debug_assertions)]
             TransportConfig::EmulatedShare(share) => {
-                Box::new(SharedRadio::emulated(share, self.on_shared_radio.clone()))
+                Box::new(SharedRadio::emulated(share, self.on_shared_radio.clone()).with_devices(self.devices.clone()))
             }
             TransportConfig::Usb(sel) => {
                 let mut sel = sel.clone();
@@ -113,6 +125,18 @@ impl TransportSource for Transport {
                 sel.mediatek.extend(needs.mediatek);
                 usb_backend(sel, needs.sco)
             }
+        }
+    }
+
+    fn carries_sco(&self) -> bool {
+        match &self.config {
+            TransportConfig::Usb(sel) => link_carries_sco(sel.link),
+            TransportConfig::Tcp(_) => true,
+            // The system's driver keeps SCO data to itself, and the shared
+            // radio leaves the isochronous interface alone
+            TransportConfig::SystemController(_) | TransportConfig::SharedRadio { .. } => false,
+            #[cfg(debug_assertions)]
+            TransportConfig::EmulatedShare(_) => false,
         }
     }
 
@@ -141,11 +165,16 @@ mod tests {
     use super::*;
 
     fn transport(config: TransportConfig) -> Transport {
-        Transport { config, on_shared_radio: None }
+        Transport { config, on_shared_radio: None, devices: None }
     }
 
     fn shared(adapter: &str) -> Transport {
-        transport(TransportConfig::SharedRadio { adapter: adapter.into(), peers: Vec::new(), link: LinkMethod::Driver })
+        transport(TransportConfig::SharedRadio {
+            adapter: adapter.into(),
+            peers: Vec::new(),
+            all: false,
+            link: LinkMethod::Driver,
+        })
     }
 
     #[test]
@@ -161,6 +190,20 @@ mod tests {
         assert_eq!(shared("nonsense").shared_adapter(), None);
     }
 
+    #[test]
+    fn where_the_headset_microphone_works() {
+        assert!(transport(TransportConfig::Tcp("127.0.0.1:1".into())).carries_sco());
+        assert!(!transport(TransportConfig::SystemController("hci0".into())).carries_sco());
+        assert!(!shared("8087:0032").carries_sco());
+        let usb = |link| transport(TransportConfig::Usb(UsbSelector { link, ..Default::default() }));
+        assert_eq!(usb(LinkMethod::WinUsb).carries_sco(), cfg!(any(windows, target_os = "linux", target_os = "macos")));
+        assert_eq!(usb(LinkMethod::Driver).carries_sco(), cfg!(windows));
+        // The backends agree, as far as they can tell unopened
+        for kind in [TransportConfig::SystemController("hci0".into()), TransportConfig::Usb(Default::default())] {
+            assert!(!transport(kind).backend(UsbNeeds { sco: true, ..Default::default() }).carries_sco());
+        }
+    }
+
     /// Neither exists there: each says so when it is opened
     #[cfg(not(windows))]
     #[test]
@@ -170,7 +213,12 @@ mod tests {
             fn deliver(&self, _: u8, _: &[u8]) {}
         }
         let own_driver = UsbSelector { link: LinkMethod::Driver, ..Default::default() };
-        for t in [shared("8087:0032"), transport(TransportConfig::Usb(own_driver))] {
+        let mut refused = vec![transport(TransportConfig::Usb(own_driver))];
+        // Linux has a virtual controller of its own
+        if cfg!(not(target_os = "linux")) {
+            refused.push(shared("8087:0032"));
+        }
+        for t in refused {
             let upstream = bt_hci::Upstream::for_test(std::sync::Arc::new(Nowhere));
             let e = t.backend(UsbNeeds::default()).open(upstream).unwrap_err();
             assert!(e.contains("not supported on this system"), "{e}");

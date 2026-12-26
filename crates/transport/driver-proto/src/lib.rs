@@ -74,7 +74,7 @@
 //! | `IsochOutStream::submit` | [`ioctl::ISOCH_WRITE`] | [`ISOCH_CONTINUE`] as above |
 //! | `IsochOutStream::complete`, `abort` | (overlapped completion), [`ioctl::ABORT_PIPE`] | |
 //! | `wait_handle` (both streams) | (the overlapped I/O's event) | |
-//! | (none yet) | [`ioctl::CYCLE_PORT`] | re-enumerate, as a replug |
+//! | `LinkDevice::cycle_port` | [`ioctl::CYCLE_PORT`] | re-enumerate, as a replug ([`CAP_CYCLE_PORT`]) |
 //! | (the link itself) | [`ioctl::GET_STATS`] | the driver's counters, for the log ([`CAP_STATS`]) |
 //!
 //! # Status codes
@@ -332,7 +332,7 @@ pub const MAX_ISOCH_STREAMS: u32 = 8;
 // ---- Flags ----
 
 /// [`ControlRequest::flags`]: send the SETUP packet as it is, reserved
-/// type and recipient bits included (Developer > Debug, vendor quirks)
+/// type and recipient bits included (Adapters > Developer, vendor quirks)
 pub const CONTROL_RAW: u32 = 1 << 0;
 /// [`IsochTransfer::flags`]: start right after the stream's previous
 /// transfer; without it, as soon as possible (WinUSB's ContinueStream)

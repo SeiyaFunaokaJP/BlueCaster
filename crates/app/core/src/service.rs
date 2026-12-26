@@ -17,10 +17,11 @@ use hci_transport::{Transport, TransportConfig, UsbSelector};
 use media_queue::LinkStats;
 
 use crate::adapter_registry::{Claim, Role, registry};
+use crate::adapter_way::{Pick, SystemPick};
 use crate::devices::SavedDevice;
 use crate::messages::Msg;
 use crate::report::SessionReport;
-use crate::settings::Settings;
+use crate::settings::{Settings, Sharing};
 use crate::stack::StackConfig;
 use crate::stream::{self, SourceRequest, StreamInfo, StreamRequest, StreamState};
 
@@ -601,6 +602,11 @@ pub struct VoiceChange {
     pub voice_codec: Option<voice_link::VoiceCodec>,
 }
 
+/// The emulator's shared radio: the port its virtual controller is served on
+/// (None: the system gets it) and the file for the broker's trace
+#[cfg(debug_assertions)]
+type SharedRadioEmu = (Option<u16>, Option<std::path::PathBuf>);
+
 /// A controller the command line names in place of a USB adapter
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NamedController {
@@ -851,6 +857,11 @@ pub(crate) struct Inner {
     host_adapter: Mutex<String>,
     /// The adapter the running stack opened, in the registry
     adapter_claim: Mutex<Option<Claim>>,
+    /// Which adapter the last stack was started for, and which way (Linux);
+    /// None: a USB one, as on other systems
+    pick: Mutex<Option<Pick>>,
+    /// `opts.usb`, with the adapter in place of a controller's name
+    named_usb: Mutex<UsbSelector>,
     /// The adapter the running broadcast's stack opened (its instance ID):
     /// a broadcast set up again goes on the same one, also when none is
     /// chosen; empty: no broadcast, or none opened yet
@@ -926,9 +937,12 @@ pub(crate) struct Inner {
     /// The emulator's second virtual controller for the tool's own process
     /// (--sink-hci-tcp)
     sink_tcp: Mutex<Option<String>>,
+    /// The emulator's second virtual controller for the Auracast assistants'
+    /// process (--assist-hci-tcp)
+    assist_tcp: Mutex<Option<String>>,
     /// The emulator's shared radio: its port and trace ([`Service::set_shared_radio_emu`])
     #[cfg(debug_assertions)]
-    shared_radio_emu: Mutex<Option<(u16, Option<std::path::PathBuf>)>>,
+    shared_radio_emu: Mutex<Option<SharedRadioEmu>>,
 }
 
 /// The PC audio link's pairings in the service's settings
@@ -1353,11 +1367,14 @@ impl Inner {
         let s = self.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let le_in_use = self.le_wanted() || self.asha_wanted() || s.hid_host();
         match s.shared_radio() {
-            Some((adapter, _))
+            Some(Sharing { adapter, .. })
                 if !le_in_use
                     && crate::adapter::shared_radio_link(&adapter, s.adapter_filter_on(), s.own_driver()).is_some() =>
             {
-                adapter
+                match crate::adapter_way::share(&adapter, s.adapter_filter_on()) {
+                    Some(shared) => shared.instance_id().to_owned(),
+                    None => adapter,
+                }
             }
             _ => self.wanted_adapter(),
         }
@@ -1415,7 +1432,7 @@ impl Inner {
     /// set-up after a loss waits for and opens again
     pub(crate) fn note_broadcast_adapter(&self) {
         if self.opts.hci_tcp.is_none()
-            && let Some(id) = hci_transport::usb::last_opened_instance()
+            && let Some(id) = self.opened_instance()
         {
             *self.broadcast_adapter.lock().unwrap_or_else(|e| e.into_inner()) = id;
         }
@@ -1455,6 +1472,7 @@ impl Inner {
     /// adapter itself
     fn host_config(&self, le_on: bool, asha_on: bool, shared_radio: bool) -> StackConfig {
         let mut s = self.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        *self.pick.lock().unwrap_or_else(|e| e.into_inner()) = None;
         // The Auracast adapter for a broadcast: configure opens it first
         s.adapter_id = self.wanted_adapter();
         *self.host_adapter.lock().unwrap_or_else(|e| e.into_inner()) = s.adapter_id.clone();
@@ -1472,19 +1490,25 @@ impl Inner {
         // The shared radio reaches its adapter through the link it is bound
         // to; one on BlueCaster's own driver while that is off runs without
         // sharing
-        let sharing = sharing.and_then(|(adapter, peers)| {
-            let link = crate::adapter::shared_radio_link(&adapter, s.adapter_filter_on(), s.own_driver());
+        let sharing = sharing.and_then(|sharing| {
+            let link = crate::adapter::shared_radio_link(&sharing.adapter, s.adapter_filter_on(), s.own_driver());
             if link.is_none() {
                 tracing::warn!("shared radio: skipped, its adapter is on BlueCaster's own driver, which is off");
             }
-            link.map(|link| (adapter, peers, link))
+            link.map(|link| (sharing, link))
         });
         if shared_radio && sharing.is_none() && s.shared_radio().is_some() && le_in_use {
             tracing::info!("shared radio: skipped while LE Audio, hearing aids or keyboards and mice are on");
         }
+        // Where there are two ways to an adapter (Linux), the one it can be
+        // shared on
+        let sharing = sharing
+            .map(|(sharing, link)| (Sharing { adapter: self.pick_shared(sharing.adapter, &s), ..sharing }, link));
         let mut transport = match (&self.opts.hci_tcp, sharing) {
             (Some(named), _) => named.transport(),
-            (None, Some((adapter, peers, link))) => TransportConfig::SharedRadio { adapter, peers, link },
+            (None, Some((Sharing { adapter, peers, all }, link))) => {
+                TransportConfig::SharedRadio { adapter, peers, all, link }
+            }
             // bt-host adds the adapters it knows to `known`; never the A2DP
             // sink tool's own adapter (developer mode)
             (None, None) => {
@@ -1493,7 +1517,7 @@ impl Inner {
                     tracing::info!("adapter: the A2DP sink tool's own adapter is left to it");
                     usb.excluded.push(own);
                 }
-                TransportConfig::Usb(usb)
+                self.pick_adapter(usb, &s)
             }
         };
         #[cfg(debug_assertions)]
@@ -1504,7 +1528,15 @@ impl Inner {
         c.link_key_file = Some(crate::paths::link_keys_file(&self.opts.config_dir));
         c.firmware_dir = Some(crate::paths::firmware_dir(&self.opts.config_dir));
         c.capture = self.opts.capture.clone();
-        crate::adapter::configure(&mut c, &mut transport, &s, &self.opts.config_dir);
+        // A shared radio's chip is set up as if the stack had the adapter to
+        // itself
+        match shared_adapter(&transport) {
+            Some(sel) => {
+                let chip = shared_chip_settings(&s, sel.vid_pid);
+                crate::adapter::configure(&mut c, &mut TransportConfig::Usb(sel), &chip, &self.opts.config_dir);
+            }
+            None => crate::adapter::configure(&mut c, &mut transport, &s, &self.opts.config_dir),
+        }
         let cli = self.le_cli.lock().unwrap_or_else(|e| e.into_inner()).clone();
         c.le_audio = le_config(le_on, cli.as_ref(), &self.opts);
         // The LE keys of classic devices do not depend on LE Audio (issue
@@ -1533,7 +1565,10 @@ impl Inner {
         }));
         // The Adapters screen shows the shared radio's state
         let mut on_shared_radio: Option<hci_transport::shared::SharedRadioHook> = None;
+        let mut devices: Option<Arc<dyn hci_transport::shared::DeviceBook>> = None;
         if transport.is_shared_radio() {
+            // A saved audio device is never Windows' (one link key each)
+            devices = Some(Arc::new(crate::shared_devices::SharedDevices::new(self.opts.config_dir.clone())));
             let events = Mutex::new(self.events.lock().unwrap_or_else(|e| e.into_inner()).clone());
             on_shared_radio = Some(Arc::new(move |s| {
                 let _ = events.lock().unwrap_or_else(|e| e.into_inner()).send(ServiceEvent::SharedRadio(s.clone()));
@@ -1554,17 +1589,106 @@ impl Inner {
             c.le_audio.is_some(),
             cli
         );
-        StackConfig { host: c, transport: Transport { config: transport, on_shared_radio } }
+        StackConfig { host: c, transport: Transport { config: transport, on_shared_radio, devices } }
+    }
+
+    /// The adapter to start on and the way to it, where there are two
+    /// (Linux, crate::adapter_way): `usb`, or the system driver's controller.
+    /// Picked anew for each start, so an adapter plugged in again is found
+    /// whatever its controller is called then.
+    fn pick_adapter(&self, mut usb: UsbSelector, s: &Settings) -> TransportConfig {
+        if !crate::adapter_way::CHOICE {
+            return TransportConfig::Usb(usb);
+        }
+        {
+            let mut named = self.named_usb.lock().unwrap_or_else(|e| e.into_inner());
+            crate::adapter_way::resolve(&mut named);
+            usb.instance_id = named.instance_id.clone();
+        }
+        // An adapter another part of BlueCaster has, as adapter::configure
+        // leaves it out
+        let mut asked = usb.clone();
+        asked.excluded.extend(registry().of_others(Role::MainStack).into_iter().map(|(_, id)| id));
+        let pick = self.once_ready(
+            || {
+                let present = crate::adapter::adapters(false, s.adapter_filter_on());
+                crate::adapter_way::pick(&present, &asked, &s.adapter_id)
+            },
+            |pick| pick.as_ref(),
+        );
+        let transport = match &pick {
+            Some(Pick::System(p)) => {
+                let (vid, pid) = p.ids;
+                tracing::info!("adapter: {vid:04X}:{pid:04X} through the system's driver, as {}", p.controller);
+                TransportConfig::SystemController(p.controller.clone())
+            }
+            Some(Pick::Direct { not }) => {
+                usb.excluded.extend(not.iter().cloned());
+                TransportConfig::Usb(usb)
+            }
+            Some(Pick::Refused { .. }) | None => TransportConfig::Usb(usb),
+        };
+        *self.pick.lock().unwrap_or_else(|e| e.into_inner()) = pick;
+        transport
+    }
+
+    /// What `find` finds. While that is a refused adapter whose controller
+    /// may come in a moment, it is asked again.
+    fn once_ready<T>(&self, find: impl Fn() -> T, pick: impl Fn(&T) -> Option<&Pick>) -> T {
+        let until = Instant::now() + crate::adapter_way::CONTROLLER_WAIT;
+        loop {
+            let found = find();
+            let wait = matches!(pick(&found), Some(Pick::Refused { instance_id, .. }) if crate::adapter_way::may_come(instance_id));
+            let stop = self.running.load(Ordering::Acquire) && self.stop_requested();
+            if !wait || Instant::now() >= until || stop {
+                return found;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// The adapter of the settings that is shared, as the shared radio opens
+    /// it: `adapter` itself where there is one way to it, and on the
+    /// emulator
+    fn pick_shared(&self, adapter: String, s: &Settings) -> String {
+        if self.opts.hci_tcp.is_some() {
+            return adapter;
+        }
+        let find = || crate::adapter_way::share(&adapter, s.adapter_filter_on());
+        let Some(shared) = self.once_ready(find, |f| f.as_ref().map(|f| &f.pick)) else { return adapter };
+        if let Pick::System(p) = &shared.pick {
+            tracing::info!("shared radio: the adapter goes through the system's driver, as {}", p.controller);
+        }
+        *self.pick.lock().unwrap_or_else(|e| e.into_inner()) = Some(shared.pick);
+        shared.adapter
+    }
+
+    /// The controller of the system's driver the last start picked
+    fn system_pick(&self) -> Option<SystemPick> {
+        match &*self.pick.lock().unwrap_or_else(|e| e.into_inner()) {
+            Some(Pick::System(p)) => Some(p.clone()),
+            _ => None,
+        }
+    }
+
+    /// The adapter the last stack opened: VID and PID
+    fn opened(&self) -> Option<(u16, u16)> {
+        self.system_pick().map(|p| p.ids).or_else(hci_transport::usb::last_opened)
+    }
+
+    /// The same one's instance ID
+    fn opened_instance(&self) -> Option<String> {
+        self.system_pick().map(|p| p.instance_id).or_else(hci_transport::usb::last_opened_instance)
     }
 
     /// The shared radio on the emulator's controller, when the command line
-    /// asked for it and `sharing` (adapter, peripherals) applies
+    /// asked for it and `sharing` applies
     #[cfg(debug_assertions)]
-    fn emulated_share(&self, sharing: Option<&(String, Vec<String>)>) -> Option<hci_transport::EmulatedShare> {
+    fn emulated_share(&self, sharing: Option<&Sharing>) -> Option<hci_transport::EmulatedShare> {
         let Some(NamedController::Tcp(controller)) = self.opts.hci_tcp.clone() else { return None };
         let (port, trace) = self.shared_radio_emu.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
-        let (adapter, peers) = sharing?.clone();
-        Some(hci_transport::EmulatedShare { controller, adapter, peers, port, trace })
+        let Sharing { adapter, peers, all } = sharing?.clone();
+        Some(hci_transport::EmulatedShare { controller, adapter, peers, all, port, trace })
     }
 
     fn start_host(self: &Arc<Self>) -> Result<Arc<dyn Host>, Msg> {
@@ -1572,6 +1696,9 @@ impl Inner {
         // away: opening it resets its USB pipes, which can be enough
         let attempts = 2;
         let mut last = InitFailure::Failed;
+        // After those, an adapter on BlueCaster's own driver is started once
+        // more when a reset of its USB port brought it back
+        let mut port_reset = false;
         let le_on = self.le_wanted();
         let asha_on = self.asha_wanted();
         if le_on {
@@ -1580,16 +1707,23 @@ impl Inner {
         if asha_on {
             tracing::info!("hearing aids are on: BTstack starts with LE for them");
         }
-        for attempt in 1..=attempts {
-            if attempt > 1 {
+        for attempt in 1.. {
+            if attempt > 1 && !port_reset {
                 tracing::warn!("the Bluetooth adapter did not answer, opening it again ({attempt}/{attempts})");
             }
             let t = Instant::now();
             // Not while a free adapter is open to read its address (#786)
-            let _opening = self.opts.hci_tcp.is_none().then(crate::adapter::opening);
-            let started = crate::stack::start(self.host_config(le_on, asha_on, true), self.stats.clone());
+            let opening = self.opts.hci_tcp.is_none().then(crate::adapter::opening);
+            let config = self.host_config(le_on, asha_on, true);
+            if let Some(Pick::Refused { key, .. }) = &*self.pick.lock().unwrap_or_else(|e| e.into_inner()) {
+                tracing::info!("adapter: none can be used: {key}");
+                return Err(Msg::new(key));
+            }
+            let own_driver = crate::port_cycle::on_own_driver(&config.transport.config);
+            let started = crate::stack::start(config, self.stats.clone());
             tracing::debug!(
-                "host start: attempt {attempt}/{attempts} {} after {} ms",
+                "host start: attempt {attempt}/{attempts}{} {} after {} ms",
+                if port_reset { " (after a USB port reset)" } else { "" },
                 if started.is_ok() { "ok" } else { "failed" },
                 t.elapsed().as_millis()
             );
@@ -1605,21 +1739,33 @@ impl Inner {
                     self.note_le_capable(&h);
                     self.pump_events(&h);
                     *self.adapter_claim.lock().unwrap_or_else(|e| e.into_inner()) =
-                        hci_transport::usb::last_opened_instance().map(|id| registry().claim(Role::MainStack, &id));
+                        self.opened_instance().map(|id| registry().claim(Role::MainStack, &id));
                     self.adapter_changed(true);
                     return Ok(h);
                 }
                 Err(f) => {
                     tracing::debug!("host start: {f:?}");
                     last = f;
-                    if f != InitFailure::NoAnswer {
+                    match next_attempt(f, attempt, attempts, port_reset) {
+                        NextAttempt::OpenAgain => continue,
+                        NextAttempt::None => break,
+                        NextAttempt::AfterPortReset => {}
+                    }
+                    drop(opening);
+                    let stop =
+                        || self.power.suspending() || self.running.load(Ordering::Acquire) && self.stop_requested();
+                    if !crate::port_cycle::after_failed_start(f, own_driver, &stop) {
                         break;
                     }
+                    port_reset = true;
                 }
             }
         }
         Err(start_error(last, crate::stack::firmware_failure(), || match &self.opts.hci_tcp {
-            None => self.start_diagnosis(),
+            None => match self.system_pick() {
+                Some(p) => crate::adapter_health::system_controller_failure(&p.controller),
+                None => self.start_diagnosis(),
+            },
             Some(NamedController::Tcp(_)) => None,
             Some(NamedController::System(name)) => crate::adapter_health::system_controller_failure(name),
         }))
@@ -1667,8 +1813,8 @@ impl Inner {
     /// The state's adapter in use: the one the stack opened (`running`), or
     /// none
     fn adapter_changed(&self, running: bool) {
-        let ids = if running && self.opts.hci_tcp.is_none() { hci_transport::usb::last_opened() } else { None };
-        let instance = ids.and_then(|_| hci_transport::usb::last_opened_instance());
+        let ids = if running && self.opts.hci_tcp.is_none() { self.opened() } else { None };
+        let instance = ids.and_then(|_| self.opened_instance());
         self.send_event(ServiceEvent::Adapter(ids, instance));
     }
 
@@ -1676,12 +1822,12 @@ impl Inner {
     /// isochronous channels, also for the next start (adapter_caps.json)
     fn note_le_capable(&self, host: &Arc<dyn Host>) {
         let capable = host.le_audio_capable();
-        tracing::debug!("adapter: LE Audio capable {capable}, opened {:?}", hci_transport::usb::last_opened());
+        tracing::debug!("adapter: LE Audio capable {capable}, opened {:?}", self.opened());
         *self.le_support.lock().unwrap_or_else(|e| e.into_inner()) = Some(capable);
         if self.opts.hci_tcp.is_none()
-            && let Some((vid, pid)) = hci_transport::usb::last_opened()
+            && let Some((vid, pid)) = self.opened()
         {
-            let instance = hci_transport::usb::last_opened_instance();
+            let instance = self.opened_instance();
             // The firmware its loader read, for the Adapters page (#86)
             let firmware = bt_chips::driver_files::loaded_firmware();
             // For its model now; for this very adapter once its address is
@@ -2047,6 +2193,10 @@ impl Inner {
             self.adapter_changed(false);
         }
         let mut c = self.host_config(false, false, false);
+        // It talks to the chip itself, below the system's driver
+        if let Some(Pick::System(_)) = self.pick.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            c.transport.config = TransportConfig::Usb(self.opts.usb.clone());
+        }
         if let (TransportConfig::Usb(sel), Some(id)) = (&mut c.transport.config, instance_id) {
             // The link of this adapter, not of the one configure chose
             sel.link = crate::adapter::link_for_instance(&id, self.adapter_filter(), self.own_driver());
@@ -2770,6 +2920,30 @@ pub fn is_start_error(key: &str) -> bool {
     key.starts_with("error.btstack") || key.starts_with("error.firmware_") || crate::adapter_health::KEYS.contains(&key)
 }
 
+/// What follows a failed attempt to start the stack
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NextAttempt {
+    /// The adapter is opened once more as it is
+    OpenAgain,
+    /// Once more if a reset of its USB port brings it back
+    /// (crate::port_cycle decides: only on BlueCaster's own driver)
+    AfterPortReset,
+    None,
+}
+
+/// After attempt number `attempt` failed with `failure`: up to `attempts` in
+/// a row for a controller that did not answer, then at most one more after a
+/// port reset (`port_reset`: that was this one)
+fn next_attempt(failure: InitFailure, attempt: u32, attempts: u32, port_reset: bool) -> NextAttempt {
+    if port_reset {
+        NextAttempt::None
+    } else if failure == InitFailure::NoAnswer && attempt < attempts {
+        NextAttempt::OpenAgain
+    } else {
+        NextAttempt::AfterPortReset
+    }
+}
+
 /// The error of a stack that did not start. A firmware loader's failure
 /// names its remedy, for every vendor: Intel's files to download (issue
 /// #602), the vendor's driver to install, a broken file in the firmware
@@ -2859,7 +3033,7 @@ fn apply_dev_overrides(settings: &Settings) {
     });
     crate::vendor::set_overrides(if settings.debug_mode { settings.dev_vendors.clone() } else { Default::default() });
     crate::health::set_every_interval(settings.log().health_every_interval);
-    // Developer > Debug, read when the adapter opens next
+    // [`DevDebug`], read when the adapter opens next
     let debug = if settings.debug_mode { settings.dev_debug.clone() } else { Default::default() };
     // At once: the broadcast running takes the receivers let to control it
     crate::auracast_assist::apply_control(&debug.auracast_control_receivers);
@@ -2873,14 +3047,14 @@ fn apply_dev_overrides(settings: &Settings) {
     #[cfg(windows)]
     hci_transport::usb_link::winusb::set_completion_pool(!debug.usb_priority_completions_off);
     let command = crate::stack::debug_command::parse(&debug.mtk_command).unwrap_or_else(|e| {
-        tracing::warn!("Developer > Debug: command not sent: {e}");
+        tracing::warn!("Adapters > Developer: command not sent: {e}");
         None
     });
     crate::stack::debug_command::set(command);
     crate::stack::debug_command::set_iso_queue(debug.mtk_iso_queue);
     crate::stack::debug_command::set_before_reset(debug.mtk_command_before_reset);
     let register = crate::stack::debug_command::parse_register(&debug.mtk_register).unwrap_or_else(|e| {
-        tracing::warn!("Developer > Debug: register write not sent: {e}");
+        tracing::warn!("Adapters > Developer: register write not sent: {e}");
         None
     });
     crate::stack::debug_command::set_register(register);
@@ -2899,7 +3073,7 @@ fn apply_dev_overrides(settings: &Settings) {
     // Auracast, read when a BIG is created (also when set up again)
     bt_api::on_air::set_big_interleaved(debug.auracast_big_interleaved);
     bt_api::on_air::set_keep_big_with_links(debug.auracast_keep_big_with_links);
-    // Developer > Debug like the switch above: on outside developer mode
+    // Developer > Stream > LE Audio like the switches above: on outside developer mode
     bt_api::tuning::set_fast_realign(!settings.debug_mode || settings.le_fast_realign);
     bt_api::tuning::set_mic_game_any_chip(debug.le_mic_game_any_chip);
     // Game Mode (vendor codec, experimental): only with its encoder built in
@@ -2940,12 +3114,14 @@ impl Service {
             tracing::debug!("service: developer overrides {:?}", settings.dev_overrides);
         }
         apply_dev_overrides(&settings);
+        crate::adapter_way::set(&settings.adapter_way, &opts.config_dir);
         let codecs = crate::devices::load_codecs(&opts.config_dir);
         // Else read once unlocked ([`Inner::unlock_secrets`])
         let repairs = match crate::os_hooks::secrets_unlocked(&opts.config_dir) {
             Some(_) => load_repairs(&crate::paths::repair_backup_file(&opts.config_dir)),
             None => Vec::new(),
         };
+        let named_usb = opts.usb.clone();
         let inner = Arc::new(Inner {
             opts,
             settings: Mutex::new(settings),
@@ -2975,6 +3151,8 @@ impl Service {
             broadcast: AtomicBool::new(false),
             host_adapter: Mutex::new(String::new()),
             adapter_claim: Mutex::new(None),
+            pick: Mutex::new(None),
+            named_usb: Mutex::new(named_usb),
             broadcast_adapter: Mutex::new(String::new()),
             scanning: AtomicBool::new(false),
             le_stream: Mutex::new(None),
@@ -2985,6 +3163,7 @@ impl Service {
             multi_out: Default::default(),
             pc_link: Default::default(),
             sink_tcp: Mutex::new(None),
+            assist_tcp: Mutex::new(None),
             #[cfg(debug_assertions)]
             shared_radio_emu: Mutex::new(None),
             le_support: Mutex::new(None),
@@ -3095,6 +3274,7 @@ impl Service {
             settings.debug_mode
         );
         apply_dev_overrides(&settings);
+        crate::adapter_way::set(&settings.adapter_way, &self.inner.opts.config_dir);
         let media_keys = settings.media_keys;
         let afh = self.inner.opts.afh.clone().unwrap_or_else(|| afh_policy(&settings).to_owned());
         let old = std::mem::replace(&mut *self.inner.settings.lock().unwrap_or_else(|e| e.into_inner()), settings);
@@ -3424,9 +3604,16 @@ impl Service {
     /// connected, and neither the broadcast's (Bluetooth moves there for it,
     /// off the headphones' adapter, which the assistants may then have) nor
     /// the A2DP sink tool's. None: they run on the broadcast's adapter (a
-    /// reason is logged).
+    /// reason is logged). The emulator's second virtual controller
+    /// ([`Service::set_assist_tcp`]) needs none of these.
     pub fn assist_child_spec(&self) -> Option<crate::assist_child::ChildSpec> {
         use crate::stack_child::ChildTransport;
+        if let Some(addr) = self.inner.assist_tcp.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            return Some(crate::assist_child::ChildSpec {
+                transport: ChildTransport::Tcp(addr),
+                config_dir: self.inner.opts.config_dir.clone(),
+            });
+        }
         let s = self.settings();
         let id = s.auracast_assist_adapter_id.trim().to_string();
         if !s.debug_mode || id.is_empty() {
@@ -3458,6 +3645,31 @@ impl Service {
             transport: ChildTransport::Usb(id),
             config_dir: self.inner.opts.config_dir.clone(),
         })
+    }
+
+    /// The emulator's second virtual controller for the Auracast assistants'
+    /// process (the command line's --assist-hci-tcp): the assistants run on
+    /// it whatever the settings say
+    pub fn set_assist_tcp(&self, addr: Option<String>) {
+        *self.inner.assist_tcp.lock().unwrap_or_else(|e| e.into_inner()) = addr;
+    }
+
+    /// Starts a broadcast's assistants: on an adapter of their own when one
+    /// is set ([`Service::assist_child_spec`]), else on the broadcast's
+    pub fn start_assistants(
+        self: &Arc<Self>,
+        jobs: Vec<crate::auracast_assist::Job>,
+        out: crate::auracast_assist::Out,
+    ) -> crate::auracast_assist::Assistants {
+        let service = self.clone();
+        let host = move || service.host();
+        match self.assist_child_spec().filter(|_| !jobs.is_empty()) {
+            Some(spec) => {
+                tracing::info!("Auracast assistant: on its own adapter");
+                crate::assist_child::start(spec, host, jobs, out)
+            }
+            None => crate::auracast_assist::Assistants::start(host, jobs, out),
+        }
     }
 
     /// The tool's own process for the adapter `id`: the emulator's second
@@ -3492,10 +3704,10 @@ impl Service {
 
     /// The emulator tests' shared radio (debug builds, --shared-radio-emu,
     /// only with hci_tcp): the virtual controller is served on this loopback
-    /// port for a stand-in for Windows, never to Windows; and the file for
-    /// the broker's trace
+    /// port for a stand-in for Windows, never to Windows. Without a port the
+    /// system itself gets it. And the file for the broker's trace
     #[cfg(debug_assertions)]
-    pub fn set_shared_radio_emu(&self, emu: Option<(u16, Option<std::path::PathBuf>)>) {
+    pub fn set_shared_radio_emu(&self, emu: Option<SharedRadioEmu>) {
         *self.inner.shared_radio_emu.lock().unwrap_or_else(|e| e.into_inner()) = emu;
     }
 
@@ -4704,9 +4916,58 @@ fn link_is_fresh(age: Option<Duration>) -> bool {
     age.is_some_and(|a| a < FRESH_LINK)
 }
 
+/// The adapter behind a shared radio, as an ordinary start would name it.
+/// None: no shared radio, or not one of a real adapter
+fn shared_adapter(transport: &TransportConfig) -> Option<UsbSelector> {
+    let TransportConfig::SharedRadio { adapter, link, .. } = transport else { return None };
+    let sel = UsbSelector::from_arg(adapter).ok()?;
+    Some(UsbSelector { link: *link, ..sel })
+}
+
+/// The settings a shared radio's chip is set up with. The Realtek chip
+/// chosen by hand is the main adapter's: it does not count for a shared one
+/// whose USB ID names another vendor
+fn shared_chip_settings(settings: &Settings, adapter: Option<(u16, u16)>) -> Settings {
+    use bt_chips::chips::{ChipVendor, vendor_for_usb};
+    let mut s = settings.clone();
+    let vendor = adapter.map(|(vid, pid)| vendor_for_usb(vid, pid, None));
+    if vendor.is_some_and(|v| !matches!(v, ChipVendor::Realtek | ChipVendor::Unknown)) {
+        s.bt_chip_pid = 0;
+        s.bt_chip_fw_stem.clear();
+    }
+    s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shared_radio_names_its_adapter_for_the_chip_setup() {
+        let shared = |adapter: &str| TransportConfig::SharedRadio {
+            adapter: adapter.into(),
+            peers: Vec::new(),
+            all: false,
+            link: hci_transport::LinkMethod::Driver,
+        };
+        let sel = shared_adapter(&shared("0BDA:8771")).unwrap();
+        assert_eq!((sel.vid_pid, sel.link), (Some((0x0BDA, 0x8771)), hci_transport::LinkMethod::Driver));
+        assert!(shared_adapter(&shared("nonsense")).is_none());
+        assert!(shared_adapter(&TransportConfig::Tcp("127.0.0.1:1".into())).is_none());
+    }
+
+    #[test]
+    fn a_realtek_chip_chosen_by_hand_is_not_a_shared_intel_adapters() {
+        let s = Settings { bt_chip_pid: 0x8771, bt_chip_fw_stem: "rtl8761bu".into(), ..Settings::default() };
+        let chip = |adapter| {
+            let s = shared_chip_settings(&s, adapter);
+            (s.bt_chip_pid, s.bt_chip_fw_stem)
+        };
+        assert_eq!(chip(Some((0x8087, 0x0033))), (0, String::new()));
+        assert_eq!(chip(Some((0x0BDA, 0x8771))), (0x8771, "rtl8761bu".into()));
+        // An ID no table knows may be a Realtek chip
+        assert_eq!(chip(Some((0x1234, 0x5678))), (0x8771, "rtl8761bu".into()));
+    }
 
     #[test]
     fn the_adapters_screen_says_what_the_start_would() {
@@ -4787,6 +5048,18 @@ mod tests {
             assert!(is_start_error(key), "{key}");
         }
         assert!(!is_start_error("error.connect_no_answer"));
+    }
+
+    #[test]
+    fn a_port_reset_comes_after_the_second_open_and_only_once() {
+        use NextAttempt::{AfterPortReset, None, OpenAgain};
+        assert_eq!(next_attempt(InitFailure::NoAnswer, 1, 2, false), OpenAgain);
+        assert_eq!(next_attempt(InitFailure::NoAnswer, 2, 2, false), AfterPortReset);
+        // Only a controller that did not answer is opened again as it is
+        assert_eq!(next_attempt(InitFailure::NeedsReplug, 1, 2, false), AfterPortReset);
+        for attempt in 2..4 {
+            assert_eq!(next_attempt(InitFailure::NoAnswer, attempt, 2, true), None);
+        }
     }
 
     #[test]

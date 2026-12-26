@@ -6,14 +6,4 @@
 //! A role that is written leaves this folder: its file goes, and one beside
 //! `stream.rs` takes its place.
 
-mod asha;
-mod auracast;
-mod gatt;
 mod hid;
-mod le_central;
-mod le_unicast;
-mod sink;
-mod voice;
-
-/// Why, where a call can say it
-const WHY: &str = "not supported by this Bluetooth stack yet";

@@ -7,23 +7,35 @@ english_only: true
 
 # BlueCaster virtual audio device (developer note)
 
-BlueCaster is getting its own virtual audio device: a speaker that apps play
-to, and a microphone that BlueCaster feeds. The aim is to replace the bundled
-virtual audio cables, with less delay and unchanged samples.
+BlueCaster is getting its own virtual audio cable. Any app can play to the
+cable's speaker, and any other app can record the same audio from its
+microphone. The samples stay unchanged, and you can have as many cables as you
+want.
+
+The cable works without BlueCaster. BlueCaster will use it too, in place of the
+bundled virtual audio cables, and will read the audio directly from the driver.
 
 Status:
 
-- **The driver runs in a test VM on Windows 11.** Apps can play to its
-  speaker, and a test program receives the samples unchanged. The
+- **The cable works in a test VM on Windows 11**, also with 64 cables. In
+  exclusive mode, the samples arrive unchanged in all 12 formats. The
   [driver's README](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/develop-v3.x/drivers/bluecaster-audio/README.md#test-results)
   lists the test results.
+- **An hour of audio arrives complete in the VM**, although the VM often stalls for
+  a few milliseconds. The cable [waits](#cable-time) when the VM stalls. A
+  three-hour run on a busy host lost 0.3 s of audio in total. How much the cable
+  waits and loses on a real PC is still untested.
+- **The samples in shared mode are not compared yet.** That needs someone signed
+  in to the VM.
 - **Windows 10, ARM64 and real PCs are untested.** Statements below about
   run-time behaviour come from Microsoft's documentation and samples, unless
   they say that we measured them.
 - **Nothing changes in the app.** Loopback and the bundled cables stay as
   they are. The new device will first appear in developer mode, beside them.
-- **No release ships the driver.** Windows needs a Microsoft-signed package,
-  as for the [USB driver](driver-method-dev.md).
+- **No release ships the driver.** Windows needs a
+  [Microsoft-signed package](#signing-and-what-free-means).
+
+[ASIO](asio-dev.md) has a note of its own.
 
 ## Decisions
 
@@ -34,18 +46,20 @@ Status:
 | Samples to the app | Pending reads on a private device interface | No second audio engine in the path; Windows cleans up if the app dies |
 | Clock | The driver, from the PC's performance counter; later adjusted by the app | A stalled app cannot stall Windows audio |
 | Effects | Raw mode only | Nothing for Windows to attach an effect to |
-| Device | One persistent root-enumerated device | Stays selected as the default device across restarts |
+| Device | One persistent root-enumerated device per cable | Stays selected as the default device across restarts; a change to one cable leaves the others alone |
+| Speaker to microphone | Inside the driver, on one clock, without resampling | Unchanged samples, and the two ends never drift apart |
+| Number of cables | No limit | Each one only costs a little memory |
+| Management | One library for every program | The command-line tool, a standalone app and BlueCaster follow the same rules |
 
 ```mermaid
 flowchart LR
     apps["Apps"] --> engine["Windows audio engine<br>(or exclusive mode)"]
-    engine -->|"shared buffer,<br>one packet per period"| speaker["BlueCasterAudio<br>speaker"]
+    engine -->|"shared buffer,<br>one packet per period"| speaker["Cable:<br>speaker"]
+    speaker -->|"copied as it plays"| mic["Cable:<br>microphone"]
+    mic --> engine2["Windows audio engine<br>(or exclusive mode)"] --> recorders["Recording apps"]
     speaker -->|"pending read completes<br>when a packet is written"| core["BlueCaster"]
     core --> phones["Bluetooth<br>headphones"]
-    phones -->|"voice link"| core
-    core -->|"write"| mic["BlueCasterAudio<br>microphone"]
-    mic --> engine2["Windows audio engine"] --> recorders["Recording apps"]
-    core -.->|"small rate correction"| speaker
+    core -.->|"later: small<br>rate correction"| speaker
 ```
 
 ## Driver model: ACX or PortCls
@@ -92,6 +106,339 @@ WDK 10.0.26100:
 The driver allocates only non-executable pool and has no writable code. That
 is what HVCI requires, but the WDK's HVCI tests have not run yet.
 
+## From the speaker to the microphone
+
+Every cable copies what its speaker plays into a small buffer (64 KB, 85 ms of
+the largest format). Every recording stream copies it out again. The code
+without WDK calls is in the crate `packet-clock`, module `cable`.
+
+**One clock.** Both ends count the same performance counter at the same nominal
+rate. The distance between them is set when a recording meets a playing
+stream, and then stays. Nothing drifts, so nothing has to be resampled.
+
+**The clock can wait.** A sound card's clock never stops, so a late program
+loses audio. A cable has no hardware clock. Instead, [cable time](#cable-time)
+pauses until the program has caught up.
+
+**Silence.** The microphone's clock always runs. While nothing plays, apps
+record silence at the normal pace.
+
+**Formats.** Both ends offer the same 12 formats. The driver never resamples:
+
+| Situation | What the recording gets |
+|---|---|
+| Same format | The same samples |
+| Same rate, more bits | The same values in a larger container |
+| Same rate, fewer bits | The upper bits, without dither |
+| Another rate | Silence. A recording that starts while something plays at another rate gets an error instead |
+
+**The speaker decides the rate.** Playback is never refused because of a
+recording. Refusing it would let a forgotten recording app block all sound.
+
+**In shared mode, Windows hides most of this.** Its audio engine runs each end
+at the rate chosen in the sound settings and converts what apps play or
+record. The two ends must have the same rate there. To rule out a mismatch,
+limit a cable to one rate: `audio-cable rate 1 48000`. Then both ends offer
+only this rate.
+
+**A new rate needs new endpoints.** Windows asks an endpoint for its formats only
+when it is new, and keeps the answer. After a mere restart with another rate,
+shared mode failed to open. The library therefore installs the driver on the
+cable again, and Windows creates new endpoints. After `rate <number> all`, both
+ends keep the last rate until someone changes it in the sound settings.
+
+**Copy-protected audio** is recorded as silence, as on the private device. See
+[Protected audio](#protected-audio).
+
+**The microphone and the private device work at the same time.** The private device
+delivers audio when an app writes it. The microphone delivers audio at playback
+time.
+
+### Delay through the cable
+
+Calculated, with `P` as the period:
+
+| Player | From the app's write to the recorded packet |
+|---|---|
+| Event-driven | `P` until the audio plays, then up to `P` until the recording's packet is full: 10 to 20 ms with 10 ms, 3 to 6 ms with 3 ms |
+| Timer-driven | Most of the app's own buffer, then up to one period of the recording |
+
+In the VM we measured medians of 10 to 21 ms for event-driven streams with
+10 ms, and 2.6 to 6 ms with 3 ms. Timer-driven streams took 103 to 118 ms, because
+the test program fills a large buffer.
+
+In shared mode, the audio engine adds its own buffers on both sides. We have not
+measured that yet.
+
+### Cable time
+
+Both ends count cable time: the performance counter, minus the time the cable
+has waited. The code is in `packet-clock`, module `hold`.
+
+| When | What cable time does |
+|---|---|
+| The PC stalled, so a stream's timer fires late: by more than 1 ms, or a third of a packet if that is shorter | Continues as if the timer had been only that late |
+| The playing program has not written the next packet | Stops before that packet, for up to 100 ms |
+| A recorded packet has ended, but the driver has not reported it yet | Continues for at most the same 1 ms |
+
+A program that is still late after 100 ms gets no more time. Silence then replaces
+the program's audio, as before. The cable waits for the program again after the
+program has written 100 packets.
+
+**Why this is right for a cable:** the audio arrives late instead of never. Both
+ends wait together, so the delay between them does not grow.
+
+**What waiting costs:** while the cable waits, its streams run slower than the PC's
+clock. They do not catch up later. A video player that times its picture by the PC's
+clock has to adjust, as it does for any sound card. On a PC that never stalls, the
+cable never waits. In the VM, the cable waited 14 s in one hour, about 0.4 %,
+while the host was idle. The cable also waits while someone records and nothing
+plays, so a recording of silence gets shorter too.
+
+**What waiting cannot fix:** Windows does not tell the driver when a recording
+program has read a packet. A recording program can also be late while the rest of
+the PC runs normally. Such a program still loses audio. This happened in a
+three-hour run in the VM, with the host 67 % busy on average. The recording lost 30
+packets of 10 ms in 19 places. The driver's counters stayed at zero, because the
+driver cannot see such a loss.
+
+The test tool now shows this kind of loss directly. Windows skips exactly the
+missing packets, each time after the recording program reads late. Windows keeps
+only two packets, so the program has less time with a short period. With a 3 ms
+period, 10 of 59 runs of 20 s lost 1 to 4 packets in the VM.
+
+`audio-cable status` shows how long a cable has waited.
+
+### A microphone that BlueCaster feeds (design only)
+
+For the headset microphone, BlueCaster would write into a cable instead of
+playing to its speaker. The private device would get a `WRITE` request beside
+`READ`. The driver would put the samples into the same buffer whenever no
+stream plays.
+
+The clocks differ here: the headset sets the pace of the writes, and the PC
+that of the recording. The driver would report how full the buffer is, and
+BlueCaster would adjust the rate slightly. Until then, BlueCaster can play to
+the speaker of a second cable, which needs no new code in the driver.
+
+## Several cables
+
+There is no limit on the number of cables. We compared two ways to build them:
+
+| | One device per cable | One device with N pairs of circuits |
+|---|---|---|
+| Add or remove one | Only that device starts or stops | The one device has to change while the others play |
+| Restart or rename one | Interrupts one cable | Interrupts all of them |
+| Endpoint IDs and per-app choices | Each belongs to its own device, which no other cable touches | Depend on the driver giving every pair the same name again |
+| Number and name | The instance ID and the device's name, kept by Windows | A list of our own, which can disagree with Windows |
+| Cost | About 64 KB of non-paged memory, two circuits and one hidden child device | The same without the devices |
+| A bug in one cable | The driver is shared, so it can stop Windows either way | The same |
+
+**We choose one device per cable.** The driver then needs no list of cables:
+everything a cable has is in its device's context. The only cost is one more
+entry in Device Manager.
+
+**The number** is the last part of the instance ID, such as
+`ROOT\BLUECASTERAUDIO\0003`. It stays until the cable is removed. The tool takes
+the lowest free number, so a number can be used again later.
+
+**The practical ceiling** is Windows, not the driver. In the VM, 64 cables worked,
+and adding one still took under a second. We have not seen how Windows' sound
+settings cope with so many devices.
+
+**Endpoint IDs.** They survived every restart of the VM and every rename.
+**Every driver update changed them**, and so does a new sample rate. Apps that
+remember a device by its ID lose their choice then.
+
+This is how Windows works, not a mistake in the driver. Microsoft documents that
+an endpoint ID changes with every driver update. Windows creates new
+endpoints even when the same driver is installed again, and copies the user's
+settings to them. We know of no supported way to prevent this.
+
+Windows 11 24H2 adds a **stable ID** for this purpose. It is the property
+`PKEY_AudioEndpoint_StableId`, `{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},12`.
+Programs can open an endpoint with the stable ID, just as with the normal ID. **In
+the VM, the stable ID survived** three driver updates in a row and `rate`, with four
+cables. Each cable also kept its own volume. BlueCaster should store the stable ID
+where Windows has one.
+
+**Each cable has its own reference strings**, such as `BlueCasterSpeaker0003` and
+`BlueCasterMicrophone0003`. When Windows copies the settings, it finds the old
+endpoint by the hardware ID and the interface's reference string. Microsoft says
+that the copy does not work correctly if several devices share both. The driver
+therefore registers its interfaces itself (`src/interface.rs`), with names made
+from the cable's number. An INF can only give all cables the same names.
+
+With shared strings, one driver update and `rate` also worked in the VM. We changed
+the strings anyway: older Windows versions may behave as documented, and changing
+the strings after a release would create new endpoints once more. **The strings must
+never change after the first release.**
+
+**The private device** of a cable is the child of its device. A program finds
+the cable's number through the parent's instance ID and does not have to open
+anything (`audio-cables`, module `private_device`).
+
+**The circuits' component IDs** are the same in every cable. Microsoft's
+documentation does not say whether that is allowed. It works in the VM.
+
+**The name** is in the device's hardware key, in the value `CableName`. Windows
+clears a device's own name whenever a driver is installed or updated, so the
+driver sets the name again at every start. The endpoints show this name, and a
+rename changes existing endpoints too.
+
+## Managing cables
+
+The crate `drivers/bluecaster-audio/cables` holds the rules. The command-line
+tool `audio-cable` uses it today. A standalone settings app and BlueCaster
+would call the same functions.
+
+| Operation | Administrator | Effect on audio |
+|---|---|---|
+| `list` | No | None |
+| `add`, `remove` | Yes | This cable only |
+| `rename` | Yes | Restarts this cable |
+| `set_rate` | Yes | Restarts this cable and gives it new endpoints |
+| `status` | Yes, as it opens the private device | None |
+
+`status` returns the format that plays, the format that records, whether a
+program reads the private device, and two counters: frames the app wrote too
+late, and frames a recording lost. It also says whether the audio is
+copy-protected.
+
+**How each program gets the rights:**
+
+- **The command-line tool** runs in an elevated prompt.
+- **A standalone settings app** would show the list without elevation, and
+  start itself elevated for a change.
+- **BlueCaster** would send changes through its elevated helper
+  `bluecaster-driver.exe`. Where its SYSTEM service runs, that could also
+  answer `status` without a prompt.
+
+**Status without elevation** matters for a settings page that updates all the
+time. The driver could offer a second private interface that only answers
+`GET_STATUS`. We have not built it.
+
+### The page in BlueCaster (sketch)
+
+- A list of cables: name, number, rate, and what plays and records right now.
+- Buttons to add, rename and remove a cable, and a choice of the rate.
+- A warning when the two ends use different rates or audio is lost.
+- In a profile, each cable as an audio source.
+
+Which *app* is playing or recording comes from Windows' audio sessions, not
+from the driver.
+
+## Two ways to install, one package
+
+The cable will be offered in two ways: by a standalone installer, and as an
+optional part of BlueCaster. Both install the same signed package, with the
+same hardware ID. There is never a second set of cables.
+
+**Who removes it.** Each product writes its name under one registry key, such as
+`HKLM\SOFTWARE\BlueCasterAudio\Installed by`.
+
+1. Installing adds the product's entry. If the driver is there already,
+   nothing else has to happen.
+2. Uninstalling removes the entry. As long as another product is listed, the
+   driver and all cables stay.
+3. The last product removes all cables, their leftover records and the package.
+
+Cables belong to the user, not to a product. BlueCaster never removes a cable on
+its own.
+
+**Which version wins.** The newer one:
+
+- An installer updates the package only if its `DriverVer` is higher. It never
+  goes back to an older one.
+- Programs ask the driver for its protocol version. A higher minor number only
+  adds functions, which the driver lists as capabilities. An older BlueCaster
+  therefore works with a newer driver.
+- A higher major number breaks older programs, so both products must support it
+  before either ships it.
+- An update restarts every cable and gives it new endpoints. If one is in use,
+  Windows may ask for a restart. Updates should therefore be rare, and the
+  installer should say that apps may need the cable chosen again.
+
+**The private device without BlueCaster** is still there, but only SYSTEM and
+administrators can open it, and nobody needs it for the cable to work. If we
+widen the rule for BlueCaster, it also changes for everyone who installs the
+standalone cable. That is a reason to let a SYSTEM service read the audio.
+
+**A standalone installer** has to:
+
+1. add the package to the driver store
+2. add the first cable through the library
+3. install the tool for managing cables, and its own uninstall entry
+4. on uninstall, follow the rules above
+
+**Leftover records.** Microsoft says that removing a device also removes its
+children. In the VM, `pnputil` left the records of the private device behind.
+The library and `vm.ps1 remove` therefore remove them themselves.
+
+### Names
+
+The code and the devices use the current names: "BlueCaster Cable 1",
+`BlueCasterAudio`. Before the first signed release, a public name has to be
+chosen, because hardware IDs and services are hard to rename afterwards.
+
+| Option | For | Against |
+|---|---|---|
+| BlueCaster Cable | Known name, clear origin | Sounds as if it needed BlueCaster |
+| A name of its own | Clearly standalone | Has to be found, checked for trademarks and made known |
+| BlueCaster Cable as product, neutral names inside | The product can be renamed later | Two names in the code |
+
+### A repository of its own?
+
+Everything stays in this repository for now.
+
+| | This repository | Its own repository |
+|---|---|---|
+| Contract with BlueCaster | Changes with both sides in one pull request | Has to be released first, then used |
+| Finding it | Hidden among BlueCaster's files | Own README, issues and releases |
+| Tools and test VM | Shared with the USB driver | Copied, or a third repository |
+
+Moving makes sense once the cable has releases and issues of its own. The
+driver is already a separate workspace that takes one crate from the app,
+`audio-driver-proto`.
+
+## Signing, and what "free" means
+
+The source is free and open, and there is no limit on cables. But Windows only
+loads a kernel driver that Microsoft has signed. The signature costs money and
+paperwork for whoever publishes the driver, not for its users.
+
+What Microsoft asks for (checked in December 2026):
+
+- a Hardware Dev Center account for an organisation, with its legal details
+- **an EV certificate** to register. The submissions themselves can be signed
+  with a cheaper registered certificate
+
+There are two kinds of signature:
+
+| | Attestation | WHCP |
+|---|---|---|
+| Tests | None | Microsoft's test kit (HLK) for every supported Windows version |
+| What Microsoft says | For testing purposes; not for retail through Windows Update | The recommended way |
+| Loads on Windows 10 and 11 | Yes, according to the documentation | Yes |
+
+**An open risk: the Windows Driver Policy.** Since April 2026, newer Windows 11
+versions no longer trust old cross-signed drivers by default. Microsoft
+writes that all new drivers have to go through WHCP. It does not say what that
+means for attestation signatures. We should ask Microsoft before paying for
+anything.
+
+**Cheaper options.** A Microsoft moderator said in April 2026 that Artifact Signing
+(formerly Trusted Signing) cannot replace the EV certificate. Programs that
+sign open-source software for free exist, but we found none that says its
+certificate works for the Hardware Dev Center. We also found no reliable
+account of how other open-source drivers got their signature.
+
+**What works without the signature:**
+
+- building the driver, and loading it on a test PC in test-signing mode. This
+  lowers the security of the whole PC, so we do not offer it to users
+- an [ASIO driver](asio-dev.md), which runs in user mode
+
 ## Bit-perfect audio
 
 "Bit-perfect" depends on how an app plays:
@@ -103,7 +450,8 @@ is what HVCI requires, but the WDK's HVCI tests have not run yet.
   scale. The driver cannot turn this off. How a single app at full volume
   comes through has to be measured.
 
-In the VM, exclusive mode was bit-perfect in all 12 formats. We could not
+In the VM, exclusive mode was bit-perfect in all 12 formats, both to the
+microphone and to the private device. We could not
 measure shared mode, because Windows plays silence until someone signs in.
 
 What the driver does for unchanged samples:
@@ -120,9 +468,95 @@ What the driver does for unchanged samples:
   scales the samples itself. With one, the samples stay at full scale and
   the app gets the volume as a number, which it can send to the headphones.
 
-**Protected audio.** Windows can mark a stream as copy-protected. A driver
-that hands audio to an app must send silence for such a stream. The driver
-does this and tells the app, but we had no protected stream to test it with.
+## Protected audio
+
+A program can ask Windows to copy-protect what it plays. Windows then gives the
+driver two rights for the stream, through `EvtAcxStreamAssignDrmContentId`.
+Microsoft's pages describe them for real sound cards:
+
+| Right | What a driver must do | For a cable |
+|---|---|---|
+| `CopyProtect` | [Prevent recording of what plays](https://learn.microsoft.com/windows-hardware/drivers/audio/drm-requirements). If one of the mixed streams has this right, [mute the path to the recording side](https://learn.microsoft.com/windows-hardware/drivers/audio/content-ids-and-content-rights) | Silence at the microphone and the private device |
+| `DigitalOutputDisable` | Turn off digital outputs | Silence as well, because a program can send the audio anywhere |
+
+So silence is the behaviour Microsoft documents, not an error. Either right alone is
+enough. No setting turns this off. The driver does not pass the audio on to another
+driver, so it does not need the `AcxDrm` functions.
+
+**The rights belong to the audio, not to the moment:**
+
+- **Protection starts:** everything that has not been played yet becomes silent,
+  including the audio that is already in the buffer. The private device may have
+  handed out that part before the rights came.
+- **Protection ends:** audio written before that point stays silent, and so does one more packet. For a
+  timer-driven stream, that packet is the whole buffer. The program may already have written
+  that packet without telling the driver.
+- **Pause:** the protection stays.
+- **A new stream** starts without protection, even if the one before it was
+  protected.
+- **Several programs in shared mode** reach the driver as one mixed stream. If one
+  of them is protected, Windows protects the whole mix until that program
+  closes its stream or lifts the protection.
+
+Each packet from the private device says whether it was silenced
+(`FLAG_PROTECTED`), and `audio-cable status` shows a note. The logic is in
+`packet-clock/src/rights.rs`, with unit tests.
+
+**No licence is needed to test this.** Any WASAPI program can set the rights of its
+own stream, as described under
+[Protected User Mode Audio](https://learn.microsoft.com/windows/win32/coreaudio/protected-user-mode-audio--puma-).
+`audio-check protected` does this. In the test VM, Windows gave the rights to our
+test-signed driver without complaint, even with Driver Verifier on. That does not prove
+the same for a normal PC, or for a player with a licence server. Microsoft's page says that
+releasing the objects clears the protection. In the VM, the protection stayed until the program
+set a policy that allows everything, or closed the stream.
+
+### Microsoft's DRM test
+
+The test kit (HLK) has a test called
+["Audio Codec - DRM Test"](https://learn.microsoft.com/windows-hardware/test/hlk/testref/5bc47d11-e275-4309-aa8a-e0ecd0aa76fb).
+**We have not run it.** What we found out in December 2026:
+
+- **The requirements no longer contain its rule.** The test's page names
+  `Device.Audio.Base.DRM`. The WHCP requirements for Windows 10 1607 and 2004, and
+  for Windows 11 24H2 and 25H2, do not contain it.
+- **Of the official test lists we read, only the one for Windows 10 1607 has the
+  test,** although the 1607 requirements do not mention it. The lists for
+  1703, 2004, 24H2, 25H2 and 26H1 do not. So a WHCP signature for Windows 11 should
+  not depend on it. We do not know whether today's kit still contains the test.
+- **An extra signature attribute exists.** An INF can ask for `DRMLevel = 1300` in its
+  [SignatureAttributes section](https://learn.microsoft.com/windows-hardware/drivers/install/inf-signatureattributes-section).
+  Microsoft adds the attribute only if the submission contains the passed tests, so
+  attestation signing cannot provide it. Our INF does not ask for it. In the VM, `audio-check protected`
+  worked without it.
+- **What the test checks:** that the driver has DRM level 1300 and does not call
+  `DrmForwardContentToFileObject`. Our driver makes no such call.
+
+**The test cannot run in our test VM.** Microsoft does not support test systems in
+VMware, and normally asks for 300 GB of disk space per machine. The test needs:
+
+1. **A controller:** Windows Server 2016 in English, which works with old and new kits, with
+   the desktop, 4 GB of memory and 300 GB of disk space. Microsoft's ready-made VHLK for Hyper-V is
+   smaller: it needs 120 GB on the host.
+2. **A test PC:** a real PC with no data you need to keep, with English Windows
+   and 300 GB of disk space. Secure Boot has to be off, and test-signing mode on.
+3. **A network** that connects both. Without a domain, both need the Guest account.
+
+Steps:
+
+1. Ask Microsoft's hardware support whether protected audio still needs a DRM
+   signature, and which test proves it. If the answer is no, stop here.
+2. Install the kit for the test PC's Windows version on the controller. The listed
+   test needs the kit for Windows 10 1607.
+3. On the test PC, install the kit's client from the controller's `HLKInstall` share.
+   Then install the signed test package and run `audio-cable add`.
+4. On the test PC, run `audio-check protected copy exclusive event 6`.
+5. In HLK Studio, create a project and a pool with the test PC, and set the PC to
+   Ready. Select the cable in the device manager view, and look for "DRM" in the tests.
+6. Run "Audio Codec - DRM Test". It takes about 8 minutes.
+7. Keep the `.hlkx` package and the test's log. If the test fails because of the
+   DRM level, add the signature attribute to the INF and try again. We do not know
+   whether a test-signed package can have it. If the test is missing, note that and the kit's version.
 
 ## Delay
 
@@ -182,11 +616,8 @@ Three details came out of the tests:
 **The private device** is a child of the audio device. ACX handles the
 requests of the audio device itself, and Windows' audio service must be able
 to open that one. The child has its own access rule: SYSTEM and
-Administrators, one program at a time.
-
-**The microphone** works the other way round. The app writes samples, and the
-driver fills the packets that Windows reads. If the app is late, the driver
-sends silence.
+Administrators. Several programs can ask for the status, but only the first one
+that reads gets the audio, until it closes the device.
 
 **The contract** between driver and app is the crate `audio-driver-proto`,
 with a version handshake and a check for every request. Every completed read
@@ -200,9 +631,10 @@ Windows audio has no clock of its own. The audio engine follows the packet
 events and positions the driver reports, so **the driver is the clock.**
 
 - **Today:** the position comes from the performance counter at the nominal
-  rate. The timer only triggers the packet events. A late timer therefore
-  delays one event but never slows the stream. In the VM, the stream's clock
-  stayed within 0.01 ppm of the performance counter for a minute.
+  rate, minus the time the cable has waited (see [Cable time](#cable-time)). The
+  timer only triggers the packet events. Before the cable could wait, the
+  stream's clock stayed within 0.01 ppm of the performance counter for a
+  minute in the VM.
 - **The problem:** Bluetooth headphones and voice links run on their own
   clocks. Over time the app would have too many or too few samples.
 - **The plan:** the app sends a rate correction in parts per million, and the
@@ -220,31 +652,30 @@ The device has no hardware, so something has to create it.
 
 | | Persistent device (`ROOT\BlueCasterAudio`) | Software device (`SwDeviceCreate`) |
 |---|---|---|
-| Created by | `bluecaster-driver.exe`, once, elevated | A process with administrator rights |
+| Created by | An elevated program, once | A process with administrator rights |
 | Lifetime | Until it is uninstalled | Until the handle closes, unless its lifetime is changed |
 | Default device choice | Kept | Windows switches to another device whenever this one disappears |
 
-**We choose the persistent device.** `bluecaster-driver.exe` already asks for
-elevation and installs driver packages. Installing would add the package to
-the driver store, create the device and install the driver on it. Uninstalling
-would remove the device first, then the package. These are new steps beside
-the existing ones, because the USB driver is bound to a device that exists.
+**We choose the persistent device.** The library creates it with its final
+instance ID and installs the driver from the driver store on this device only.
+Tools such as `devcon` install on every device with the hardware ID, which
+would interrupt the other cables.
 
 The INF:
 
 - uses the class `MEDIA` and starts at Windows 10 build 19041
-- registers the speaker under the audio, render and real-time categories,
-  with the reference string `Speaker0`, which must match the circuit's name
+- does not list the speaker's and the microphone's interfaces. The driver registers
+  them, because each cable needs [its own names](#several-cables)
 - names the device "BlueCaster"
 - needs no coinstaller, because KMDF and ACX are part of Windows
 
-**Signing** is the same as for the USB driver: the catalog and the `.sys` need
-Microsoft's signature, through attestation signing or WHQL. One registration
-covers both drivers.
+One registration for [signing](#signing-and-what-free-means) covers this driver
+and the USB driver.
 
 ## Stages
 
-Each stage is one pull request. All of them stay in developer mode.
+The cable and BlueCaster can move ahead separately. Everything in BlueCaster
+stays in developer mode until the release.
 
 1. **Skeleton** (done). Proves that an ACX driver can be written in Rust
    and packaged.
@@ -254,39 +685,108 @@ Each stage is one pull request. All of them stay in developer mode.
    PortCls for good.
 3. **Contract crate and the read path** (done for exclusive mode). Adds the
    private interface, pending reads and silence for protected audio. A test
-   tool compares the received samples with the played ones. Shared mode and
-   protected audio are still open.
-4. **The app as a reader.** Adds a developer-mode audio source beside loopback
-   and the cables, and measures the delay of all three.
-5. **Install and uninstall** in `bluecaster-driver.exe`.
-6. **More formats** (done) **and a volume element** (open). Proves bit-perfect
+   tool compares the received samples with the played ones. Shared mode is
+   still open.
+4. **The cable** (done in the VM for exclusive mode). Adds the microphone, any
+   number of cables, the library and the command-line tool. The
+   [VM checklist](#vm-checklist) lists what is open.
+5. **BlueCaster as a reader.** Adds a developer-mode audio source beside loopback
+   and the bundled cables, and measures the delay of all three.
+6. **Two installers.** The standalone one, and the optional part of BlueCaster,
+   with the [rules above](#two-ways-to-install-one-package).
+7. **The page in BlueCaster**, and the same functions in a standalone app. Needs
+   the status without elevation.
+8. **More formats** (done) **and a volume element** (open). Proves bit-perfect
    playback up to 96 kHz.
-7. **Short periods and rate correction**, together with shorter encoding
+9. **Short periods and rate correction**, together with shorter encoding
    rounds in the app. Proves the lower delay and hours of playback without
    drift.
-8. **Microphone.**
-9. **More than two channels.**
-10. **Release**, once signing exists. The bundled cables stay until the new
+10. **A microphone that BlueCaster feeds.**
+11. **More than two channels.**
+12. **Release**, once signing exists. The bundled cables stay until the new
     device has proven itself.
+
+[ASIO](asio-dev.md#stages) has its own stages and does not have to wait for these.
+
+## VM checklist
+
+Run with Driver Verifier on, as in the
+[driver's README](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/develop-v3.x/drivers/bluecaster-audio/README.md#testing-in-the-vm).
+
+**Still open:**
+
+1. `loop shared event 60` with someone signed in to the guest. Sign in at the VM's
+   console, then run on the host
+   `.\vm.ps1 run 'C:\bc-test\audio\audio-check.exe loop shared event 60'`.
+2. The default device after a restart, and Windows' sound settings with 32 cables
+   and more. Both need someone signed in.
+3. Let a real PC sleep and wake up while audio plays and records. The VM cannot
+   show this: when the guest goes to sleep, VMware suspends the whole VM. We tried
+   sleep in the VM once. Windows did not crash and all cables were still there, but
+   both test programs gave up because they got no event for a second. We do not know
+   whether a stream continues after wake-up. **Do not repeat the sleep test in the
+   test VM.** When the VM resumes, VMware takes the USB Bluetooth adapter named in
+   its settings away from the host.
+4. Record for several hours without playing, then play.
+5. `protected copy exclusive event 6` on a real PC, and a player with real protected
+   content. In the VM, we only ran the first test.
+6. `loop exclusive event 3600` on a real PC, then `audio-cable status 1`. Note how
+   long the cable waited. In the VM it was about 0.4 % of the time.
+7. Windows 10, ARM64 and a real PC. On each one, in test-signing mode:
+
+   ```powershell
+   pnputil /add-driver bluecasteraudio.inf
+   .\audio-cable.exe add
+   .\audio-check.exe formats
+   .\audio-check.exe loop exclusive event 60
+   .\audio-check.exe cycle 15
+   ```
+
+   On Windows 10, also set a volume on two cables, update the driver, and check that
+   both volumes are still there.
+
+In one early run with 8 cables, a recording could not be opened (0x88890008,
+unsupported format). The error did not happen again in 12 runs, and we do not know
+the cause.
+
+**Repeat after every change to the driver:**
+
+1. `formats`, `cycle`, `misuse`, `abandon` and `pause`.
+2. `compare` and `loop` in all 12 formats, with `event` and `timer`.
+3. `restarts exclusive event 50` and `restarts exclusive timer 50`.
+4. `loop` on two cables at the same time, while a third one is added, renamed,
+   limited to one rate and removed.
+5. `protected copy`, `digital` and `both`, in exclusive mode with `event` and
+   `timer`, and `protected copy shared event 6`.
+6. After `rate`, `play shared` works at the new rate.
+7. After a restart: same numbers, names, rates and endpoint IDs.
+8. `vm.ps1 remove` leaves no device behind, also under `BLUECASTERAUDIO`.
+
+**Before signing:** decide about Microsoft's DRM test. See
+[Microsoft's DRM test](#microsofts-drm-test).
 
 ## Open questions for the owner
 
 1. **Windows 10:** if ACX does not work reliably there, should the device be
    for Windows 11 only, or should we write a PortCls version?
-2. **Visibility:** should the speaker be there all the time, or only while
-   BlueCaster runs? Always visible keeps the user's default device. But apps
-   then play into silence while BlueCaster is closed.
-3. **Who may read the audio?** The core runs as the signed-in user, but only
-   SYSTEM and Administrators can open the private device, as for the USB
-   driver. The app needs a wider rule, or a service in between. A wider rule lets other
-   programs of that user open the interface too. They can already record the
-   same audio through loopback.
-4. **Default format:** 48 kHz with 24-bit samples, or the rate of the
-   connected headphones?
-5. **Volume:** should the Windows volume of the speaker control the volume of
-   the headphones?
-6. **Signing:** who registers with Microsoft's Hardware Dev Center, and when?
-   No stage before the release depends on it.
+   We suggest Windows 11 first, and deciding after a test on Windows 10.
+2. **Signing:** who registers with Microsoft's Hardware Dev Center, and who pays
+   for the EV certificate? We suggest asking Microsoft first whether
+   attestation is still enough. No stage before the release depends on it.
+3. **Name:** which public name does the cable get? It has to be fixed before the
+   first signed release.
+4. **Who may read the audio directly?** BlueCaster's core runs as the signed-in
+   user, but only SYSTEM and administrators can open the private device. We
+   suggest a service in between, and the microphone end where no service runs.
+   A wider rule would be simpler, but would apply to everyone who installs the
+   cable alone.
+5. **Default format:** 48 kHz with 24-bit samples, as now? We suggest keeping it,
+   as most apps use 48 kHz. Each cable can be limited to another rate.
+6. **Volume:** should the Windows volume of the speaker change the samples in the
+   cable? Today Windows does that. For BlueCaster, it could control the
+   headphones instead.
+7. **ASIO:** should BlueCaster get an [ASIO driver](asio-dev.md), under which
+   licence?
 
 ## Sources
 
@@ -304,6 +804,28 @@ Microsoft Learn:
 - [PortCls support by operating system](https://learn.microsoft.com/windows-hardware/drivers/audio/portcls-support-by-operating-system)
 - [IMiniportWaveRTStreamNotification](https://learn.microsoft.com/windows-hardware/drivers/ddi/portcls/nn-portcls-iminiportwavertstreamnotification)
 - [High-resolution timers](https://learn.microsoft.com/windows-hardware/drivers/kernel/high-resolution-timers)
+- [EVT_ACX_STREAM_GET_CAPTURE_PACKET](https://learn.microsoft.com/windows-hardware/drivers/ddi/acxstreams/nc-acxstreams-evt_acx_stream_get_capture_packet)
+- [Endpoint ID strings](https://learn.microsoft.com/windows/win32/coreaudio/endpoint-id-strings)
+- [PKEY_AudioEndpoint_StableId](https://learn.microsoft.com/windows/win32/coreaudio/pkey-audioendpoint-stableid)
+- [How Windows moves endpoint settings to a new driver](https://learn.microsoft.com/windows-hardware/drivers/audio/operating-system-upgrades)
+- [DRM requirements](https://learn.microsoft.com/windows-hardware/drivers/audio/drm-requirements)
+- [Content IDs and content rights](https://learn.microsoft.com/windows-hardware/drivers/audio/content-ids-and-content-rights)
+- [ACXDRMRIGHTS](https://learn.microsoft.com/windows-hardware/drivers/ddi/acxstreams/ns-acxstreams-acxdrmrights)
+- [Protected User Mode Audio](https://learn.microsoft.com/windows/win32/coreaudio/protected-user-mode-audio--puma-)
+- [INF SignatureAttributes section](https://learn.microsoft.com/windows-hardware/drivers/install/inf-signatureattributes-section)
+- [Audio Codec - DRM Test](https://learn.microsoft.com/windows-hardware/test/hlk/testref/5bc47d11-e275-4309-aa8a-e0ecd0aa76fb)
+- [WHCP requirements](https://learn.microsoft.com/windows-hardware/design/compatibility/whcp-specifications-policies)
+  and the [official test lists](https://aka.ms/HLKPlaylist)
+- [SetupDiCreateDeviceInfo](https://learn.microsoft.com/windows/win32/api/setupapi/nf-setupapi-setupdicreatedeviceinfow)
+- [DiInstallDevice](https://learn.microsoft.com/windows/win32/api/newdev/nf-newdev-diinstalldevice)
+- [DiUninstallDevice](https://learn.microsoft.com/windows/win32/api/newdev/nf-newdev-diuninstalldevice)
+- [Register for the Hardware Program](https://learn.microsoft.com/windows-hardware/drivers/dashboard/hardware-program-register)
+- [Code signing requirements](https://learn.microsoft.com/windows-hardware/drivers/dashboard/code-signing-reqs)
+- [Driver signing offerings](https://learn.microsoft.com/windows-hardware/drivers/dashboard/driver-signing-offerings)
+- [Attestation signing](https://learn.microsoft.com/windows-hardware/drivers/dashboard/code-signing-attestation)
+- [The Windows Driver Policy](https://support.microsoft.com/en-us/windows/hardware/drivers/the-windows-driver-policy) (support.microsoft.com)
+- [Artifact Signing and the EV certificate](https://learn.microsoft.com/answers/questions/5866910)
+  (a moderator's answer, not documentation)
 - [SwDeviceCreate](https://learn.microsoft.com/windows/win32/api/swdevice/nf-swdevice-swdevicecreate)
 
 Code and headers:

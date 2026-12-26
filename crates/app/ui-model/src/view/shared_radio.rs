@@ -13,7 +13,7 @@ use crate::i18n::{js_number, t};
 use crate::linkstats::format_bytes;
 use crate::series::{js_round, to_fixed};
 use crate::t;
-use crate::view::adapter::adapter_name;
+use crate::view::adapter::{adapter_name, adapter_supported};
 use crate::view::diagnostics::DASH;
 
 /// The shared radio's list holds at most this many (core settings.rs
@@ -30,13 +30,13 @@ pub const HISTORY_MS: f64 = HISTORY as f64 * 1000.0;
 pub const SHARING_GAP_MS: f64 = 3000.0;
 
 /// Sharing runs, or starts with the next classic connection: developer
-/// mode, sharing on and peripherals listed
+/// mode, sharing on, and peripherals listed or Windows may see all devices
 pub fn sharing_on(s: &Settings) -> bool {
     s.developer_mode
         && s.dev_features.peripherals
         && s.shared_radio_enabled
         && !s.shared_radio_adapter.is_empty()
-        && !s.shared_radio_peers.is_empty()
+        && (s.shared_radio_all || !s.shared_radio_peers.is_empty())
 }
 
 /// The shared radio transport is currently running (not stopped)
@@ -67,10 +67,12 @@ pub fn shared_radio_shown(offered: bool, usable: bool, peers: usize) -> bool {
     offered && (usable || peers > 0)
 }
 
-/// A random address that changes (resolvable or non-resolvable private:
-/// not the 11 of a static one in its top bits): the broker cannot follow it
+/// A random address that changes and does not tell whose it is
+/// (non-resolvable private: 00 in its top bits): the broker cannot follow
+/// it. A resolvable one (01) it can, once the device is paired
 pub fn changing_address(d: &NearbyLeDevice) -> bool {
-    d.random && d.address.get(..2).and_then(|b| u8::from_str_radix(b, 16).ok()).is_none_or(|b| b >> 6 != 3)
+    d.random
+        && d.address.get(..2).and_then(|b| u8::from_str_radix(b, 16).ok()).is_none_or(|b| b >> 6 != 3 && b >> 6 != 1)
 }
 
 /// A listed peripheral's name, else its address
@@ -151,13 +153,12 @@ pub struct AdapterChoice {
     pub label: String,
 }
 
-/// The adapters the shared radio may open, as it names them: Intel's and
-/// MediaTek's on WinUSB, and on BlueCaster's own driver while that is in
-/// force (`own_driver`, [`crate::view::adapter::own_driver_on`]; the core
-/// opens such an adapter through that driver). bt-host runs only these
-/// vendors' loaders before the shared transport opens the adapter; a
-/// MediaTek chip its loader does not know (firmware.vendor_unsupported) is
-/// left out.
+/// The adapters the shared radio may open, as it names them: those on
+/// WinUSB, and on BlueCaster's own driver while that is in force
+/// (`own_driver`, [`crate::view::adapter::own_driver_on`]; the core opens
+/// such an adapter through that driver). Any vendor's: the chip is set up as
+/// for ordinary audio first. Only a chip whose firmware BlueCaster cannot
+/// load is left out. Whether an adapter can share turns out when it opens.
 pub fn adapter_choices(list: &[AdapterInfo], own_driver: bool) -> Vec<AdapterChoice> {
     list.iter()
         .filter(|a| match a.driver {
@@ -165,7 +166,7 @@ pub fn adapter_choices(list: &[AdapterInfo], own_driver: bool) -> Vec<AdapterCho
             ipc::DriverKind::OwnDriver => own_driver,
             _ => false,
         })
-        .filter(|a| shared_radio_vendor(a))
+        .filter(|a| adapter_supported(a))
         .map(|a| AdapterChoice { value: format!("{:04X}:{:04X}", a.vid, a.pid), label: adapter_name(a) })
         .collect()
 }
@@ -178,16 +179,6 @@ pub fn adapter_texts(own_driver: bool) -> (&'static str, &'static str) {
         ("ui.adapter.shared_needs_adapter_own", "ui.adapter.shared_adapter_own")
     } else {
         ("ui.adapter.shared_needs_adapter", "ui.adapter.shared_adapter")
-    }
-}
-
-/// A chip the shared radio runs on: Intel, or a MediaTek chip whose
-/// firmware BlueCaster loads
-fn shared_radio_vendor(a: &AdapterInfo) -> bool {
-    match a.vendor.as_str() {
-        "Intel" => true,
-        "MediaTek" => a.vendor_note.as_ref().is_none_or(|n| n.key != "firmware.vendor_unsupported"),
-        _ => false,
     }
 }
 
@@ -259,6 +250,16 @@ pub fn can_add_typed(peers: &[SharedRadioPeer], typed: &str) -> bool {
 pub fn peer_title(p: &SharedRadioPeer) -> String {
     let name = p.name.trim();
     if name.is_empty() { p.address.clone() } else { name.to_owned() }
+}
+
+/// The devices connected to Windows that are not on the list (Windows may
+/// see them all)
+pub fn unlisted_links<'a>(
+    peers: &[SharedRadioPeer],
+    status: Option<&'a SharedRadioStatus>,
+) -> Vec<&'a SharedRadioLink> {
+    let links = status.map(|r| r.peers.as_slice()).unwrap_or_default();
+    links.iter().filter(|l| l.connected && !is_listed(peers, &l.address)).collect()
 }
 
 /// The line under a listed peripheral: its address (when its name is the
@@ -538,6 +539,7 @@ mod tests {
             problem_code: None,
             health: None,
             driver_packages: None,
+            way: None,
             firmware_source: None,
         }
     }
@@ -548,7 +550,9 @@ mod tests {
         assert!(!sharing_on(&Settings { developer_mode: false, ..sharing() }));
         assert!(!sharing_on(&Settings { shared_radio_enabled: false, ..sharing() }));
         assert!(!sharing_on(&Settings { shared_radio_peers: vec![], ..sharing() }));
-        // Offered in developer mode with Features > Peripherals, as the
+        // Windows sees all devices: none has to be listed
+        assert!(sharing_on(&Settings { shared_radio_peers: vec![], shared_radio_all: true, ..sharing() }));
+        // Offered in developer mode with Choose tools > Peripherals, as the
         // core applies it
         assert!(shared_radio_offered(&sharing()));
         assert!(!shared_radio_offered(&Settings { developer_mode: false, ..sharing() }));
@@ -564,12 +568,13 @@ mod tests {
     }
 
     #[test]
-    fn a_changing_random_address_cannot_be_shared() {
+    fn an_address_nobody_can_follow_cannot_be_shared() {
         // Public, and static random (11 in the top bits)
         assert!(!changing_address(&nearby("5A:01:02:03:04:05", "", false, true)));
         assert!(!changing_address(&nearby("F3:11:22:33:44:55", "MX Keys", true, true)));
-        // Resolvable (01) and non-resolvable (00) private
-        assert!(changing_address(&nearby("5A:01:02:03:04:05", "", true, true)));
+        // Resolvable private (01): found again once it is paired
+        assert!(!changing_address(&nearby("5A:01:02:03:04:05", "", true, true)));
+        // Non-resolvable (00)
         assert!(changing_address(&nearby("1A:01:02:03:04:05", "", true, true)));
         assert!(changing_address(&nearby("", "", true, true)));
     }
@@ -613,7 +618,6 @@ mod tests {
 
     #[test]
     fn the_adapter_is_one_on_winusb_named_by_its_usb_ids() {
-        // Another vendor's adapter on WinUSB: its firmware would not load
         let realtek = AdapterInfo {
             display_name: "RTL8761BU".into(),
             vendor: "Realtek".into(),
@@ -626,7 +630,10 @@ mod tests {
             adapter(0x8087, 0x0026, DriverKind::Winusb),
         ];
         let choices = adapter_choices(&list, false);
-        assert_eq!(choices.iter().map(|c| c.value.as_str()).collect::<Vec<_>>(), ["8087:0033", "8087:0026"]);
+        assert_eq!(
+            choices.iter().map(|c| c.value.as_str()).collect::<Vec<_>>(),
+            ["8087:0033", "0BDA:A729", "8087:0026"]
+        );
         assert_eq!(choices[0].label, "Intel AX210");
         // The saved one, else the first
         assert_eq!(selected_adapter(&sharing(), &choices), "8087:0033");
@@ -637,7 +644,7 @@ mod tests {
         assert_eq!(selected_adapter(&Settings { shared_radio_adapter: String::new(), ..sharing() }, &[]), "");
         assert!(adapter_ok(&choices, "8087:0033"));
         assert!(!adapter_ok(&choices, "8087:0032"));
-        assert!(!adapter_ok(&choices, "0BDA:A729"));
+        assert!(adapter_ok(&choices, "0BDA:A729"));
         // Two with the same IDs cannot be told apart
         let twins = adapter_choices(&[list[0].clone(), list[0].clone()], false);
         assert!(!adapter_ok(&twins, "8087:0033"));
@@ -654,8 +661,8 @@ mod tests {
         let values = |own| adapter_choices(&list, own).into_iter().map(|c| c.value).collect::<Vec<_>>();
         // Off: WinUSB alone, as before the own driver existed
         assert_eq!(values(false), ["8087:0033"]);
-        // On: both, in the list's order; still Intel and MediaTek only
-        assert_eq!(values(true), ["8087:0026", "8087:0033"]);
+        // On: all, in the list's order
+        assert_eq!(values(true), ["8087:0026", "0BDA:A729", "8087:0033"]);
         // The switch counts only in developer mode
         let mut s = sharing();
         s.own_driver = true;
@@ -675,7 +682,7 @@ mod tests {
     }
 
     #[test]
-    fn mediatek_adapters_are_offered_when_their_firmware_loads() {
+    fn every_vendor_is_offered_unless_its_firmware_cannot_load() {
         let mediatek = |pid: u16, note: &str| AdapterInfo {
             display_name: "MT7922".into(),
             vendor: "MediaTek".into(),
@@ -690,7 +697,10 @@ mod tests {
             adapter(0x8087, 0x0033, DriverKind::Winusb),
         ];
         let choices = adapter_choices(&list, false);
-        assert_eq!(choices.iter().map(|c| c.value.as_str()).collect::<Vec<_>>(), ["0E8D:0616", "8087:0033"]);
+        assert_eq!(
+            choices.iter().map(|c| c.value.as_str()).collect::<Vec<_>>(),
+            ["0E8D:0616", "0CF3:E300", "8087:0033"]
+        );
         assert_eq!(choices[0].label, "MediaTek MT7922");
     }
 
@@ -720,10 +730,22 @@ mod tests {
     }
 
     #[test]
+    fn unlisted_devices_show_while_connected() {
+        let r = status(
+            "connected",
+            vec![link("AC:8E:BD:28:83:A3", true), link("C0:11:22:33:44:55", true), link("C0:11:22:33:44:66", false)],
+        );
+        let peers = sharing().shared_radio_peers;
+        let found = unlisted_links(&peers, Some(&r));
+        assert_eq!(found.iter().map(|l| l.address.as_str()).collect::<Vec<_>>(), ["C0:11:22:33:44:55"]);
+        assert!(unlisted_links(&[], None).is_empty());
+    }
+
+    #[test]
     fn the_scan_lists_connectable_or_named_advertisers() {
         let found = listed_nearby(vec![
             nearby("AC:8E:BD:28:83:A3", "Xbox Wireless Controller", false, true),
-            nearby("5A:01:02:03:04:05", "", true, true),
+            nearby("1A:01:02:03:04:05", "", true, true),
             nearby("11:22:33:44:55:66", "", false, false),
             nearby("12:22:33:44:55:66", "Beacon", false, false),
         ]);
@@ -735,7 +757,7 @@ mod tests {
         assert!(can_add_found(&[], &found[0]));
         assert_eq!(found_title(&found[1]), "Unnamed");
         assert_eq!(found_line(&found[0]), "AC:8E:BD:28:83:A3 · -61 dBm");
-        assert_eq!(found_line(&found[1]), "5A:01:02:03:04:05 · -61 dBm · changing address, cannot be shared");
+        assert_eq!(found_line(&found[1]), "1A:01:02:03:04:05 · -61 dBm · changing address, cannot be shared");
     }
 
     #[test]

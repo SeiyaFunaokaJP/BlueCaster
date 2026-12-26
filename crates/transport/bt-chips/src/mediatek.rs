@@ -106,8 +106,9 @@ const CHIP_FLAVORED: u16 = 0x7961;
 
 /// Chips this loader takes (the chip ID's low half): the MT79xx of
 /// MediaTek's Windows driver, whose files share one layout. The MT7921
-/// reports 0x7961, the MT7927 0x6639. USB IDs in chips::LOADER_CHIPS; the
-/// MT7925 (#86) and an MT7921 have been seen, the others are untested.
+/// reports 0x7961, the MT7927 0x6639. USB IDs in chips::LOADER_CHIPS. The
+/// MT7925 (#86), MT7922 (#674, #983) and MT7921 (PR #432) work in users'
+/// reports; the others are untested.
 pub const CHIPS: &[u16] = &[0x7925, 0x7922, 0x7961, 0x7902, CHIP_MT6639];
 
 /// The MT7927's chip ID
@@ -228,7 +229,7 @@ pub fn wmt_command(op: u8, flag: u8, data: &[u8]) -> Vec<u8> {
 }
 
 /// Whether this command is the loader's "Bluetooth on" (WMT function
-/// control, 1); Developer > Debug steps go in before it
+/// control, 1); Adapters > Developer steps go in before it
 /// (crate::mtk_debug_steps)
 pub fn is_func_on(command: &[u8]) -> bool {
     command == wmt_command(WMT_FUNC_CTRL, 0, &[0x01]).as_slice()

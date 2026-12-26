@@ -9,6 +9,8 @@ use bt_proto::l2cap::{CID_SIGNALING, Parsed, Signal, frame, parse_frame, parse_s
 use bt_proto::rtp;
 use bt_proto::sdp::{Element, Pdu, uuid};
 
+mod le;
+
 use super::*;
 use crate::avdtp::{Failure, Step};
 use crate::hci::tests::answer;
@@ -85,6 +87,10 @@ impl Sim {
                 pair_incoming: false,
                 media_flush: Some(100 * MS),
                 endpoints: vec![LocalEndpoint { codec_type: 0, info: vec![0xFF, 0xFF, 2, 53] }],
+                le: true,
+                battery: false,
+                voice: false,
+                random: |b| b.fill(0x5A),
             }),
             now: Time::ZERO,
             t: Traits { seps: t.seps.max(1), ..t },
@@ -504,7 +510,7 @@ fn the_link_is_told_of_step_by_step() {
     let mut s = Sim::connected(Traits::default());
     let up = Event::LinkUp { addr: A, handle: H, by_device: false };
     let first = Event::Note { addr: A, note: Note::SecuresFirst };
-    let encrypted = Event::Encrypted { addr: A, key_size: Some(16) };
+    let encrypted = Event::Encrypted { addr: A, key_size: Some(16), aes_ccm: false };
     assert_eq!(s.links[..3], [up, first, encrypted]);
     assert!(matches!(s.links[3], Event::Signaling { handle: H, .. }));
     let completed = s.e.controller_packets(A);
@@ -526,6 +532,31 @@ fn the_link_is_told_of_step_by_step() {
     s.run();
     assert_eq!(s.take(), [Event::Probed]);
     assert_eq!(s.commands.last(), Some(&0x0C3F));
+}
+
+#[test]
+fn a_chip_makers_command_is_sent_and_its_end_told() {
+    let ended = |status| Event::CommandAnswered { opcode: 0xFD98, status };
+    let mut s = Sim::new(Traits::default());
+    s.e.send_command(0xFD98, vec![0x56, 1]);
+    s.run();
+    assert_eq!((s.take(), s.commands.last()), (vec![ended(Some(0))], Some(&0xFD98)));
+    // Refused, then left unanswered, more often than a dead controller's
+    // commands are
+    s.e.send_command(0xFD98, vec![0x56, 1]);
+    assert_eq!(s.e.next_command(s.now), Some(vec![0x98, 0xFD, 2, 0x56, 1]));
+    s.status(0xFD98, status::UNKNOWN_COMMAND);
+    s.run();
+    assert_eq!(s.take(), [ended(Some(1))]);
+    for _ in 0..4 {
+        s.e.send_command(0xFD98, vec![0x56, 1]);
+        assert!(s.e.next_command(s.now).is_some());
+        s.wait();
+        assert_eq!(s.take(), [ended(None)]);
+    }
+    s.e.probe();
+    s.run();
+    assert_eq!(s.take(), [Event::Probed]);
 }
 
 #[test]

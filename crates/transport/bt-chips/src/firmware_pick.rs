@@ -107,7 +107,7 @@ const SYSTEM_FOLDER: &str = "/lib/firmware";
 const COMPRESSED: [&str; 2] = ["zst", "xz"];
 
 /// The system's firmware folder; None: it has none
-fn system_folder() -> Option<&'static Path> {
+pub(crate) fn system_folder() -> Option<&'static Path> {
     cfg!(target_os = "linux").then_some(Path::new(SYSTEM_FOLDER))
 }
 
@@ -117,30 +117,34 @@ pub fn has_windows_drivers() -> bool {
     cfg!(windows)
 }
 
-/// The file `name` in the system's firmware folder, checked as every other.
-/// A compressed copy is only told of in the log.
+/// The chip `name` of Realtek's Windows driver (crate::realtek_btnic) where
+/// that driver cannot be there, if crate::realtek_common serves it: that
+/// loader runs then, and takes files under other names too. The start and
+/// [`preflight`] both go by this.
+pub fn realtek_without_driver(name: &str) -> Option<&'static crate::realtek_common::table::Chip> {
+    if has_windows_drivers() { None } else { crate::realtek_common::table::named(name) }
+}
+
+/// The file `name` in the system's firmware folder, checked as every other
 fn pick_system(folder: &Path, src: &Source, name: &str) -> Picked {
     let mut rejected = Vec::new();
     if name.contains(['\\', '/']) {
         return Picked { data: None, rejected };
     }
     for path in [folder.join(src.sub).join(name), folder.join(name)] {
-        let Ok(data) = std::fs::read(&path) else {
-            if let Some(x) = COMPRESSED.iter().find(|x| path.with_file_name(format!("{name}.{x}")).is_file()) {
-                tracing::warn!(
-                    target: LOG_TARGET,
-                    "{} firmware: the system has {name} compressed ({x}); decompress it into the firmware folder",
-                    src.vendor
-                );
-            }
-            continue;
-        };
+        let Ok(data) = std::fs::read(&path) else { continue };
         match full_check(src.check, name, &data) {
             Ok(()) => return Picked { data: Some((data, Origin::System)), rejected },
             Err(why) => rejected.push(Rejected { file: name.to_owned(), folder: false, why: why.to_owned() }),
         }
     }
     Picked { data: None, rejected }
+}
+
+/// How the system's firmware folder has the file `name` compressed ("zst")
+fn compressed_in_system(folder: &Path, src: &Source, name: &str) -> Option<&'static str> {
+    let folders = [folder.join(src.sub), folder.to_path_buf()];
+    COMPRESSED.into_iter().find(|x| folders.iter().any(|f| f.join(format!("{name}.{x}")).is_file()))
 }
 
 /// Where a file was taken from
@@ -259,7 +263,27 @@ pub fn pick(
     Picked { data: None, rejected }
 }
 
-/// [`pick`] as a loader's FileReader on this PC: logs what it took and
+/// [`pick`], else the file in the `system`'s own firmware folder: all the
+/// places a loader looks in
+pub(crate) fn pick_anywhere(
+    dir: &Path,
+    windows: Option<&Path>,
+    index: Option<&Index>,
+    adapter: Option<(u16, u16)>,
+    system: Option<&Path>,
+    src: &Source,
+    name: &str,
+) -> Picked {
+    let mut picked = pick(dir, windows, index, adapter, src, name);
+    if let Some(folder) = system.filter(|_| picked.data.is_none()) {
+        let system = pick_system(folder, src, name);
+        picked.data = system.data;
+        picked.rejected.extend(system.rejected);
+    }
+    picked
+}
+
+/// [`pick_anywhere`] as a loader's FileReader on this PC: logs what it took and
 /// skipped (file names only) and records it (crate::driver_files)
 pub fn reader(dir: PathBuf, adapter: Option<(u16, u16)>, src: Source) -> crate::bringup::FileReader {
     Box::new(move |name: &str| {
@@ -267,11 +291,16 @@ pub fn reader(dir: PathBuf, adapter: Option<(u16, u16)>, src: Source) -> crate::
         // Read before the stack started (core waits for it); never waited
         // for here, on the stack's thread
         let index = crate::driver_package::this_pc_if_ready();
-        let mut picked = pick(&dir, windows.as_deref(), index.as_deref(), adapter, &src, name);
-        if let Some(folder) = system_folder().filter(|_| picked.data.is_none()) {
-            let system = pick_system(folder, &src, name);
-            picked.data = system.data;
-            picked.rejected.extend(system.rejected);
+        let system = system_folder();
+        let picked = pick_anywhere(&dir, windows.as_deref(), index.as_deref(), adapter, system, &src, name);
+        if picked.data.is_none()
+            && let Some(x) = system.and_then(|folder| compressed_in_system(folder, &src, name))
+        {
+            tracing::warn!(
+                target: LOG_TARGET,
+                "{} firmware: the system has {name} compressed ({x}); decompress it into the firmware folder",
+                src.vendor
+            );
         }
         for r in &picked.rejected {
             tracing::warn!(target: LOG_TARGET, "{} firmware: skipped {}", src.vendor, r.line());
@@ -313,6 +342,8 @@ pub struct Preflight {
     pub available: bool,
     /// From the firmware folder (else the vendor's driver)
     pub folder: bool,
+    /// That folder is the system's own (Linux)
+    pub system: bool,
     /// The firmware files found ("BT_RAM_CODE_MT7925_1_1_hdr.bin")
     pub files: Vec<String>,
     /// The driver store package they are in ("mtkbtfilterx.inf")
@@ -334,6 +365,8 @@ impl Preflight {
     pub fn summary(&self) -> String {
         let mut s = if !self.available {
             if self.optional { "none (optional)".to_owned() } else { "not found".to_owned() }
+        } else if self.system {
+            format!("the system's firmware folder {}", self.files.join(", "))
         } else if self.folder {
             format!("firmware folder {}", self.files.join(", "))
         } else {
@@ -488,7 +521,8 @@ pub fn preflight_in(
 
 /// The loader family of an adapter, None for a chip no loader of
 /// BlueCaster loads firmware into here (Realtek chips of BTstack's table
-/// have their own check, chips::firmware_check). `btstack_table`: the host
+/// have their own check, chips::firmware_check) and for one of
+/// crate::realtek_common, which has its own [`preflight`]. `btstack_table`: the host
 /// stack's own Realtek firmware table (crate::chips::resolve_realtek_pid)
 pub fn family(vendor: ChipVendor, vid: u16, pid: u16, btstack_table: &[(u16, u16, &str)]) -> Option<Family> {
     match vendor {
@@ -497,10 +531,19 @@ pub fn family(vendor: ChipVendor, vid: u16, pid: u16, btstack_table: &[(u16, u16
         ChipVendor::Qualcomm if crate::chips::chip_supported(vendor, vid, pid) => Some(crate::qualcomm::family()),
         ChipVendor::Intel => Some(crate::intel::family()),
         ChipVendor::Broadcom => crate::broadcom::family(vid, pid),
-        ChipVendor::Realtek => crate::realtek_btnic::adapter_chip(vid, pid, btstack_table)
-            .map(|(_, file)| crate::realtek_btnic::family(file)),
+        ChipVendor::Realtek => {
+            let (name, file) = crate::realtek_btnic::adapter_chip(vid, pid, btstack_table)?;
+            realtek_without_driver(name).is_none().then(|| crate::realtek_btnic::family(file))
+        }
         _ => None,
     }
+}
+
+/// `found`, else what the system's own firmware `folder` has
+fn or_in_system(found: Preflight, family: &Family, folder: Option<&Path>) -> Preflight {
+    let Some(folder) = folder.filter(|_| !found.available) else { return found };
+    let system = preflight_in(family, folder, None, None, (0, 0));
+    if system.available { Preflight { rejected: found.rejected, system: true, ..system } } else { found }
 }
 
 /// Results kept per adapter: the screen asks every few seconds
@@ -530,16 +573,19 @@ pub fn preflight(
             return Some(p.clone());
         }
     }
-    let family = family(vendor, vid, pid, btstack_table)?;
-    let windows = std::env::var_os("SystemRoot").map(PathBuf::from);
-    let index = crate::driver_package::this_pc_if_ready();
-    let mut found = preflight_in(&family, dir, windows.as_deref(), index.as_deref(), (vid, pid));
-    if let Some(folder) = system_folder().filter(|_| !found.available) {
-        let system = preflight_in(&family, folder, None, None, (vid, pid));
-        if system.available {
-            found = Preflight { rejected: found.rejected, ..system };
-        }
-    }
+    let common = (vendor == ChipVendor::Realtek)
+        .then(|| crate::realtek_btnic::adapter_chip(vid, pid, btstack_table))
+        .flatten()
+        .and_then(|(name, _)| realtek_without_driver(name));
+    let found = if let Some(chip) = common {
+        crate::realtek_common::preflight(Some(chip), &crate::realtek_common::Files::default(), dir, system_folder())
+    } else {
+        let family = family(vendor, vid, pid, btstack_table)?;
+        let windows = std::env::var_os("SystemRoot").map(PathBuf::from);
+        let index = crate::driver_package::this_pc_if_ready();
+        let found = preflight_in(&family, dir, windows.as_deref(), index.as_deref(), (vid, pid));
+        or_in_system(found, &family, system_folder())
+    };
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     kept.retain(|(k, _, _)| *k != key);
     kept.push((key, Instant::now(), found.clone()));
@@ -583,14 +629,37 @@ mod tests {
         std::fs::create_dir_all(root.join("test")).unwrap();
         assert_eq!(pick_system(&root, &SRC, "x.fw"), Picked { data: None, rejected: vec![] });
         // Only told of
+        assert_eq!(compressed_in_system(&root, &SRC, "x.fw"), None);
         std::fs::write(root.join("test").join("x.fw.zst"), b"FW").unwrap();
         assert_eq!(pick_system(&root, &SRC, "x.fw").data, None);
+        assert_eq!(compressed_in_system(&root, &SRC, "x.fw"), Some("zst"));
         std::fs::write(root.join("x.fw"), b"FW 1").unwrap();
         assert_eq!(pick_system(&root, &SRC, "x.fw").data, Some((b"FW 1".to_vec(), Origin::System)));
         std::fs::write(root.join("test").join("x.fw"), b"broken").unwrap();
         let picked = pick_system(&root, &SRC, "x.fw");
         assert_eq!((picked.data.unwrap().0, picked.rejected.len()), (b"FW 1".to_vec(), 1));
         assert_eq!(pick_system(&root, &SRC, "../x.fw").data, None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn preflight_tells_the_systems_folder_from_the_users() {
+        let root = temp("pre-system");
+        let (dir, system) = (root.join("firmware"), root.join("system"));
+        for d in [&dir, &system.join("test")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let family = Family { src: SRC, wants: Box::new(|n| n == "x.fw"), optional: false };
+        let look = || or_in_system(preflight_in(&family, &dir, None, None, (0, 0)), &family, Some(&system));
+        assert!(!look().available);
+        std::fs::write(system.join("test").join("x.fw"), b"FW").unwrap();
+        std::fs::write(dir.join("x.fw"), b"<html>").unwrap();
+        let p = look();
+        assert_eq!((p.available, p.system, p.rejected.len()), (true, true, 1));
+        assert!(p.summary().starts_with("the system's firmware folder x.fw; skipped: "), "{}", p.summary());
+        std::fs::write(dir.join("x.fw"), b"FW").unwrap();
+        let p = look();
+        assert_eq!((p.available, p.folder, p.system), (true, true, false));
         let _ = std::fs::remove_dir_all(&root);
     }
 

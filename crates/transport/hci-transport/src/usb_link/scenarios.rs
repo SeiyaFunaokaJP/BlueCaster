@@ -10,12 +10,13 @@ use std::time::{Duration, Instant};
 use bt_hci::consts::{HCI_ACL_DATA_PACKET, HCI_COMMAND_DATA_PACKET, HCI_EVENT_PACKET};
 use bt_hci::{HciBackend, Upstream, UpstreamTap};
 
+use super::cycle::{cycle_port, listed};
 use super::driver::{
     DriverFacts, DriverLink, DriverStats, ReadTiming, driver_facts, take_driver_stats, take_read_timing,
 };
 use super::fake::{FakeLink, FakeSpec, FakeState};
 use super::fake_driver::FakeDriverPort;
-use super::{LinkMethod, Unavailable, UsbLink};
+use super::{LinkDevice, LinkInterface, LinkMethod, Unavailable, UsbLink};
 use crate::usb::{OpenFailure, UsbSelector, UsbTransport, last_open_failure, last_opened_instance};
 
 /// The open-failure and last-opened records are process-wide
@@ -192,6 +193,7 @@ on_both_links!(
     idle_adapter_is_probed,
     idle_adapter_tells_its_address,
     shared_radio_opens_its_adapter_through_the_link,
+    shared_radio_waits_for_an_adapter_that_restarts,
 );
 
 fn generic_adapter_opens_and_closes<H: Harness>() {
@@ -422,7 +424,40 @@ fn shared_radio_opens_its_adapter_through_the_link<H: Harness>() {
     wait_logged(&state, "command [03, 0c, 00]");
 }
 
-/// As on macOS: voice was asked for, but interface 1 is left alone and
+/// After its firmware loader an adapter may leave USB for a moment: the
+/// shared radio looks for it again, but only for one this process had open
+fn shared_radio_waits_for_an_adapter_that_restarts<H: Harness>() {
+    let ids = (0x8087, 0x0025);
+    let radio = |missing: usize| {
+        let opens = Arc::new(Mutex::new(0));
+        let counted = opens.clone();
+        let opener: crate::shared::AdapterOpener = Box::new(move |selector: UsbSelector| {
+            let mut n = counted.lock().unwrap();
+            *n += 1;
+            let there = if *n > missing { vec![adapter::<H>(ids.0, ids.1, false)] } else { Vec::new() };
+            Box::new(UsbTransport::with_link(H::make(there).0, selector)) as Box<dyn HciBackend>
+        });
+        (crate::shared::SharedRadio::new("8087:0025", &[], None).with_link(H::METHOD).with_opener(opener), opens)
+    };
+    let upstream = || Upstream::for_test(Arc::new(Received::default()));
+
+    // Another adapter was the last one: this one is not plugged in
+    let (mut other, _, _) = opened::<H>(adapter::<H>(0x0A12, 0x0001, false), false);
+    other.close();
+    let (mut unplugged, opens) = radio(usize::MAX);
+    assert!(unplugged.open(upstream()).is_err());
+    assert_eq!(*opens.lock().unwrap(), 1);
+
+    let (mut loader, _, _) = opened::<H>(adapter::<H>(ids.0, ids.1, false), false);
+    loader.close();
+    let (mut back, opens) = radio(2);
+    back.open(upstream()).expect("it is back");
+    assert_eq!(*opens.lock().unwrap(), 3);
+    assert_eq!(crate::usb::last_opened(), Some(ids));
+    back.close();
+}
+
+/// Voice was asked for, but interface 1 is left alone and
 /// never reported ready, and everything else works
 #[test]
 fn a_link_without_isochronous_streams_offers_no_sco() {
@@ -657,4 +692,81 @@ fn winusb_style_error_for_a_read_that_lost_every_packet() {
     let (usb, state, received) = opened::<Fake>(adapter::<Fake>(0x0A12, 0x0001, false), true);
     *state.all_failed_error.lock().unwrap() = Some(driver_proto::status::win32::GEN_FAILURE);
     lost_packets_leave_a_gap_in(usb, state, received);
+}
+
+// ---- The USB port reset ----
+
+/// The instance ID both fakes give their first adapter
+const FIRST: &str = r"USB\VID_0A12&PID_0001\0";
+
+/// The transport is closed, the port reset through an open of its own, and
+/// the transport opens the adapter again once it is back
+#[test]
+fn a_port_reset_through_the_driver_brings_the_adapter_back() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let port = FakeDriverPort::new(vec![adapter::<Driver>(0x0A12, 0x0001, false)]);
+    let (state, ports) = (port.state.clone(), port.ports());
+    ports.looks_away.store(2, std::sync::atomic::Ordering::SeqCst);
+    let link = DriverLink::with_port(port);
+    let mut usb = UsbTransport::with_link(link.clone(), UsbSelector::default());
+    usb.open(Upstream::for_test(Arc::new(Received::default()))).expect("open");
+    // One open at a time: refused while the stack has the adapter
+    let e = cycle_port(&link, FIRST).unwrap_err();
+    assert!(e.contains("error 5"), "{e}");
+    assert!(!state.log().contains(&"cycle port".to_string()));
+    usb.close();
+    let before = state.log().len();
+    assert_eq!(cycle_port(&link, &FIRST.to_lowercase()), Ok(()));
+    // No interface is claimed for it
+    assert_eq!(state.log()[before..], strings(&["open 0A12:0001", "cycle port"]));
+    assert!(!listed(&link, FIRST));
+    assert!(!listed(&link, FIRST));
+    assert!(listed(&link, FIRST));
+    usb.open(Upstream::for_test(Arc::new(Received::default()))).expect("open after the reset");
+    usb.close();
+}
+
+/// The handle that asked for the reset, its interface and its reads are
+/// dead afterwards
+#[test]
+fn a_port_reset_ends_everything_on_the_old_handle() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let link = DriverLink::with_port(FakeDriverPort::new(vec![adapter::<Driver>(0x0A12, 0x0001, false)]));
+    let device = link.open(&link.list().unwrap()[0]).expect("open");
+    let interface = device.claim_interface(0).expect("claim");
+    let mut events = interface.interrupt_in(0x81).expect("event pipe");
+    super::LinkPipe::submit(&mut events, nusb::transfer::Buffer::new(64));
+    std::thread::sleep(Duration::from_millis(50));
+    device.cycle_port().expect("reset");
+    let read = super::LinkPipe::wait_next_complete(&mut events, Duration::from_secs(5)).expect("the read ended");
+    assert_eq!(read.status, Err(nusb::transfer::TransferError::Cancelled));
+    let e = device.claim_interface(0).err().expect("a dead handle");
+    assert_eq!(e.refusal, crate::usb::OpenRefusal::Disconnected);
+}
+
+#[test]
+fn a_port_reset_the_driver_refuses_or_lacks_is_an_error() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let port = FakeDriverPort::new(vec![adapter::<Driver>(0x0A12, 0x0001, false)]);
+    let ports = port.ports();
+    *ports.refuses.lock().unwrap() = Some(driver_proto::status::win32::GEN_FAILURE);
+    let link = DriverLink::with_port(port);
+    assert!(cycle_port(&link, FIRST).unwrap_err().contains("error 31"));
+    // The adapter left before the answer came: that is the reset
+    *ports.refuses.lock().unwrap() = Some(driver_proto::status::win32::DEVICE_NOT_CONNECTED);
+    assert_eq!(cycle_port(&link, FIRST), Ok(()));
+    assert!(cycle_port(&link, r"USB\VID_0A12&PID_0001\9").is_err());
+
+    // A driver without the capability is never asked
+    let (link, state) =
+        older_driver(vec![adapter::<Driver>(0x0A12, 0x0001, false)], 0, driver_proto::REQUIRED_CAPABILITIES);
+    assert!(cycle_port(&link, FIRST).unwrap_err().contains("cannot reset"));
+    assert_eq!(state.log(), strings(&["open 0A12:0001"]));
+}
+
+/// WinUSB has no such request: the default of the trait
+#[test]
+fn winusb_cannot_reset_the_port() {
+    let link = FakeLink::new(vec![adapter::<Fake>(0x0A12, 0x0001, false)]);
+    assert!(cycle_port(&link, FIRST).unwrap_err().contains("cannot reset"));
 }

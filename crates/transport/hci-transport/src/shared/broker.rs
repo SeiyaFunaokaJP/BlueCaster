@@ -1,26 +1,40 @@
 //! One physical controller shared by this host (classic audio) and Windows
-//! (BLE central, through its virtual controller).
+//! (through its virtual controller).
 //!
 //! The virtual controller answers Windows' initialization itself; the
-//! broker gets the rest of Windows' commands and data. Only the selected
-//! peripherals can be connected, at most [`MAX_LINKS`] at a time. Physical
-//! ACL handles never overlap because one controller allocates them; every
-//! event and data packet is routed to this host or to Windows by its
-//! handle. Commands to the controller go one at a time, whoever sent them.
+//! broker gets the rest of Windows' commands and data. Windows connects to
+//! the selected LE peripherals (or to all, [`nearby`]), and to any classic device that is not this
+//! host's ([`classic`]), at most [`MAX_LINKS`] at a time. A classic device
+//! that connects by itself goes to its owner ([`incoming`]). What both hosts
+//! set of the adapter's own presence is merged ([`on_air`]). Physical ACL
+//! handles never overlap because one controller allocates them; every event
+//! and data packet is routed to this host or to Windows by its handle, or by
+//! its address while there is no handle. Commands to the controller go one
+//! at a time, whoever sent them. Its data buffers are split ([`credits`]).
 //!
 //! Packets are H4: the packet type first.
 
 use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
-use super::SharedPeerLink;
+use super::{HostDevices, SharedPeerLink};
+use classic::{Classic, Owner};
+use credits::Credits;
+use identities::{Identities, LeAddress};
+use le::{Attempt, Create};
+use nearby::Nearby;
+use on_air::OnAir;
 
-/// Windows-owned LE links at a time: each takes airtime from classic audio
+mod classic;
+mod credits;
+mod identities;
+mod incoming;
+mod le;
+mod nearby;
+mod on_air;
+
+/// Windows' links at a time, LE and classic: each takes airtime from audio
 pub(crate) const MAX_LINKS: usize = 3;
-/// An accept-list connection goes to the selected peripheral that advertised
-/// last; another one advertising while that one has been quiet this long
-/// gets the connection instead
-const RETARGET_QUIET: Duration = Duration::from_millis(1500);
 /// The RSSI of each Windows link is read this often
 const RSSI_EVERY: Duration = Duration::from_secs(2);
 /// Commands waiting for the controller at most
@@ -32,7 +46,6 @@ const EVENT: u8 = 4;
 
 const OP_DISCONNECT: u16 = 0x0406;
 const OP_CREATE_CONNECTION: u16 = 0x0405;
-const OP_ACCEPT_SYNC: u16 = 0x0419;
 const OP_RESET: u16 = 0x0C03;
 const OP_READ_BUFFER_SIZE: u16 = 0x1005;
 const OP_LE_READ_BUFFER_SIZE: u16 = 0x2002;
@@ -52,15 +65,37 @@ const OP_LE_EXT_CREATE: u16 = 0x2043;
 
 /// Commands whose first argument is a connection handle: this host's are
 /// refused on Windows' links, Windows' are let through only on them
-pub(crate) const LINK_COMMANDS: [u16; 15] = [
-    0x0406, 0x041D, 0x1405, 0x1408, 0x1403, 0x2013, 0x2016, 0x2019, 0x201A, 0x201B, 0x2020, 0x2021, 0x2022, 0x2030,
-    0x2032,
+pub(crate) const LINK_COMMANDS: [u16; 30] = [
+    0x0406, 0x040F, 0x0411, 0x0413, 0x041B, 0x041C, 0x041D, 0x041F, 0x0803, 0x0804, 0x0807, 0x0809, 0x080C, 0x080D,
+    0x0C2D, 0x0C36, 0x0C37, 0x1403, 0x1405, 0x1408, 0x2013, 0x2016, 0x2019, 0x201A, 0x201B, 0x2020, 0x2021, 0x2022,
+    0x2030, 0x2032,
 ];
 /// Of those, the ones answered with Command Status
-const ASYNC_COMMANDS: [u16; 6] = [0x0406, 0x041D, 0x2013, 0x2016, 0x2019, 0x2032];
+const ASYNC_COMMANDS: [u16; 15] = [
+    0x0406, 0x040F, 0x0411, 0x0413, 0x041B, 0x041C, 0x041D, 0x041F, 0x0803, 0x0804, 0x0807, 0x2013, 0x2016, 0x2019,
+    0x2032,
+];
+
+/// The LE events of Windows' links this host's stack may leave off: Read
+/// Remote Features Complete, Data Length Change, PHY Update Complete
+const WINDOWS_LE_EVENTS: u64 = 1 << 3 | 1 << 6 | 1 << 11;
 
 fn is_create(op: u16) -> bool {
     op == OP_LE_CREATE || op == OP_LE_EXT_CREATE
+}
+
+/// Whose device it is matters for this packet: a scan or connection of
+/// Windows', or a device's own connection
+pub(crate) fn asks_for_owner(packet: &[u8]) -> bool {
+    match packet.first() {
+        Some(&CMD) => {
+            let op = u16_at(packet, 1);
+            matches!(op, OP_CREATE_CONNECTION | OP_LE_ADD_ACCEPT | OP_LE_SCAN_ENABLE | OP_LE_EXT_SCAN_ENABLE)
+                || is_create(op)
+        }
+        Some(&EVENT) => packet.get(1) == Some(&0x04),
+        _ => false,
+    }
 }
 
 /// Little-endian u16 at `pos`, 0 past the end
@@ -126,6 +161,11 @@ pub(crate) fn address_text(raw: &[u8; 6]) -> String {
     raw.iter().rev().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":")
 }
 
+/// The addresses of a list, less what is none
+fn addresses(list: &[String]) -> Vec<[u8; 6]> {
+    list.iter().filter_map(|d| address_bytes(d)).collect()
+}
+
 /// Where the broker's packets go
 pub(crate) trait Io {
     /// To the controller
@@ -141,13 +181,25 @@ pub(crate) trait Io {
     fn bd_addr(&mut self, _addr: [u8; 6]) {}
     /// A Windows link came up (true), or the last one ended (false)
     fn links_changed(&mut self, _any: bool) {}
+    /// The classic devices Windows is paired with changed
+    fn windows_devices(&mut self, _addresses: Vec<String>) {}
+    /// What the broker decided by itself, for the trace: never an address
+    fn decided(&mut self, _what: &'static str) {}
 }
 
 /// A selected peripheral: what the radio saw of it, and its link to Windows
 #[derive(Debug, Clone)]
 pub(crate) struct Peer {
+    /// On the user's list; else one Windows chose itself ([`nearby`])
+    pub listed: bool,
+    /// The address it was selected by
     pub raw: [u8; 6],
-    /// 0 public, 1 random (as connected); None: not heard yet
+    /// The address it was heard from last (`raw` until then): another one
+    /// each time for a device that changes it
+    pub on_air: [u8; 6],
+    /// Its identity address, once Windows has its key ([`identities`])
+    pub identity: Option<[u8; 6]>,
+    /// Of `on_air`: 0 public, 1 random; None: not heard yet
     pub address_type: Option<u8>,
     /// When it advertised last, and how strong
     pub seen: Option<Instant>,
@@ -169,7 +221,10 @@ pub(crate) struct Peer {
 impl Peer {
     fn new(raw: [u8; 6]) -> Self {
         Peer {
+            listed: true,
             raw,
+            on_air: raw,
+            identity: None,
             address_type: None,
             seen: None,
             adv_rssi: None,
@@ -185,6 +240,10 @@ impl Peer {
             rx_bytes: 0,
             rssi_asked: None,
         }
+    }
+
+    fn has(&self, address: &[u8]) -> bool {
+        self.raw == address || self.on_air == address || self.identity.is_some_and(|i| i == address)
     }
 
     fn link_down(&mut self) {
@@ -204,16 +263,12 @@ enum Origin {
     Guest,
     /// The broker's own (scan pause, RSSI, cancel); answers are dropped
     Internal,
-    /// A connection the broker made for Windows to another peripheral
-    Retarget,
-}
-
-/// A Windows connection as sent to the controller
-#[derive(Debug, Clone)]
-struct Create {
-    op: u16,
-    params: Vec<u8>,
-    by_accept_list: bool,
+    /// An LE connection of Windows' that waited for its device: Windows had
+    /// its Command Status then
+    Waited,
+    /// A classic operation Windows waits for: it had its Command Status
+    /// when the broker took it
+    Air,
 }
 
 pub(crate) type Clock = Box<dyn Fn() -> Instant + Send>;
@@ -223,14 +278,11 @@ pub(crate) struct Broker {
     clock: Clock,
     cmdq: VecDeque<(Origin, Vec<u8>)>,
     inflight: Option<(Origin, u16)>,
-    credits: u8,
-    /// The peer a Windows connection is being made to
-    pub connecting: Option<usize>,
+    /// Commands the controller takes now
+    slots: u8,
+    /// Windows' LE connection, and the adapter's attempt at it ([`le`])
     create: Option<Create>,
-    create_started: Option<Instant>,
-    /// Cancelled to connect this peer instead (the cancel's completion is
-    /// not Windows')
-    retarget: Option<usize>,
+    attempt: Option<Attempt>,
     pub bd_addr: Option<[u8; 6]>,
     random_address: Option<Vec<u8>>,
     pub audio_ready: bool,
@@ -240,6 +292,11 @@ pub(crate) struct Broker {
     create_alias: Option<u16>,
     guest_le_mask: u64,
     accept_list: HashSet<[u8; 6]>,
+    identities: Identities,
+    nearby: Nearby,
+    classic: Classic,
+    credits: Credits,
+    on_air: OnAir,
 }
 
 impl Broker {
@@ -257,11 +314,9 @@ impl Broker {
             clock,
             cmdq: VecDeque::new(),
             inflight: None,
-            credits: 1,
-            connecting: None,
+            slots: 1,
             create: None,
-            create_started: None,
-            retarget: None,
+            attempt: None,
             bd_addr: None,
             random_address: None,
             audio_ready: false,
@@ -270,59 +325,56 @@ impl Broker {
             create_alias: None,
             guest_le_mask: 0,
             accept_list: HashSet::new(),
+            identities: Identities::default(),
+            nearby: Nearby::default(),
+            classic: Classic::default(),
+            credits: Credits::default(),
+            on_air: OnAir::default(),
         }
     }
 
     // ---- the Windows links -------------------------------------------
 
-    /// The peer whose Windows link `handle` is
+    /// This host's devices: Windows cannot connect to the audio ones, and
+    /// the paired ones' own connections are this host's
+    pub(crate) fn set_host_devices(&mut self, devices: &HostDevices) {
+        self.classic.set_devices(&devices.audio);
+        self.classic.incoming.set_paired(addresses(&devices.paired));
+    }
+
+    /// The classic devices Windows paired with before
+    pub(crate) fn set_windows_devices(&mut self, devices: &[String]) {
+        self.classic.incoming.set_windows(addresses(devices));
+    }
+
+    /// The peer whose Windows LE link `handle` is
     fn link(&self, handle: u16) -> Option<usize> {
         let handle = handle & 0x0FFF;
         self.peers.iter().position(|p| p.handle == Some(handle))
     }
 
     fn links(&self) -> usize {
-        self.peers.iter().filter(|p| p.handle.is_some()).count()
+        self.peers.iter().filter(|p| p.handle.is_some()).count() + self.classic.links()
+    }
+
+    /// Of [`MAX_LINKS`]: Windows' links, and the classic ones being made
+    fn taken(&self) -> usize {
+        self.links() + self.classic.pages() + self.classic.incoming.of_windows()
+    }
+
+    /// The link is Windows'
+    fn of_windows(&self, handle: u16) -> bool {
+        self.link(handle).is_some() || self.classic.owner(handle) == Some(Owner::Windows)
+    }
+
+    /// The link is not this host's: Windows', or being ended after Windows
+    /// left
+    fn not_ours(&self, handle: u16) -> bool {
+        self.link(handle).is_some() || matches!(self.classic.owner(handle), Some(Owner::Windows | Owner::Nobody))
     }
 
     pub(crate) fn any_link(&self) -> bool {
         self.links() > 0
-    }
-
-    fn peer(&self, raw: &[u8]) -> Option<usize> {
-        self.peers.iter().position(|p| p.raw == raw)
-    }
-
-    /// A selected peripheral advertised (a physical advertising report)
-    pub(crate) fn seen(&mut self, io: &mut dyn Io, raw: &[u8], address_type: u8, rssi: i8) {
-        let Some(i) = self.peer(raw) else { return };
-        let now = (self.clock)();
-        let p = &mut self.peers[i];
-        // 2 / 3: an identity the controller resolved; connected as such
-        p.address_type = Some(address_type & 1);
-        p.seen = Some(now);
-        p.adv_rssi = Some(rssi);
-        self.maybe_retarget(io, i);
-    }
-
-    /// Every advertising report of a physical LE Meta event: the selected
-    /// peripherals' are noted and offered to Windows' scan
-    pub(crate) fn advertising(&mut self, io: &mut dyn Io, packet: &[u8]) {
-        if self.peers.is_empty() {
-            return;
-        }
-        for_each_advertisement(packet, |ext, body| {
-            // body: legacy event type, address type, address, ...;
-            // extended: event type (2), address type, address, ...
-            let (at, rssi_at) = if ext { (2, 13) } else { (1, body.len() - 1) };
-            let Some(raw) = body.get(at + 1..at + 7) else { return };
-            if self.peer(raw).is_none() || body.len() <= rssi_at {
-                return;
-            }
-            let event = discovery_event(ext, body);
-            self.seen(io, raw, body[at], body[rssi_at] as i8);
-            io.advertisement(&event);
-        });
     }
 
     fn queue(&mut self, io: &mut dyn Io, origin: Origin, packet: Vec<u8>) {
@@ -335,12 +387,12 @@ impl Broker {
     }
 
     fn pump(&mut self, io: &mut dyn Io) {
-        if self.inflight.is_some() || self.credits == 0 {
+        if self.inflight.is_some() || self.slots == 0 {
             return;
         }
         let Some((origin, packet)) = self.cmdq.pop_front() else { return };
         self.inflight = Some((origin, u16_at(&packet, 1)));
-        self.credits -= 1;
+        self.slots -= 1;
         io.physical(&packet);
     }
 
@@ -350,12 +402,16 @@ impl Broker {
         match packet.first() {
             Some(&CMD) => {
                 let op = u16_at(packet, 1);
-                if LINK_COMMANDS.contains(&op) && self.link(u16_at(packet, 4)).is_some() {
+                if LINK_COMMANDS.contains(&op) && self.not_ours(u16_at(packet, 4)) {
                     io.primary(&if ASYNC_COMMANDS.contains(&op) { status_event(op, 0x02) } else { complete(op, 0x02) });
                     return false;
                 }
                 if op == OP_LE_SCAN_ENABLE || op == OP_LE_EXT_SCAN_ENABLE {
                     self.scan_enable = Some(packet.to_vec());
+                    if self.resume_scan.is_some() {
+                        // Paused for Windows' connection: what goes on after it
+                        self.resume_scan = self.scan_enable.clone();
+                    }
                 }
                 if op == OP_RESET {
                     self.audio_ready = false;
@@ -365,23 +421,45 @@ impl Broker {
                             let [lo, hi] = h.to_le_bytes();
                             io.guest(&[EVENT, 0x05, 4, 0, lo, hi, 0x16]);
                             self.peers[i].link_down();
+                            self.credits.link_down(h);
                         }
                     }
+                    self.classic_reset(io);
+                    self.on_air.reset();
                     if had_links {
                         io.links_changed(false);
                     }
-                    self.connecting = None;
-                    self.create = None;
-                    self.retarget = None;
+                    self.resume_scan = None;
+                    if self.create.is_some() {
+                        self.connection_failed(io, 0x02);
+                    }
+                    self.attempt = None;
                 }
-                self.queue(io, Origin::Primary, packet.to_vec());
+                if packet.len() < 4 {
+                    self.queue(io, Origin::Primary, packet.to_vec());
+                } else if let Some(packet) = self.on_air.host_writes(op, &packet[4..]) {
+                    self.queue(io, Origin::Primary, packet);
+                } else if op == OP_LE_SET_EVENT_MASK && packet.len() == 12 {
+                    // Both hosts' events, as Set Event Mask
+                    let mut packet = packet.to_vec();
+                    for (b, more) in packet[4..].iter_mut().zip(WINDOWS_LE_EVENTS.to_le_bytes()) {
+                        *b |= more;
+                    }
+                    self.queue(io, Origin::Primary, packet);
+                } else if let Some(packet) = self.classic_primary(io, op, packet) {
+                    self.queue(io, Origin::Primary, packet);
+                }
+                self.classic_step(io);
                 false
             }
             Some(2 | 3 | 5) => {
-                if self.link(u16_at(packet, 1)).is_some() {
+                if self.not_ours(u16_at(packet, 1)) {
                     return false;
                 }
                 io.physical(packet);
+                if packet[0] == ACL {
+                    self.classic.audio((self.clock)(), packet.len());
+                }
                 true
             }
             _ => false,
@@ -396,37 +474,20 @@ impl Broker {
         });
     }
 
-    /// The peer a Windows connection goes to: the one asked for, or of the
-    /// selected ones in Windows' accept list the one that advertised last;
-    /// None when none may be connected now
-    fn target(&self, by_accept_list: bool, addr: &[u8]) -> Option<usize> {
-        if !by_accept_list {
-            let i = self.peer(addr)?;
-            let p = &self.peers[i];
-            return (p.handle.is_none() && p.address_type.is_some()).then_some(i);
-        }
-        let mut best: Option<usize> = None;
-        for (i, p) in self.peers.iter().enumerate() {
-            if !self.accept_list.contains(&p.raw) || p.handle.is_some() || p.address_type.is_none() {
-                continue;
-            }
-            // Ties (never seen) go to the first
-            if best.is_none_or(|b| p.seen > self.peers[b].seen) {
-                best = Some(i);
-            }
-        }
-        best
-    }
-
     /// A packet of Windows'. True: the broker took it; false: the virtual
     /// controller answers it
     pub(crate) fn guest_packet(&mut self, io: &mut dyn Io, packet: &[u8]) -> bool {
         if packet.first() == Some(&ACL) {
-            if let Some(i) = self.link(u16_at(packet, 1)) {
-                io.physical(packet);
+            let handle = u16_at(packet, 1) & 0x0FFF;
+            let peer = self.link(handle);
+            if let Some(i) = peer {
                 let p = &mut self.peers[i];
                 p.tx_packets += 1;
                 p.tx_bytes += packet.len().saturating_sub(5) as u64;
+            }
+            if self.of_windows(handle) {
+                self.credits.push(peer.is_some(), handle, packet);
+                self.send_guest_data(io);
             }
             return true;
         }
@@ -435,19 +496,17 @@ impl Broker {
         }
         let op = u16_at(packet, 1);
         let p = &packet[4..];
+        // Answered by the virtual controller; the adapter gets both hosts'
+        self.on_air.windows_writes(op, p);
         match op {
-            // BR/EDR belongs to the audio host. Windows may page old
-            // paired devices as soon as it recognizes the real address.
-            OP_CREATE_CONNECTION | OP_ACCEPT_SYNC => {
-                io.guest(&status_event(op, 0x0C));
-                return true;
-            }
             OP_RESET => {
                 self.guest_closed(io);
                 // As a controller after a reset: Windows sets these again
                 self.accept_list.clear();
                 self.random_address = None;
                 self.guest_le_mask = 0;
+                self.identities.reset();
+                self.nearby.scan(false);
                 return false;
             }
             OP_LE_SET_RANDOM_ADDRESS => {
@@ -460,12 +519,16 @@ impl Broker {
                 b[..n].copy_from_slice(&p[..n]);
                 self.guest_le_mask = u64::from_le_bytes(b);
             }
+            OP_LE_SCAN_ENABLE | OP_LE_EXT_SCAN_ENABLE => self.nearby.scan(p.first() == Some(&1)),
             OP_LE_CLEAR_ACCEPT => self.accept_list.clear(),
             OP_LE_ADD_ACCEPT | OP_LE_REMOVE_ACCEPT if p.len() == 7 => {
                 let mut raw = [0u8; 6];
                 raw.copy_from_slice(&p[1..7]);
                 if op == OP_LE_ADD_ACCEPT {
                     self.accept_list.insert(raw);
+                    if self.nearby.all && self.peer(&raw).is_none() && !self.hidden(raw) {
+                        self.adopt(LeAddress { kind: p[0] & 1, addr: raw });
+                    }
                 } else {
                     self.accept_list.remove(&raw);
                 }
@@ -476,185 +539,34 @@ impl Broker {
             self.guest_create(io, op, p);
             return true;
         }
-        if op == OP_LE_CREATE_CANCEL && self.connecting.is_some() {
-            if self.retarget.is_some() {
-                // The retarget's cancel is on its way: its completion is
-                // Windows' now
-                self.retarget = None;
-                io.guest(&complete(OP_LE_CREATE_CANCEL, 0));
-                return true;
-            }
-            self.queue(io, Origin::Guest, packet.to_vec());
+        if op == OP_LE_CREATE_CANCEL && self.guest_cancels(io, packet) {
+            return true;
+        }
+        if let Some(answer) = self.identities.command(op, p) {
+            self.learn_identities();
+            io.guest(&complete_with(op, &answer));
             return true;
         }
         if LINK_COMMANDS.contains(&op) {
             tracing::debug!(target: "shared_radio", "Windows link command {op:04x}");
-            if p.len() < 2 || self.link(u16_at(p, 0)).is_none() {
+            if p.len() < 2 || !self.of_windows(u16_at(p, 0)) {
                 self.deny(io, op, 0x02);
             } else {
                 self.queue(io, Origin::Guest, packet.to_vec());
             }
             return true;
         }
-        false
+        let taken = self.classic_command(io, op, packet);
+        self.classic_step(io);
+        taken
     }
 
-    /// Windows' LE Create Connection (legacy or extended), rewritten to one
-    /// selected peripheral and to the controller's scan family
-    fn guest_create(&mut self, io: &mut dyn Io, op: u16, p: &[u8]) {
-        if self.connecting.is_some() || self.links() >= MAX_LINKS || !self.audio_ready {
-            self.deny(io, op, 0x0C);
-            return;
+    /// Windows' data goes to the controller as far as its share of the
+    /// buffers allows
+    fn send_guest_data(&mut self, io: &mut dyn Io) {
+        while let Some(packet) = self.credits.next() {
+            io.physical(&packet);
         }
-        // Both forms are rewritten to a single explicit peer. Never inherit
-        // the physical controller's accept or resolving lists.
-        let mut params = p.to_vec();
-        let (filt, peer_type, addr, own) = if op == OP_LE_CREATE && p.len() == 25 {
-            (4, 5, 6, 12)
-        } else if op == OP_LE_EXT_CREATE && p.len() >= 26 {
-            (0, 2, 3, 1)
-        } else {
-            self.deny(io, op, 0x12);
-            return;
-        };
-        let by_accept_list = params[filt] != 0;
-        let Some(peer) = self.target(by_accept_list, &params[addr..addr + 6]) else {
-            self.deny(io, op, 0x02);
-            return;
-        };
-        params[filt] = 0;
-        params[addr..addr + 6].copy_from_slice(&self.peers[peer].raw);
-        params[peer_type] = self.peers[peer].address_type.unwrap_or(0);
-        // The same public identity Windows learned at Read BD_ADDR; its
-        // private address cannot be shared with this host
-        if params[own] != 0 && self.random_address.is_none() {
-            self.deny(io, op, 0x0C);
-            return;
-        }
-        let enabled = self.scan_enable.clone();
-        if let Some(e) = &enabled
-            && e.get(4).is_some_and(|&on| on != 0)
-        {
-            self.resume_scan = Some(e.clone());
-            self.queue(io, Origin::Internal, cmd(u16_at(e, 1), &vec![0; e.len().saturating_sub(4)]));
-        }
-        if params[own] != 0 {
-            let random = self.random_address.clone().unwrap_or_default();
-            self.queue(io, Origin::Internal, cmd(OP_LE_SET_RANDOM_ADDRESS, &random));
-            params[own] = 1;
-        }
-        tracing::info!(
-            target: "shared_radio",
-            "Windows requested connection to selected peripheral {}",
-            address_text(&self.peers[peer].raw)
-        );
-        let scan_op = enabled.as_deref().map(|e| u16_at(e, 1));
-        let mut physical_op = op;
-        if scan_op == Some(OP_LE_EXT_SCAN_ENABLE) && op == OP_LE_CREATE {
-            // Intel refuses legacy and extended procedures mixed in one
-            // reset epoch. Same timing, on the 1M PHY.
-            let mut v = vec![0, params[12], params[5]];
-            v.extend_from_slice(&params[6..12]);
-            v.push(1);
-            v.extend_from_slice(&params[..4]);
-            v.extend_from_slice(&params[13..]);
-            params = v;
-            physical_op = OP_LE_EXT_CREATE;
-        } else if scan_op == Some(OP_LE_SCAN_ENABLE) && op == OP_LE_EXT_CREATE {
-            if params[9] & 1 == 0 {
-                self.deny(io, op, 0x11);
-                self.restore_scan(io);
-                return;
-            }
-            let mut v = params[10..14].to_vec();
-            v.extend_from_slice(&[0, params[2]]);
-            v.extend_from_slice(&params[3..9]);
-            v.push(params[1]);
-            v.extend_from_slice(&params[14..26]);
-            params = v;
-            physical_op = OP_LE_CREATE;
-        }
-        // Leave scheduling room for BR/EDR: Windows asks for 7.5 ms; the
-        // peripheral may negotiate faster once it is set up
-        let offset = if physical_op == OP_LE_EXT_CREATE { 14 } else { 13 };
-        if params.len() >= offset + 4 && u16_at(&params, offset + 2) < 12 {
-            params[offset..offset + 2].copy_from_slice(&12u16.to_le_bytes());
-            params[offset + 2..offset + 4].copy_from_slice(&24u16.to_le_bytes());
-        }
-        self.connecting = Some(peer);
-        self.create_started = Some((self.clock)());
-        self.create_alias = Some(op);
-        tracing::debug!(
-            target: "shared_radio",
-            "LE create Windows={op:04x} controller={physical_op:04x}"
-        );
-        let packet = cmd(physical_op, &params);
-        self.create = Some(Create { op: physical_op, params, by_accept_list });
-        self.queue(io, Origin::Guest, packet);
-    }
-
-    // ---- retargeting an accept-list connection -------------------------
-
-    /// Windows waits for any of its paired peripherals (accept list): when
-    /// the one being connected is quiet and `peer`, another of them,
-    /// advertises, connect `peer` instead
-    fn maybe_retarget(&mut self, io: &mut dyn Io, peer: usize) {
-        let Some(current) = self.connecting else { return };
-        let p = &self.peers[peer];
-        if current == peer
-            || self.retarget.is_some()
-            || !self.create.as_ref().is_some_and(|c| c.by_accept_list)
-            || self.create_alias.is_some()
-            || p.handle.is_some()
-            || !self.accept_list.contains(&p.raw)
-            || p.address_type.is_none()
-        {
-            return;
-        }
-        let now = (self.clock)();
-        if self.create_started.is_some_and(|t| now.saturating_duration_since(t) < RETARGET_QUIET) {
-            return;
-        }
-        if self.peers[current].seen.is_some_and(|t| now.saturating_duration_since(t) < RETARGET_QUIET) {
-            return;
-        }
-        tracing::info!(
-            target: "shared_radio",
-            "connecting {} instead of the quiet {}",
-            address_text(&self.peers[peer].raw),
-            address_text(&self.peers[current].raw)
-        );
-        self.retarget = Some(peer);
-        self.queue(io, Origin::Internal, cmd(OP_LE_CREATE_CANCEL, &[]));
-    }
-
-    fn connect_retargeted(&mut self, io: &mut dyn Io) {
-        let (Some(peer), Some(create)) = (self.retarget.take(), self.create.clone()) else { return };
-        let mut params = create.params;
-        let (peer_type, addr) = if create.op == OP_LE_EXT_CREATE { (2, 3) } else { (5, 6) };
-        params[addr..addr + 6].copy_from_slice(&self.peers[peer].raw);
-        params[peer_type] = self.peers[peer].address_type.unwrap_or(0);
-        self.connecting = Some(peer);
-        self.create_started = Some((self.clock)());
-        let packet = cmd(create.op, &params);
-        self.create = Some(Create { op: create.op, params, by_accept_list: create.by_accept_list });
-        self.queue(io, Origin::Retarget, packet);
-    }
-
-    /// Windows' connection ends without a link (the controller refused a
-    /// retargeted create): the completion Windows waits for
-    fn connection_failed(&mut self, io: &mut dyn Io, status: u8) {
-        let raw = self.connecting.map(|i| self.peers[i].raw).unwrap_or_default();
-        self.connecting = None;
-        self.create = None;
-        let mut body =
-            if self.guest_le_mask & (1 << 9) != 0 { vec![10, status, 0, 0, 0, 0] } else { vec![1, status, 0, 0, 0, 0] };
-        body.extend_from_slice(&raw);
-        body.extend(std::iter::repeat_n(0, if self.guest_le_mask & (1 << 9) != 0 { 19 } else { 7 }));
-        let mut packet = vec![EVENT, 0x3E, body.len() as u8];
-        packet.extend_from_slice(&body);
-        io.guest(&packet);
-        self.restore_scan(io);
     }
 
     fn restore_scan(&mut self, io: &mut dyn Io) {
@@ -666,15 +578,15 @@ impl Broker {
     /// Windows let the virtual controller go (or reset it): its connection
     /// attempt and links end
     pub(crate) fn guest_closed(&mut self, io: &mut dyn Io) {
-        if self.connecting.is_some() {
-            self.retarget = None;
-            self.queue(io, Origin::Internal, cmd(OP_LE_CREATE_CANCEL, &[]));
-        }
+        self.le_guest_closed(io);
         let handles: Vec<u16> = self.peers.iter().filter_map(|p| p.handle).collect();
         for h in handles {
             let [lo, hi] = h.to_le_bytes();
             self.queue(io, Origin::Internal, cmd(OP_DISCONNECT, &[lo, hi, 0x13]));
         }
+        self.on_air.windows_gone();
+        self.classic_guest_closed(io);
+        self.classic_step(io);
     }
 
     // ---- what Diagnostics shows ----------------------------------------
@@ -682,6 +594,8 @@ impl Broker {
     /// Now and then (once a second): read the links' RSSI
     pub(crate) fn tick(&mut self, io: &mut dyn Io) {
         let now = (self.clock)();
+        self.classic_step(io);
+        self.le_step(io, now);
         for i in 0..self.peers.len() {
             let Some(h) = self.peers[i].handle else { continue };
             let due = self.peers[i].rssi_asked.is_none_or(|t| now.saturating_duration_since(t) >= RSSI_EVERY);
@@ -692,11 +606,13 @@ impl Broker {
         }
     }
 
-    /// Each selected peripheral as Diagnostics shows it
+    /// Each selected peripheral as Diagnostics shows it, and the other ones
+    /// while they are connected
     pub(crate) fn snapshot(&self) -> Vec<SharedPeerLink> {
         let now = (self.clock)();
         self.peers
             .iter()
+            .filter(|p| p.listed || p.handle.is_some())
             .map(|p| {
                 let connected = p.handle.is_some();
                 SharedPeerLink {
@@ -722,13 +638,12 @@ impl Broker {
 
     // ---- from the controller ---------------------------------------------
 
-    fn link_up(&mut self, peer: usize, packet: &[u8], sub: u8) {
+    fn link_up(&mut self, peer: usize, packet: &[u8], pos: usize) {
         let now = (self.clock)();
         let p = &mut self.peers[peer];
         p.handle = Some(u16_at(packet, 5) & 0x0FFF);
         p.since = Some(now);
         p.rssi_asked = None;
-        let pos = if sub == 10 { 27 } else { 15 };
         if packet.len() >= pos + 6 {
             p.interval = Some(u16_at(packet, pos));
             p.latency = Some(u16_at(packet, pos + 2));
@@ -738,6 +653,13 @@ impl Broker {
 
     /// A packet from the controller
     pub(crate) fn on_packet(&mut self, io: &mut dyn Io, packet: &[u8]) {
+        self.route(io, packet);
+        if packet.first() == Some(&EVENT) {
+            self.classic_step(io);
+        }
+    }
+
+    fn route(&mut self, io: &mut dyn Io, packet: &[u8]) {
         if packet.first() == Some(&ACL) {
             match self.link(u16_at(packet, 1)) {
                 Some(i) => {
@@ -746,7 +668,11 @@ impl Broker {
                     p.rx_bytes += packet.len().saturating_sub(5) as u64;
                     io.guest(packet);
                 }
-                None => io.primary(packet),
+                None => match self.classic.owner(u16_at(packet, 1)) {
+                    Some(Owner::Windows) => io.guest(packet),
+                    Some(Owner::Nobody) => {}
+                    Some(Owner::BlueCaster) | None => io.primary(packet),
+                },
             }
             return;
         }
@@ -761,7 +687,12 @@ impl Broker {
         if ev == 0x13 && packet.len() >= 4 && packet.len() == 4 + packet[3] as usize * 4 {
             let items: Vec<(u16, u16)> =
                 packet[4..].as_chunks::<4>().0.iter().map(|c| (u16_at(c, 0), u16_at(c, 2))).collect();
-            let (guest, primary): (Vec<_>, Vec<_>) = items.into_iter().partition(|(h, _)| self.link(*h).is_some());
+            let (mut guest, primary): (Vec<_>, Vec<_>) = items.into_iter().partition(|(h, _)| self.not_ours(*h));
+            for &(h, n) in &guest {
+                self.credits.completed(h & 0x0FFF, n);
+            }
+            self.send_guest_data(io);
+            guest.retain(|(h, _)| self.of_windows(*h));
             if !guest.is_empty() {
                 io.guest(&completed(&guest));
             }
@@ -785,16 +716,20 @@ impl Broker {
                 io.guest(packet);
             }
             if ev == 0x05 {
-                self.restore_scan(io);
                 tracing::info!(
                     target: "shared_radio",
-                    "Windows LE connection to {} ended, reason 0x{:02x}",
-                    address_text(&self.peers[i].raw),
-                    packet[6]
+                    "Windows LE connection ended, reason 0x{:02x}",
+                    // None in an event cut short
+                    packet.get(6).copied().unwrap_or(0)
                 );
                 self.peers[i].link_down();
+                self.credits.link_down(u16_at(packet, 4) & 0x0FFF);
+                self.send_guest_data(io);
                 io.links_changed(self.any_link());
             }
+            return;
+        }
+        if self.classic_event(io, packet) {
             return;
         }
         io.primary(packet);
@@ -805,7 +740,7 @@ impl Broker {
     fn command_answer(&mut self, io: &mut dyn Io, packet: &[u8]) -> bool {
         let complete_ev = packet[1] == 0x0E;
         let op = u16_at(packet, if complete_ev { 4 } else { 5 });
-        self.credits = packet[if complete_ev { 3 } else { 4 }];
+        self.slots = packet[if complete_ev { 3 } else { 4 }];
         let Some((origin, inflight_op)) = self.inflight else { return false };
         if inflight_op != op {
             return false;
@@ -831,13 +766,17 @@ impl Broker {
         } else if origin == Origin::Internal && status != 0 {
             tracing::warn!(target: "shared_radio", "controller management command {op:04x} returned {status:02x}");
         }
+        self.classic_answer(io, origin, op, status);
+        if status != 0 {
+            self.classic.incoming.answer_refused(op, origin);
+        }
         if origin == Origin::Guest && is_create(op) && status != 0 {
             tracing::info!(target: "shared_radio", "LE connection command refused with 0x{status:02x}");
-            self.connecting = None;
+            self.attempt = None;
             self.create = None;
             self.restore_scan(io);
         }
-        if origin == Origin::Retarget && status != 0 {
+        if origin == Origin::Waited && status != 0 {
             tracing::info!(target: "shared_radio", "LE connection command refused with 0x{status:02x}");
             self.connection_failed(io, status);
         }
@@ -849,26 +788,23 @@ impl Broker {
             io.bd_addr(addr);
         }
         if origin == Origin::Primary && op == OP_READ_BUFFER_SIZE && status == 0 && packet.len() >= 14 {
-            // One physical ACL buffer is kept for Windows (Intel shares its
-            // BR/EDR pool with LE when LE buffers = 0)
-            let count = u16_at(packet, 10);
-            if count >= 2 {
-                let mut p = out.into_owned();
-                p[10..12].copy_from_slice(&(count - 1).to_le_bytes());
-                out = p.into();
-            }
+            // Windows' share of the ACL buffers is kept for it (Intel shares
+            // its BR/EDR pool with LE when LE buffers = 0)
+            let count = self.credits.adapter(u16_at(packet, 7), u16_at(packet, 10));
+            let mut p = out.into_owned();
+            p[10..12].copy_from_slice(&count.to_le_bytes());
+            out = p.into();
         }
         if origin == Origin::Primary
             && (op == OP_LE_READ_BUFFER_SIZE || op == OP_LE_READ_BUFFER_SIZE_V2)
             && status == 0
             && packet.len() >= 10
-            && packet[9] >= 2
         {
             // The same with a pool of LE buffers of its own (MediaTek):
             // Windows' LE data goes there. 0 (Intel): LE shares the BR/EDR
-            // pool, which has one kept already
+            // pool, which has some kept already
             let mut p = out.into_owned();
-            p[9] -= 1;
+            p[9] = self.credits.adapter_le(p[9]);
             out = p.into();
         }
         match origin {
@@ -883,48 +819,8 @@ impl Broker {
     /// LE Meta: true when it was Windows' (or the broker's)
     fn le_meta(&mut self, io: &mut dyn Io, packet: &[u8]) -> bool {
         let sub = packet[3];
-        if (sub == 1 || sub == 10)
-            && packet.len() >= 15
-            && let Some(peer) = self.connecting
-        {
-            let status = packet[4];
-            if status != 0 || packet[9..15] == self.peers[peer].raw {
-                if status != 0 && self.retarget.is_some() {
-                    // The retarget's cancel: Windows still waits
-                    self.connect_retargeted(io);
-                    return true;
-                }
-                self.connecting = None;
-                self.create = None;
-                // The link came up before a retarget's cancel took effect:
-                // that retarget is over (its cancel answers Command
-                // Disallowed, which is dropped)
-                self.retarget = None;
-                if status == 0 {
-                    self.link_up(peer, packet, sub);
-                    tracing::info!(
-                        target: "shared_radio",
-                        "Windows LE connection established to {}",
-                        address_text(&self.peers[peer].raw)
-                    );
-                    io.links_changed(true);
-                } else {
-                    tracing::info!(target: "shared_radio", "Windows LE connection failed with status 0x{status:02x}");
-                }
-                if sub == 10 && self.guest_le_mask & (1 << 9) == 0 && packet.len() >= 34 {
-                    // V1 enhanced completion carries two extra RPAs
-                    let mut p = vec![EVENT, 0x3E, 19, 1];
-                    p.extend_from_slice(&packet[4..15]);
-                    p.extend_from_slice(&packet[27..34]);
-                    io.guest(&p);
-                } else {
-                    io.guest(packet);
-                }
-                // Connected or not, the scan goes on: Windows finds and
-                // connects its other peripherals by their advertisements
-                self.restore_scan(io);
-                return true;
-            }
+        if (sub == 1 || sub == 10) && packet.len() >= 15 {
+            return self.le_connected(io, packet);
         }
         // Most LE link events have status before their handle; LTK request,
         // remote parameter request and data length change do not
@@ -996,16 +892,18 @@ mod tests {
 
     use super::*;
 
-    const PEER: &str = "01:23:45:67:89:AB";
+    pub(super) const PEER: &str = "01:23:45:67:89:AB";
     const OTHER: &str = "01:23:45:67:89:CD";
 
     #[derive(Default)]
-    struct Sinks {
-        phy: Vec<Vec<u8>>,
-        primary: Vec<Vec<u8>>,
-        guest: Vec<Vec<u8>>,
-        adverts: Vec<Vec<u8>>,
-        changes: Vec<bool>,
+    pub(super) struct Sinks {
+        pub phy: Vec<Vec<u8>>,
+        pub primary: Vec<Vec<u8>>,
+        pub guest: Vec<Vec<u8>>,
+        pub adverts: Vec<Vec<u8>>,
+        pub changes: Vec<bool>,
+        pub decisions: Vec<&'static str>,
+        pub windows_devices: Vec<Vec<String>>,
     }
 
     impl Io for Sinks {
@@ -1024,16 +922,22 @@ mod tests {
         fn links_changed(&mut self, any: bool) {
             self.changes.push(any);
         }
+        fn decided(&mut self, what: &'static str) {
+            self.decisions.push(what);
+        }
+        fn windows_devices(&mut self, addresses: Vec<String>) {
+            self.windows_devices.push(addresses);
+        }
     }
 
-    struct Rig {
-        b: Broker,
-        io: Sinks,
+    pub(super) struct Rig {
+        pub b: Broker,
+        pub io: Sinks,
         now: Arc<Mutex<Instant>>,
     }
 
     impl Rig {
-        fn new(peers: &[&str]) -> Rig {
+        pub fn new(peers: &[&str]) -> Rig {
             let now = Arc::new(Mutex::new(Instant::now()));
             let clock = now.clone();
             let peers: Vec<String> = peers.iter().map(|s| s.to_string()).collect();
@@ -1041,34 +945,38 @@ mod tests {
             b.audio_ready = true;
             Rig { b, io: Sinks::default(), now }
         }
-        fn advance(&self, ms: u64) {
+        pub fn advance(&self, ms: u64) {
             *self.now.lock().unwrap() += Duration::from_millis(ms);
         }
-        fn guest(&mut self, p: &[u8]) -> bool {
+        pub fn guest(&mut self, p: &[u8]) -> bool {
             self.b.guest_packet(&mut self.io, p)
         }
-        fn primary(&mut self, p: &[u8]) -> bool {
+        pub fn primary(&mut self, p: &[u8]) -> bool {
             self.b.primary_packet(&mut self.io, p)
         }
-        fn controller(&mut self, p: &[u8]) {
+        pub fn controller(&mut self, p: &[u8]) {
             self.b.on_packet(&mut self.io, p);
         }
-        fn seen(&mut self, i: usize, address_type: u8, rssi: i8) {
-            let raw = self.b.peers[i].raw;
-            self.b.seen(&mut self.io, &raw, address_type, rssi);
+        pub fn seen(&mut self, i: usize, address_type: u8, rssi: i8) {
+            let address = LeAddress { kind: address_type, addr: self.b.peers[i].on_air };
+            self.b.heard(&mut self.io, i, address, rssi, true);
         }
-        fn raw(&self, i: usize) -> [u8; 6] {
+        /// What Windows got since the last time
+        pub fn told(&mut self) -> Vec<Vec<u8>> {
+            std::mem::take(&mut self.io.guest)
+        }
+        pub fn raw(&self, i: usize) -> [u8; 6] {
             self.b.peers[i].raw
         }
         /// The address of the last create sent to the controller
-        fn created_to(&self) -> Vec<u8> {
+        pub fn created_to(&self) -> Vec<u8> {
             let sent = self.io.phy.last().unwrap();
             assert_eq!(&sent[1..3], &[0x0D, 0x20]);
             sent[4 + 6..4 + 12].to_vec()
         }
     }
 
-    fn connection_complete(status: u8, handle: u16, raw: &[u8], interval: u16) -> Vec<u8> {
+    pub(super) fn connection_complete(status: u8, handle: u16, raw: &[u8], interval: u16) -> Vec<u8> {
         let mut body = vec![1, status];
         body.extend_from_slice(&handle.to_le_bytes());
         body.extend_from_slice(&[0, 0]);
@@ -1082,19 +990,19 @@ mod tests {
         p
     }
 
-    fn accept_list_create() -> Vec<u8> {
+    pub(super) fn accept_list_create() -> Vec<u8> {
         let mut p = vec![0u8; 25];
         p[4] = 1;
         cmd(OP_LE_CREATE, &p)
     }
 
-    fn one_peer() -> Rig {
+    pub(super) fn one_peer() -> Rig {
         let mut r = Rig::new(&[PEER]);
         r.b.peers[0].address_type = Some(0);
         r
     }
 
-    fn two_peers() -> Rig {
+    pub(super) fn two_peers() -> Rig {
         let mut r = Rig::new(&[PEER, OTHER]);
         for i in 0..2 {
             let mut p = vec![0];
@@ -1157,38 +1065,12 @@ mod tests {
     }
 
     #[test]
-    fn legacy_create_on_extended_controller() {
-        let mut r = one_peer();
-        r.b.scan_enable = Some(cmd(OP_LE_EXT_SCAN_ENABLE, &[1, 0, 0, 0, 0, 0]));
-        let mut p = vec![0u8; 25];
-        p[6..12].copy_from_slice(&r.raw(0));
-        r.guest(&cmd(OP_LE_CREATE, &p));
-        assert_eq!(r.io.phy, vec![cmd(OP_LE_EXT_SCAN_ENABLE, &[0; 6])]);
-        r.controller(&complete(OP_LE_EXT_SCAN_ENABLE, 0));
-        assert_eq!(&r.io.phy.last().unwrap()[1..3], &[0x43, 0x20]);
-        r.controller(&status_event(OP_LE_EXT_CREATE, 0));
-        assert_eq!(r.io.guest.last().unwrap(), &status_event(OP_LE_CREATE, 0));
-        assert!(r.io.primary.is_empty());
-    }
-
-    #[test]
-    fn a_fast_interval_is_slowed_at_create() {
-        let mut r = one_peer();
-        let mut p = vec![0u8; 25];
-        p[6..12].copy_from_slice(&r.raw(0));
-        p[13..17].copy_from_slice(&[6, 0, 6, 0]);
-        r.guest(&cmd(OP_LE_CREATE, &p));
-        let sent = r.io.phy.last().unwrap();
-        assert_eq!(&sent[4 + 13..4 + 17], &[12, 0, 24, 0]);
-    }
-
-    #[test]
-    fn this_hosts_buffers_leave_one_for_windows() {
+    fn this_hosts_buffers_leave_windows_its_share() {
         let mut r = one_peer();
         r.primary(&cmd(OP_READ_BUFFER_SIZE, &[]));
         // ACL length 1021, SCO 64, 8 ACL buffers, 2 SCO
         r.controller(&[EVENT, 0x0E, 11, 1, 0x05, 0x10, 0, 0xFD, 0x03, 64, 8, 0, 2, 0]);
-        assert_eq!(u16_at(r.io.primary.last().unwrap(), 10), 7);
+        assert_eq!(u16_at(r.io.primary.last().unwrap(), 10), 6);
     }
 
     #[test]
@@ -1234,16 +1116,6 @@ mod tests {
     }
 
     #[test]
-    fn accept_list_goes_to_the_last_advertiser() {
-        let mut r = two_peers();
-        r.seen(0, 0, -60);
-        r.advance(1000);
-        r.seen(1, 0, -50);
-        r.guest(&accept_list_create());
-        assert_eq!(r.created_to(), r.raw(1));
-    }
-
-    #[test]
     fn two_links_route_by_handle() {
         let mut r = two_peers();
         r.seen(0, 0, -60);
@@ -1273,103 +1145,72 @@ mod tests {
         assert_eq!(r.io.changes.last(), Some(&true));
     }
 
-    #[test]
-    fn one_connection_at_a_time() {
-        let mut r = two_peers();
-        r.seen(0, 0, -60);
-        r.guest(&accept_list_create());
-        let sent = r.io.phy.len();
-        r.guest(&accept_list_create());
-        assert_eq!(r.io.phy.len(), sent);
-        assert_eq!(r.io.guest.last().unwrap(), &status_event(OP_LE_CREATE, 0x0C));
+    /// Takes every log line, as the app's log: what a line shows is only
+    /// read when something takes it
+    struct AllLogged;
+
+    impl tracing::Subscriber for AllLogged {
+        fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+            true
+        }
+        fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+            tracing::span::Id::from_u64(1)
+        }
+        fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+        fn event(&self, _: &tracing::Event<'_>) {}
+        fn enter(&self, _: &tracing::span::Id) {}
+        fn exit(&self, _: &tracing::span::Id) {}
     }
 
     #[test]
-    fn quiet_target_is_retargeted() {
-        let mut r = two_peers();
-        r.seen(0, 0, -60);
-        r.guest(&accept_list_create());
-        r.controller(&status_event(OP_LE_CREATE, 0));
-        let guest_events = r.io.guest.len();
-        // Too soon: the connection stays
-        r.advance(500);
-        r.seen(1, 0, -55);
-        assert_eq!(r.created_to(), r.raw(0));
-        r.advance(2000);
-        r.seen(1, 0, -55);
-        assert_eq!(r.io.phy.last().unwrap(), &cmd(OP_LE_CREATE_CANCEL, &[]));
-        r.controller(&complete(OP_LE_CREATE_CANCEL, 0));
-        r.controller(&connection_complete(0x02, 0, &[0; 6], 24));
-        // Windows sees neither the cancel nor its completion
-        assert_eq!(r.io.guest.len(), guest_events);
-        assert_eq!(r.created_to(), r.raw(1));
-        r.controller(&status_event(OP_LE_CREATE, 0));
-        assert_eq!(r.io.guest.len(), guest_events);
-        r.controller(&connection_complete(0, 0x42, &r.raw(1), 24));
-        assert_eq!(r.b.peers[1].handle, Some(0x42));
-        assert_eq!(&r.io.guest.last().unwrap()[3..5], &[1, 0]);
-    }
-
-    #[test]
-    fn windows_cancel_during_retarget() {
-        let mut r = two_peers();
-        r.seen(0, 0, -60);
-        r.guest(&accept_list_create());
-        r.controller(&status_event(OP_LE_CREATE, 0));
-        r.advance(2000);
-        r.seen(1, 0, -55);
-        r.guest(&cmd(OP_LE_CREATE_CANCEL, &[]));
-        assert_eq!(r.io.guest.last().unwrap(), &complete(OP_LE_CREATE_CANCEL, 0));
-        r.controller(&complete(OP_LE_CREATE_CANCEL, 0));
-        r.controller(&connection_complete(0x02, 0, &[0; 6], 24));
-        assert_eq!(&r.io.guest.last().unwrap()[3..5], &[1, 2]);
-        assert_eq!(r.b.connecting, None);
-    }
-
-    #[test]
-    fn a_link_that_beats_the_retarget_ends_it() {
-        let mut r = two_peers();
-        r.seen(0, 0, -60);
-        r.guest(&accept_list_create());
-        r.controller(&status_event(OP_LE_CREATE, 0));
-        r.advance(2000);
-        r.seen(1, 0, -55);
-        assert_eq!(r.io.phy.last().unwrap(), &cmd(OP_LE_CREATE_CANCEL, &[]));
-        // The first peripheral connects before the cancel takes effect
-        r.controller(&connection_complete(0, 0x40, &r.raw(0), 24));
-        r.controller(&complete(OP_LE_CREATE_CANCEL, 0x0C));
-        assert_eq!(r.b.peers[0].handle, Some(0x40));
-        // Windows' next connection and its cancel are the controller's again
-        r.guest(&accept_list_create());
-        assert_eq!(r.created_to(), r.raw(1));
-        r.controller(&status_event(OP_LE_CREATE, 0));
-        r.guest(&cmd(OP_LE_CREATE_CANCEL, &[]));
-        assert_eq!(r.io.phy.last().unwrap(), &cmd(OP_LE_CREATE_CANCEL, &[]));
-    }
-
-    #[test]
-    fn the_scan_goes_on_after_a_connection() {
+    fn a_disconnection_without_its_reason_is_not_read_past_its_end() {
         let mut r = one_peer();
-        let scan = cmd(OP_LE_SCAN_ENABLE, &[1, 0]);
-        r.b.scan_enable = Some(scan.clone());
-        let mut p = vec![0u8; 25];
-        p[6..12].copy_from_slice(&r.raw(0));
-        r.guest(&cmd(OP_LE_CREATE, &p));
-        assert_eq!(r.io.phy, vec![cmd(OP_LE_SCAN_ENABLE, &[0, 0])]);
-        r.controller(&complete(OP_LE_SCAN_ENABLE, 0));
-        r.controller(&status_event(OP_LE_CREATE, 0));
-        r.controller(&connection_complete(0, 0x40, &r.raw(0), 24));
-        assert_eq!(r.io.phy.last().unwrap(), &scan);
+        r.b.peers[0].handle = Some(0x40);
+        tracing::subscriber::with_default(AllLogged, || r.controller(&[EVENT, 5, 3, 0, 0x40, 0]));
+        assert_eq!(r.b.peers[0].handle, None);
+        assert_eq!(r.io.guest, vec![vec![EVENT, 5, 3, 0, 0x40, 0]]);
+        assert_eq!(r.io.changes, vec![false]);
     }
 
+    /// Any event cut anywhere, with a link and a connection being made
     #[test]
-    fn windows_reset_clears_its_accept_list() {
+    fn cut_events_do_not_panic() {
+        let _logged = tracing::subscriber::set_default(AllLogged);
+        for code in 0..=0xFFu8 {
+            for sub in [0u8, 1, 2, 3, 4, 5, 6, 7, 10, 12, 13, 20, 0x40] {
+                for len in 0..40usize {
+                    let mut r = one_peer();
+                    r.b.peers[0].handle = Some(0x40);
+                    r.b.create_for_test(0);
+                    r.b.share_all(true);
+                    let mut p = vec![EVENT, code, len as u8, sub, 0x40, 0x00, 0x40];
+                    p.resize(3 + len.max(4), 0x40);
+                    p.truncate(3 + len);
+                    r.controller(&p);
+                    r.b.advertising(&mut r.io, &p);
+                }
+            }
+        }
+    }
+
+    /// Windows reads the transmit power of its own links only
+    #[test]
+    fn transmit_power_of_a_link() {
         let mut r = two_peers();
         r.seen(0, 0, -60);
-        assert!(!r.guest(&cmd(OP_RESET, &[])));
-        r.guest(&accept_list_create());
+        let read = |handle: u8| cmd(0x0C2D, &[handle, 0, 0]);
+        assert!(r.guest(&read(0x40)));
+        assert_eq!(r.io.guest.pop(), Some(complete(0x0C2D, 0x02)));
         assert!(r.io.phy.is_empty());
-        assert_eq!(r.io.guest.last().unwrap(), &status_event(OP_LE_CREATE, 2));
+        r.guest(&accept_list_create());
+        r.controller(&status_event(OP_LE_CREATE, 0));
+        r.controller(&connection_complete(0, 0x40, &r.raw(0), 24));
+        assert!(r.guest(&read(0x40)));
+        assert_eq!(r.io.phy.last(), Some(&read(0x40)));
+        let answer = complete_with(0x0C2D, &[0, 0x40, 0, 4]);
+        r.controller(&answer);
+        assert_eq!(r.io.guest.last(), Some(&answer));
     }
 
     #[test]

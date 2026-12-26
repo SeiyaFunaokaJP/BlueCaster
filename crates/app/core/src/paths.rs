@@ -9,7 +9,7 @@
 //!
 //! ```text
 //! BlueCaster\
-//!   settings.json  profiles.json  auracast_mix.json
+//!   settings.json  profiles.json  eq_presets.json  auracast_mix.json
 //!   devices\    devices.txt  le_audio_devices.txt  device_codecs.json  device_services.json
 //!   pairing\    link_keys.txt  le_audio_bonds.tlv   (the secrets: never in a bundle)
 //!   adapters\   adapter_caps.json  driver\<instance id>.json
@@ -341,6 +341,11 @@ pub fn auracast_mix_file(config: &Path) -> PathBuf {
     config.join("auracast_mix.json")
 }
 
+/// The playback EQ's named presets, for every device
+pub fn eq_presets_file(config: &Path) -> PathBuf {
+    config.join("eq_presets.json")
+}
+
 /// The last broadcast started (stream.start_broadcast's parameters, but
 /// for the Broadcast_Code: [`auracast_code_file`]): the Auracast form
 /// shows it again
@@ -348,7 +353,7 @@ pub fn auracast_last_file(config: &Path) -> PathBuf {
     config.join("auracast_last.json")
 }
 
-/// The test signal chosen in Developer > Measurements (its text form)
+/// The test signal chosen in Tools > Measurements (its text form)
 pub fn measure_signal_file(config: &Path) -> PathBuf {
     config.join("measure_signal.txt")
 }
@@ -384,6 +389,11 @@ pub fn devices_file(config: &Path) -> PathBuf {
 
 pub fn le_devices_file(config: &Path) -> PathBuf {
     devices_dir(config).join("le_audio_devices.txt")
+}
+
+/// The classic devices paired with Windows through the shared radio
+pub fn shared_radio_paired_file(config: &Path) -> PathBuf {
+    devices_dir(config).join("shared_radio_paired.txt")
 }
 
 /// The coordinated sets of the saved LE Audio devices (member addresses)

@@ -70,6 +70,8 @@ const STATS_TIMEOUT: Duration = Duration::from_millis(100);
 /// Claim, release, alternate settings, reset and abort: the driver does
 /// them at once, or within a control transfer's time
 const STATE_TIMEOUT: Duration = Duration::from_secs(10);
+/// CYCLE_PORT: the driver returns once the hub has the request
+const CYCLE_TIMEOUT: Duration = Duration::from_secs(10);
 /// A control transfer's own timeout is the driver's; the app waits this much
 /// longer for its answer
 const CONTROL_GRACE: Duration = Duration::from_secs(1);
@@ -472,6 +474,8 @@ pub struct DriverDevice<F: PortFile> {
     configs: Vec<Arc<Vec<u8>>>,
     /// The driver offers [`driver_proto::PIPE_READ_TIME`]
     read_time: bool,
+    /// The driver offers [`ioctl::CYCLE_PORT`]
+    cycle_port: bool,
     /// Its entry in [`KNOWN`], and in [`COUNTING`] with a driver that has
     /// [`driver_proto::CAP_STATS`]
     id: u64,
@@ -539,7 +543,8 @@ impl<F: PortFile> DriverDevice<F> {
         } else {
             tracing::debug!("USB: the driver offers no counters");
         }
-        Ok(DriverDevice { file, info, configs, read_time, id })
+        let cycle_port = version.capabilities & driver_proto::CAP_CYCLE_PORT != 0;
+        Ok(DriverDevice { file, info, configs, read_time, cycle_port, id })
     }
 
     fn active(&self) -> Option<&Arc<Vec<u8>>> {
@@ -613,6 +618,16 @@ impl<F: PortFile> LinkDevice for DriverDevice<F> {
             .map_or(0, |r| r.alt);
         inner.alt.store(alt, Ordering::Release);
         Ok(DriverInterface(inner))
+    }
+
+    fn cycle_port(&self) -> Result<(), LinkError> {
+        if !self.cycle_port {
+            return Err(LinkError::new(OpenRefusal::Other, None, "the driver cannot reset the adapter's USB port"));
+        }
+        match call(&*self.file, ioctl::CYCLE_PORT, &[], Vec::new(), CYCLE_TIMEOUT) {
+            Ok(_) => Ok(()),
+            Err(e) => Err(link_error("the USB port was not reset", e)),
+        }
     }
 }
 
@@ -1017,12 +1032,16 @@ fn pipe_loop<F: PortFile>(file: &F, setup: PipeSetup, lateness: Option<&'static 
     let request = pipe_request(address);
     let mut in_flight: VecDeque<InFlight<F::Io>> = VecDeque::new();
     let mut stopping: Option<Instant> = None;
+    // Both empty between rounds; they keep their room
+    let mut start: VecDeque<Buffer> = VecDeque::new();
+    let mut returned: Vec<Done> = Vec::new();
     loop {
-        let (start, cancel, stop) = {
+        let (cancel, stop) = {
             let mut q = shared.lock();
-            (std::mem::take(&mut q.start), std::mem::take(&mut q.cancel), q.stop)
+            std::mem::swap(&mut q.start, &mut start);
+            (std::mem::take(&mut q.cancel), q.stop)
         };
-        for buffer in start {
+        for buffer in start.drain(..) {
             in_flight.push_back(setup.start(file, buffer));
         }
         if cancel {
@@ -1040,7 +1059,6 @@ fn pipe_loop<F: PortFile>(file: &F, setup: PipeSetup, lateness: Option<&'static 
             stopping = Some(Instant::now());
         }
         // Hand back what completed, oldest first
-        let mut returned = Vec::new();
         loop {
             let c = match in_flight.front_mut() {
                 None => break,
@@ -1066,7 +1084,7 @@ fn pipe_loop<F: PortFile>(file: &F, setup: PipeSetup, lateness: Option<&'static 
         if !returned.is_empty() {
             let waker = {
                 let mut q = shared.lock();
-                q.done.extend(returned);
+                q.done.extend(returned.drain(..));
                 q.waker.take()
             };
             shared.completed.notify_all();

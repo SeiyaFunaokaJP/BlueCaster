@@ -40,7 +40,7 @@ pub struct StreamRequest {
     /// profile's `unlisted_options`)
     pub unlisted_options: bool,
     /// The codecs of developer mode ([`CodecKind::developer_only`]) may be
-    /// used (developer mode with Features > Opus (PipeWire) codec on,
+    /// used (developer mode with Developer > Stream > Opus (PipeWire) codec on,
     /// Settings::developer_codecs): off, the device's are left out as if it
     /// did not offer them and a chosen one falls back
     pub developer_codecs: bool,
@@ -736,9 +736,14 @@ fn app_capture_unsupported() -> Msg {
     Msg::new("error.wasapi_init")
 }
 
-/// No output device at all. The first message names Windows' remedies
-const NO_OUTPUT_DEVICE: &str =
-    if cfg!(target_os = "linux") { "error.no_output_device_linux" } else { "error.no_output_device" };
+/// No output device at all: each system's message names its own remedy
+const NO_OUTPUT_DEVICE: &str = if cfg!(target_os = "linux") {
+    "error.no_output_device_linux"
+} else if cfg!(target_os = "macos") {
+    "error.no_output_device_macos"
+} else {
+    "error.no_output_device"
+};
 
 /// Opens a source at the stream's rate, not started yet: a device's capture,
 /// or None for an application ([`start_source`] attaches to it). The error is
@@ -2282,7 +2287,7 @@ fn start_pipeline_from(
     if hold {
         tracing::info!("encode at send time: audio waits unencoded while the send queue is backed up (developer mode)");
     }
-    // The TWS matrix mixer (developer mode, Features > TWS), when turned on: with two
+    // The TWS matrix mixer (developer mode, Choose tools > TWS), when turned on: with two
     // outputs, for the source's channels as their count has them. Classic
     // surround: the Auracast mixer's fronts or rear (4.0).
     let mix = crate::matrix_mix::a2dp_mix(&crate::paths::config_dir());

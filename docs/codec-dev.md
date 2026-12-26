@@ -7,14 +7,13 @@ english_only: true
 
 # Adding an A2DP codec - developer note
 
-This page shows how to add an A2DP codec to BlueCaster.
 Work through the steps in order. Steps 1, 5 and 9 apply only to some codecs.
 
 SSC (`crates/codecs/codec-ssc`) is a good crate to copy: it has one codec, no options and a small negotiation.
 LHDC V5 (`crates/codecs/codec-lhdcv5`) shows a codec with an option.
 
 {: .note }
-This page covers codecs for classic Bluetooth (A2DP). LE Audio codecs do not use the `Codec` trait. See the [LE Audio note](le-audio-dev).
+LE Audio codecs do not use the `Codec` trait. See the [LE Audio note](le-audio-dev).
 
 ## Where things go
 
@@ -155,6 +154,7 @@ BTstack has a fixed number of endpoints. One more codec needs more of them:
 
 - `MAX_NR_AVDTP_STREAM_ENDPOINTS` in `crates/stack/btstack-sys/csrc/btstack_config.h`
 - `SLOTS_PER_OUTPUT` and `FIRST_SLOT` in `crates/stack/bt-host/src/outputs.rs`
+- `FIRST_SLOT` in `crates/stack/bt-host/src/sink.rs`
 
 The comments there show how the numbers add up. AVDTP allows at most 62 endpoints per device.
 An endpoint beyond BTstack's limit fails to register.

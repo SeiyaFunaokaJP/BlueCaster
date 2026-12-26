@@ -31,8 +31,10 @@ BTstack session and WinUSB adapter as A2DP.
   `settings.json` is written on and no longer read. With LE Audio off, only SM
   and the bonds file are set up, to hold the LE keys of classic devices (see
   [LE Audio off](#le-audio-off)).
-- **Verified** only against the Bumble emulator (`tools/emu`), not yet with
-  real headphones or a real 5.2 controller.
+- **Verified** against the Bumble emulator (`tools/emu`) and, since November
+  2026, on real adapters and headphones. Streams and the microphone work on
+  MediaTek, Realtek and Intel adapters, but not reliably on all of them yet.
+  [Supported hardware](hardware) lists the reports.
 
 The code was ported from v1 (C++, branch `feat/le-audio`, commit `b819893`)
 on 2026-10-18. The port keeps v1's behaviour, constants and log lines. The v1
@@ -47,13 +49,16 @@ The emulator's checks parse the log lines, so do not reword them.
 | Path | What |
 |------|------|
 | `crates/profiles/le-audio/` | Pure logic, no BTstack, `#![forbid(unsafe_code)]`. Modules: see [below](#the-le-audio-crate) |
+| `crates/processing/le-stream/` | The types of a planned stream (`StreamPlan`, `StreamPreset`) and the SDU queue, shared by the encode thread and the stack. `le-audio` re-exports them |
 | `crates/profiles/auracast/` | Broadcasts above the stack: see [below](#where-the-broadcast-code-is) |
 | `crates/codecs/lc3-sys/` | liblc3 (`extern/btstack/3rd-party/lc3-google`, Apache-2.0) built with `cc`; `Lc3Encoder` |
 | `crates/codecs/codec-lc3/src/lib.rs` | LC3 (crate `codec-lc3`) behind the `codec` crate's `lc3` feature (not a `CodecKind`) |
 | `crates/stack/btstack-sys/` | The LE configuration and the Stack's LE API: see [below](#le-parts-of-btstack-sys) |
-| `crates/transport/hci-transport/src/usb.rs` | HCI ISO data on the ACL bulk endpoints, as in v1 and Linux btusb. OUT: the bulk ACL slot. IN: passed up as ACL; `hci.c` reclassifies by CIS handle |
+| `crates/transport/hci-transport/src/usb.rs` | HCI ISO data on the ACL bulk endpoints, as in v1 and Linux btusb. OUT: the bulk ACL slot. IN: passed up as ACL; `hci.c` reclassifies by CIS handle. On a MediaTek adapter that has an interrupt interface for ISO data, `iso_intr.rs` uses that interface instead |
 | `crates/stack/bt-host/src/le/` | The LE core: see [below](#the-le-core-in-bt-host) |
-| `crates/stack/bt-host/src/le/modules/` | The profiles: `csip.rs`, `vcp.rs`, `mcp.rs`, `ccp.rs`, `tmap_gmap.rs`, `bas.rs`. `mod.rs` registers them in v1's order: CSIP, VCP, MCP, CCP, TMAP / GMAP, then BAS |
+| `crates/stack/bt-host/src/le/modules/` | The profiles: `csip.rs`, `vcp.rs`, `mcp.rs`, `ccp.rs`, `tmap_gmap.rs`, `bas.rs`. `mod.rs` registers them in v1's order: CSIP, VCP, MCP, CCP, TMAP / GMAP, then BAS. After them come `asha.rs` ([hearing aids](asha-dev)) and `hogp.rs` (keyboards and mice), each only while its feature is on |
+| `crates/stack/bt-stack-host/src/le_audio/` | The same core and profiles on BlueCaster's own stack, ported from `bt-host`'s `le/`. `core.rs` runs on one thread, `io.rs` is all it sees of the stack. A fix in one of the two copies usually belongs in the other |
+| `crates/stack/bt-engine/src/iso.rs`, `le/coc.rs` | On that stack: CIG / CIS / BIG, data paths and SDUs; the LE credit based channels of hearing aids |
 | `crates/processing/pipeline/src/le.rs` | The LE encode thread: capture -> stereo downmix -> linear resampling to the LC3 rate -> LC3 per channel -> SDU set per frame into the `LeSduSink` |
 | `crates/processing/media-queue/` | The handover between the encode threads and the stack: the encode end of the SDU jitter buffer (`LeSduSink`), the received microphone SDUs and the link statistics |
 | `crates/processing/pipeline/src/le_rx.rs` | The headset microphone: the "le-decode" thread (jitter buffer by sequence number, LC3 decoding with PLC, mono mix) and its output trait `PcmOut` |
@@ -68,7 +73,7 @@ The emulator's checks parse the log lines, so do not reword them.
 | `tools/a2dp_decode/le_audio_decode.cpp` | `bluecaster_decode --le-audio` |
 | `tools/emu/emu_le_audio_sink.py`, `tools/emu/le_audio/` | Bumble LE Audio sink(s). `le_audio/<profile>.py` = the sink side of each profile; `le_audio/mic.py` + `mic_frames.py` = the headset microphone (`--mic`) |
 | `tools/emu/lea_probe.py` | Research probe on a real WinUSB adapter (not the emulator): poses as a real headset (its PACS records, Qualcomm vendor PACs included) and logs what a source configures (ASE Control Point writes decoded, CIS parameters, SDU sizes; the first SDUs of each CIS saved). For vendor codecs over LE (aptX Lite / Adaptive) |
-| `tools/emu/le_audio_tests/` | `run_test.py --le-audio` cases and checks, one file per profile (`core.py`, `privacy.py`, `csip.py`, `vcp.py`, `mcp.py`, `ccp.py`, `tmap_gmap.py`, `bas.py`, `mic.py`, `gatt_cache.py`) |
+| `tools/emu/le_audio_tests/` | `run_test.py --le-audio` cases and checks, one file per profile (`core.py`, `privacy.py`, `csip.py`, `vcp.py`, `mcp.py`, `ccp.py`, `tmap_gmap.py`, `bas.py`, `mic.py`, `game_mode.py`, `gatt_cache.py`, `idle_watch.py`). `auracast.py` holds the `--auracast` cases |
 
 ### The `le-audio` crate
 
@@ -84,6 +89,7 @@ The emulator's checks parse the log lines, so do not reword them.
 - `mcp_model`: media state, `SimulatedPlayer`
 - `db_hash`: Database Hash
 - `sdu_queue`: jitter buffer, send guard, counters and their log lines
+  (re-exported from `le-stream`)
 
 ### LE parts of `btstack-sys`
 
@@ -109,11 +115,13 @@ Files in `crates/stack/bt-host/src/le/`:
 
 - `mod.rs`: public types
 - `api.rs`: `BtHost::le_*`, worker side
+- `stream_roles.rs`: the `bt-api` traits for streams and broadcasts on `BtHost`
 - `core.rs`: `LeCore`, `LeCtx`, scan / connect / SM / discovery, module
   dispatch
 - `gatt_client.rs`: per-connection queue
 - `gatt_server.rs`: the PC's GATT server
 - `bap.rs`: PACS / ASCS client, `Unicast` state machine
+- `broadcast.rs`: the broadcast source
 - `iso_send.rs`: `IsoSender`
 - `iso_recv.rs`: ISO data of source ASEs (parser, `IsoRx`, `LeRxHandle`)
 - `module.rs`: hook traits
@@ -248,6 +256,31 @@ Hooks that modules implement are in bold.
    down.
 8. **Stack deinit** (run loop stopped): **`on_stack_deinit`**, no BTstack
    calls. Device ids restart from 0 with the next BtHost.
+
+Steps 5 and 6 on the wire:
+
+```mermaid
+sequenceDiagram
+    participant D as LE Audio device
+    participant B as BlueCaster
+    participant C as Adapter
+    B->>D: Config Codec
+    B->>C: LE Set CIG Parameters
+    B->>D: Config QoS
+    B->>D: Enable (contexts, CCID list)
+    B->>C: LE Create CIS (all CIS at once)
+    opt With the microphone
+        B->>D: Receiver Start Ready
+    end
+    Note over D,C: Streaming
+    B->>D: Disable
+    opt With the microphone
+        B->>D: Receiver Stop Ready
+    end
+    B->>C: HCI_Disconnect of the CIS
+    B->>D: Release
+    B->>C: LE Remove CIG
+```
 
 ## Module hooks (`le/module.rs`)
 
@@ -420,16 +453,17 @@ up.
 | Override | Details |
 |----------|---------|
 | Max transport latency C->P / P->C, RTN C->P / P->C | `bt_host::CigOverrides`, `bap.rs` `apply_overrides`. Set CIG Parameters and Config QoS get the same values, and no server preference caps them. Clamped to 5-4000 ms and RTN 0-15 |
-| Interleaved packing | |
+| Interleaved CIS packing | |
 | Microphone preset | `StreamRequest::source_preset_exact`: no high-reliability twin, no GMAP order |
 | Retry without the microphone | On the same link instead of a new one (`le_stream.rs`) |
 
-- The log lists them ("LE Audio: Developer > Debug CIG: ...", "LE Audio:
-  Developer > Debug: ..."). The diagnostics' settings.json includes them.
-- The ISO interval, NSE, BN and FT are the controller's choice. LE Set CIG
-  Parameters Test would set them, but BTstack's CIG handling
-  (`gap_cig_create`) sends only Set CIG Parameters, and extern/btstack is not
-  patched.
+- The log lists them ("LE Audio: Developer > Stream: CIG: ...", "LE Audio:
+  developer settings: ..."). The diagnostics' settings.json includes them.
+- The ISO interval, NSE, BN and FT are the controller's choice for LC3
+  streams. Only Game Mode sets them, with LE Set CIG Parameters Test.
+  BTstack's CIG handling (`gap_cig_create`) sends only Set CIG Parameters, so
+  btstack-sys builds a patched copy of `hci.c` for this (`patch_hci_cig_test`
+  in `build.rs`).
 
 ### Streaming Audio Contexts (Enable)
 
@@ -445,16 +479,23 @@ up.
 ## Headset microphone (source ASEs)
 
 `LeRequest::headset_mic` (`--headset-mic` on an `--le-audio` run) sets
-`StreamRequest::conversational`. `plan_stream` then keeps the sink layout and
-preset (C->P) and adds a source direction (P->C) to the CIS plan
+`StreamRequest::conversational`. `plan_stream` then keeps the sink layout
+(C->P) and adds a source direction (P->C) to the CIS plan
 (`CisPlan::source_ase: Option<SourceDir>`, `StreamPlan::source`).
 
 ### The plan
 
+- **Sink preset**: by default, the sinks take the microphone's preset too
+  (`StreamRequest::sinks_follow_microphone`), such as `32_2_2` in both
+  directions. The sinks keep their own preset if one was chosen or if GMAP low
+  latency is on.
 - **Per device**: every device with a source ASE gets one mono source
   direction on its first sink CIS. The direction uses the device's first
-  source ASE, with the Source Audio Location if there is exactly one,
-  otherwise mono.
+  source ASE. Its location is the Source Audio Location if there is exactly
+  one, otherwise the location that its CIS carries, otherwise mono.
+- **Microphone earbud**: with **Left** or **Right** chosen
+  (`StreamRequest::source_side`), only the device that plays that side gets a
+  source direction. **Auto** uses every device.
 - **Source-only CIS**: a set member with only source ASEs gets its own CIS
   that carries P->C only. That CIS gets no SDUs from the encode thread and is
   not sent on.
@@ -470,9 +511,9 @@ preset (C->P) and adds a source direction (P->C) to the CIS plan
     that rate, or the first at any rate if there is none.
   - `SourcePlan::rates` lists the rates that fit, Auto's first.
 - **Source contexts**: Conversational (GMAP: Game + Conversational), chosen
-  from the Available Source Contexts. The sink ASEs also ask for
-  Conversational alongside Media where available. CCP's `add_ccids` then adds
-  GTBS's CCID.
+  from the Available Source Contexts. The sink ASEs ask for the same contexts,
+  without Media, when every sink has them available. CCP's `add_ccids` then
+  adds GTBS's CCID.
 - **No microphone**: with no source ASE, no Source PAC match or no CIS left,
   the plan has no source direction and `source_note` gives the reason.
   Playback continues ("LE Audio: streaming without the microphone: ...").
@@ -539,11 +580,22 @@ Status and profile:
   "lc3", link: "le", rate, mic_device_id }` (`StreamStatus::voice`), and None
   when it stops.
 - A profile's request gets `LeRequest::headset_mic` / `mic_output` from the
-  same decision as a classic one (developer mode, the profile's switch, an
-  output chosen).
+  same decision as a classic one: the profile's switch and an output chosen
+  (`headset_mic_in_force`). Developer mode is not needed.
 - Changing them restarts the LE stream.
 
 ## Audio path
+
+```mermaid
+flowchart LR
+    cap["Capture"] --> enc["LE encode thread:<br>downmix, resampling,<br>LC3 per channel"]
+    enc --> q["SduQueue<br>(jitter buffer)"]
+    q --> snd["IsoSender<br>(BTstack thread)"]
+    snd --> dev["Headset"]
+    mic["Headset<br>microphone"] --> rx["IsoRx<br>(ring)"]
+    rx --> dec["le-decode thread:<br>jitter buffer, LC3,<br>mono mix"]
+    dec --> out["Renderer or<br>WAV file"]
+```
 
 ### Encoding
 
@@ -612,7 +664,7 @@ source through `pipeline::channels::Channels::source`.
   - the mono mix (the default, saved as none);
   - Auto: its own planned side, as if nothing had changed. What the earbud
     does with it is its business.
-- The core keeps one `ChannelsHandle` (`le_channels.rs`).
+- The encode threads share one `ChannelsHandle` (`pipeline::le_channels`).
   - The profile that starts streaming sets it.
   - A save of the streaming profile updates it from the next frame, without
     reconnecting (`Profile::only_live_processing_differs`).
@@ -625,7 +677,7 @@ source through `pipeline::channels::Channels::source`.
 - Developer mode, Tools > TWS. IPC: `tws.mix`, `tws.mix_set`,
   `tws.mix_preset_save`, `tws.mix_preset_delete`.
 - It is the Auracast [matrix mixer](#matrix-mixer) for the two outputs FL FR
-  of a stream to a device.
+  of a stream to a device, over LE Audio or classic Bluetooth (A2DP).
 - Saved in `tws_mix.json` with its own presets (`matrix_mix.rs`,
   `Target::Tws`).
 - Off by default. Once turned on (`tws.mix_set` with `enabled`), a stream
@@ -666,7 +718,7 @@ Details:
   - MediaTek controllers keep 12, or Adapters > Developer "ISO packets queued
     per CIS".
   - MediaTek controllers get vendor command FD98 56 01 after HCI init
-    (Adapters > Developer's typed command replaces it). An MT7922 and an
+    (Adapters > Developer "HCI command after start-up (hex)" replaces it). An MT7922 and an
     MT7925 completed no ISO packet without it; another MT7925 played either
     way (issues #674, #86).
 - **Standing queue**: a controller that starts sending late finds the queue
@@ -824,8 +876,8 @@ BlueCaster's controller (H4 over TCP) and one or two sinks on a Bumble
   Command).
 - **Bumble**: Bumble's ASCS goes to Streaming right after the CIS is up.
   Pairing is Just Works with an in-memory key store.
-- **Keys**: the controller does not check LTKs, so the "device lost its bond"
-  path is not covered.
+- **Keys**: the controller does not check LTKs. `reencrypt-key-missing` covers a
+  device that lost its bond: the sink itself refuses the encryption.
 - **Link loss**: when an LE link drops, the CISes are reported down first, as
   real controllers do.
 - **Encoding**: the sink writes UTF-8. `run_test.py` sets `PYTHONIOENCODING`
@@ -849,7 +901,7 @@ BlueCaster's controller (H4 over TCP) and one or two sinks on a Bumble
    tools\emu\.venv\Scripts\python.exe tools\emu\run_test.py          # the A2DP codecs: must keep passing
    ```
 
-- `--le-audio` without names runs all 51 cases.
+- `--le-audio` without names runs every case in the table below.
 - CI runs them after the A2DP set (`.github/workflows/ci.yml`, emulator job).
 - Each case gets its own config folder
   (`BLUECASTER_CONFIG_DIR=<out>/le-<case>/config`), so nothing touches
@@ -864,15 +916,18 @@ BlueCaster's controller (H4 over TCP) and one or two sinks on a Bumble
 
 | File | Cases |
 |------|-------|
-| `core.py` | `stereo`, `two-ase`, `earbuds`, `mono-16k`, `link-loss`, `release-cis`, `contexts-later`, `afh`, `no-iso-buffers`, `cis-refused`, `cis-refused-late`, `two-cis-refused`, `enable-rejected`, `slow-completions`, `cis-stalled` |
-| `privacy.py` | `privacy-rpa` |
-| `csip.py` | `csip-set`, `csip-encrypted-sirk`, `csip-missing-member`, `csip-both-named`, `csip-link-loss`, `csip-lock-denied`, `csip-no-lock` |
+| `core.py` | `stereo`, `two-ase`, `earbuds`, `mono-16k`, `link-loss`, `release-cis`, `contexts-later`, `afh`, `no-iso-buffers`, `cis-refused`, `cis-refused-late`, `two-cis-refused`, `enable-rejected`, `slow-completions`, `cis-stalled`, `stereo-agent` |
+| `privacy.py` | `privacy-rpa`, `reencrypt-drop`, `reencrypt-key-missing` |
+| `csip.py` | `csip-set`, `csip-encrypted-sirk`, `csip-missing-member`, `csip-both-named`, `csip-link-loss`, `csip-lock-denied`, `csip-no-lock`, `csip-bonded-no-rsi` |
 | `vcp.py` | `vcp-set`, `vcp-remote`, `vcp-change-counter`, `vcp-earbuds`, `vcp-press-during-write`, `vcp-press-before-write` |
-| `mcp.py` | `mcp-read`, `mcp-control`, `mcp-unsupported`, `mcp-ccid`, `mcp-long-read`, `mcp-resume` |
+| `mcp.py` | `mcp-read`, `mcp-control`, `mcp-unsupported`, `mcp-ccid`, `mcp-long-read`, `mcp-resume`, `mcp-read-agent`, `mcp-control-agent` |
 | `ccp.py` | `ccp-read`, `ccp-incoming-accept`, `ccp-terminate`, `ccp-invalid` |
 | `tmap_gmap.py` | `tmap-role`, `gmap-low-latency`, `gmap-earbuds`, `gmap-off`, `gmap-not-ugt`, `gmap-not-ugt-10ms`, `gmap-media-context` |
 | `bas.py` | `bas-level`, `bas-earbuds` |
-| `mic.py` | `mic-stereo`, `mic-earbuds`, `mic-mono-16k`. Run with `--headset-mic --mic-output <out>/le-<case>/mic.wav`. Checks the planned microphone preset, Receiver Start / Stop Ready, the headset's SDUs in BlueCaster's capture, mic.wav's frame count and the 1 kHz tone in every 100 ms |
+| `mic.py` | `mic-stereo`, `mic-earbuds`, `mic-mono-16k`, `mic-rate-16k`, `mic-ll-game`, `mic-ll-game-refused`, `mic-any-chip`, `mic-manual-game`, `mic-stereo-agent`. Run with `--headset-mic --mic-output <out>/le-<case>/mic.wav`. Checks the planned microphone preset, Receiver Start / Stop Ready, the headset's SDUs in BlueCaster's capture, mic.wav's frame count and the 1 kHz tone in every 100 ms |
+| `game_mode.py` | `game-mode`, `game-mode-tws` |
+| `gatt_cache.py` | `gatt-cache`, `gatt-cache-changed`, `gatt-cache-no-hash`, `gatt-cache-no-hash-changed`, `gatt-silent` |
+| `idle_watch.py` | `idle-watch-targeted`, `idle-watch-privacy`, `idle-watch-general` |
 
 ### What each case checks
 
@@ -1065,13 +1120,14 @@ as an assistant.
 
 ### Starting a broadcast
 
-- **Window**: Tools > Auracast. It sets the name, password,
-  high / medium / standard quality, the channels, the source and the volume.
+- **Window**: Tools > Multi-speaker, called the Auracast tab here.
+  It sets the name, password,
+  quality (six settings), latency, the channels, the source and the volume.
   IPC: `stream.start_broadcast`, refused with `developer.off` unless developer
   mode is on.
 - **CLI**: `--cli --auracast <name> [--auracast-code <code>] [--auracast-mono
   | --auracast-split] [--le-preset 24_2_2]`. This goes through the same
-  service path (`state::broadcast_request`, `le_stream::run_broadcast`).
+  service path (`stream_requests::broadcast_request`, `le_stream::run_broadcast`).
 - **Requirements**: LE Audio on (`Settings::le_audio`, off only while
   Windows sharing is set up, else error.le_audio_disabled), and an adapter
   with ISO buffers and the
@@ -1094,7 +1150,8 @@ as an assistant.
     Front Left and BIS 2 Front Right, or one mono BIS without a location.
   - A `StreamPlan` with one entry per BIS, so the encode thread and the ISO
     sender are the same as for unicast.
-- **btstack-sys**: `ENABLE_LE_PERIODIC_ADVERTISING`, `MAX_NR_BIS 2`. The shim
+- **btstack-sys**: `ENABLE_LE_PERIODIC_ADVERTISING`, `MAX_NR_BIS 8`
+  (the 5.1 layout `single_5_1` puts six BIS in one BIG). The shim
   holds the advertising set, its data and the BIG in static storage
   (`bluecaster_broadcast_advertise`, `bluecaster_big_create`,
   `bluecaster_big_terminate`, `bluecaster_broadcast_advertise_stop`).
@@ -1124,10 +1181,9 @@ as an assistant.
 
 The layout (`le_audio::broadcast::BroadcastLayout`) is set by
 `--auracast-layout`, the Auracast tab's channel choice, or
-`stream.start_broadcast`'s `layout`. Values: stereo, mono, split and
-`matrix_<front>_<rear>`. Some of those have older names: quad, front_rear,
-pairs, rear_subgroups, subgroups. Split comes first below, then the matrix
-layouts built on it.
+`stream.start_broadcast`'s `layout`. [Auracast modes](auracast-modes) lists every
+value. Some matrix layouts have older names: quad, front_rear, pairs,
+rear_subgroups, subgroups.
 
 | Layout | Broadcasts | BIGs |
 |--------|------------|------|
@@ -1138,7 +1194,9 @@ layouts built on it.
 | `pairs` | "<name> Front", "<name> Rear" (stereo each) | 2 |
 | `rear_subgroups` | Front in stereo + "<name> Rear" with two mono subgroups | 2 |
 | `subgroups` | Front and rear each in mono subgroups | 2 |
-| `single*` | One broadcast, four BIS | 1 |
+| other `single*` | One broadcast, three to six BIS | 1 |
+| `single_5_1_pair` | "<name> Rear" (subwoofer, RL RR) on the assistant's adapter, "<name> Front" (FL FR, centre) | 2, one per adapter |
+| `single_5_1_quad` | "<name> Sub" (subwoofer, centre) on the assistant's adapter, "<name> Quad" (FL FR, RL RR) | 2, one per adapter |
 
 #### Split
 
@@ -1193,8 +1251,8 @@ refuse the BIS, which is why it is not the default.
   speakers instead of the stereo downmix.
   - `audio_capture::Capture::channel_mask` (the mix format's dwChannelMask)
     goes through `LePipelineConfig::channel_mask`.
-  - The interleaved channels are mapped by their mask bits to four lanes:
-    front left / right and rear left / right.
+  - The interleaved channels are mapped by their mask bits to six lanes:
+    front left / right, rear left / right, centre and subwoofer.
   - A matrix layout gets the lanes from the [matrix mixer](#matrix-mixer).
   - `pipeline::le::speaker_matrix` is the fixed mapping of a plan with rear
     channels and no mixer: the centre at -3 dB and the LFE at -6 dB in both
@@ -1202,7 +1260,7 @@ refuse the BIS, which is why it is not the default.
   - No mask, or one that does not fit the channel count: the usual mask of
     the count.
   - A source without rear speakers (stereo) plays its front on the rear too.
-  - The EQ runs on all four lanes.
+  - The EQ runs on all lanes.
 - **More than two BIS**: RTN 2 instead of the presets' 4 (`RTN_MANY_BIS`).
   Four BIS at RTN 4 and their advertising hardly fit a 10 ms interval.
 - The rear may run at another preset than the front (see [Matrix
@@ -1353,7 +1411,10 @@ slowing it: the receiver plays on, but is not told when the broadcast ends.
 - Choices the tab offers per channel layout:
   - stereo: one receiver, or left + right;
   - split: left + right;
-  - the matrix and one BIG: 4 mono, 1 stereo + 2 mono, or 2 stereo.
+  - the matrix and 4.0 in one BIG: 4 mono, 1 stereo + 2 mono, or 2 stereo;
+  - 2.1: left + right, or one receiver (for the main pair);
+  - 3.1: 3 mono, or 1 stereo + 1 center;
+  - 5.1: 6 mono.
 - One receiver per place for now. `receivers` already lets several play the
   same channels.
 - Earbuds pick their BIS by their own location and ignore BIS_Sync for the
@@ -1371,14 +1432,14 @@ Why a separate choice: adapters differ here.
 - Some cannot broadcast: on the Intel AX211 the broadcast setup timed out.
 - Some only broadcast, with no classic Bluetooth, but run more BIGs than the
   others: an nRF5340 DK runs four, the ASUS BT600 two.
-- So the adapter for everything else and the one for Auracast are chosen
-  apart.
 
 Empty, **Use the current adapter**: the adapter everything else uses.
 
 How switching works:
 
-- A process holds one BTstack, so the two adapters never run at once.
+- A process holds one BTstack, so the core never runs both adapters at once.
+  The assistant can run on a second adapter at the same time, in a process of
+  its own (`--assist-host`, **Assistant adapter**).
 - `run_broadcast` holds `Inner::broadcast_wanted` while it runs.
   `adapter::adapter_for` then names the Auracast adapter.
 - `ensure_host` restarts the stack when the running one was started for
@@ -1396,9 +1457,9 @@ How switching works:
 - The list names each adapter with its MAC address, as two can share a name
   ("Bluetooth Controller").
 
-### BTstack 1.8.1 pitfalls
+### BTstack pitfalls
 
-- `HCI_EVENT_BIS_CAN_SEND_NOW` is emitted only 4 bytes long, so the BIS
+- `HCI_EVENT_BIS_CAN_SEND_NOW` is only 4 bytes long (also in v1.8.3-39), so the BIS
   handle it should carry is cut off. The sender maps the BIS by its index.
 - LE Create BIG takes the Broadcast_Code in BTstack's `K` format (reversed on
   the wire). A code is the UTF-8 string with its first character in the first
@@ -1413,6 +1474,8 @@ How switching works:
   emulated controllers.
 - `le_audio/broadcast_sink.py`: a Bumble host as the broadcast sink. It parses
   the announcements and the BASE with Bumble's own code.
+- `le_audio/bass.py`: a receiver with BASS (`--assisted N`). It plays only
+  what an Auracast assistant tells it to.
 
 Checked by hand on 2026-11-05:
 
@@ -1430,6 +1493,10 @@ Checked by hand on 2026-11-05:
 - The cases check BlueCaster's log and the sinks' log: names, Broadcast_IDs,
   BASE, the requested BIGs, and the SDUs of every BIS (count, length,
   sequence, left differs from right).
+- `assist-adapter2`: BlueCaster's assistants run in their own process on a
+  second virtual controller (`--assist-hci-tcp`) and give two receivers one
+  BIS each. The case also checks which controller told each receiver, and
+  that the source is taken off again at the end.
 - Not done yet: `bluecaster_decode` support for BIS (the decoder change in
   `tools/a2dp_decode` is unfinished), so the cases do not decode the audio.
 
@@ -1442,17 +1509,23 @@ Checked by hand on 2026-11-05:
 - After a stop, both sinks have received the same number of SDUs. Before the
   stop let the last round finish, R ended one SDU short in 3 of 3 runs.
 
-Real hardware: not tried.
+On real hardware, both left / right broadcasts and the layouts with one BIG play
+on the ASUS BT600 and the nRF5340 DK. [Auracast modes](auracast-modes) has the
+results by layout, sample rate and receiver.
 
 ### Matrix mixer
 
-A broadcast's outputs (FL FR RL RR) come from the source's speakers (FL FR FC
-LFE BL BR SL SR, by the capture's dwChannelMask). The chain:
+A broadcast's outputs (FL FR RL RR C SUB) come from the source's speakers (FL
+FR FC LFE BL BR SL SR, by the capture's dwChannelMask). The code is in
+`crates/processing/spatial-matrix/`, re-exported as `pipeline::mix`. The chain:
 
-1. a 4×8 matrix (`pipeline::mix`);
+1. a 6×8 matrix, then each output's level, solo and mute;
 2. the EQ;
-3. a per-output delay (0–500 ms, linear interpolation, so 0.01 ms steps
-   work) and polarity.
+3. the stereo width;
+4. a per-output delay (0–500 ms, linear interpolation, so 0.01 ms steps
+   work);
+5. the crossover, in layouts with a subwoofer;
+6. polarity.
 
 Gains:
 
@@ -1468,9 +1541,10 @@ Settings:
 - The encode thread reads a versioned `MixHandle`, so changes from the
   Auracast tab (`auracast.mix_set`) are heard from the next block while
   broadcasting.
-- Only the matrix layout uses it (`matrix_<front>_<rear>`, each pair stereo /
-  separate / subgroups / off; `BroadcastLayout::Matrix`). Stereo, mono and
-  split keep the fixed downmix. Unicast streams have the [TWS
+- The matrix layouts (`matrix_<front>_<rear>`, each pair stereo / separate /
+  subgroups / off; `BroadcastLayout::Matrix`) and the `single*` layouts use it
+  (`BroadcastLayout::is_matrix`). Stereo, mono and split keep the fixed
+  downmix. Unicast streams have the [TWS
   mixer](#tws-matrix-mixer).
 - The BT600 runs two BIGs at most, which the Auracast tab warns about.
   Stereo and subgroups take one BIG, separate two.
@@ -1493,7 +1567,7 @@ Settings:
 - `Service::change_source` hands it to the broadcast loop, which stops the
   capture and starts the new one into the same queue.
 - The BIGs stay; silence goes out for the moment in between.
-- The sources (`state::broadcast_source`):
+- The sources (`stream_requests::broadcast_source`):
   - the test tone;
   - the system audio;
   - the loopback of an output device (`output` with its endpoint id,
@@ -1639,8 +1713,8 @@ hold the LE keys of classic devices (issue #86).
 ## Known limitations
 
 - **Headset microphone** (source ASEs):
-  - verified only against the emulator, which writes it to a WAV file
-    (rendering to a real cable is not exercised there);
+  - the emulator writes it to a WAV file, so rendering to a cable can be
+    tested only with real headphones;
   - one mono source direction per device;
   - the source preset is fixed by the plan, with no renegotiation when the
     headset changes its available contexts;
@@ -1650,7 +1724,8 @@ hold the LE keys of classic devices (issue #86).
   as the assistant of its own broadcast. No CAP procedures beyond what BAP
   needs.
 - **Timing**: The sender uses SDUs without time stamps and a jitter buffer
-  whose prefill only grows.
+  whose prefill only grows. **Shrink the jitter buffer back after dropouts** (off by
+  default) lets the prefill shrink again.
   - Without time stamps, the controller puts an SDU in the next event of its
     CIS. So a CIS whose first SDUs (or those after an underrun) just missed
     their event plays a frame behind the others.
@@ -1661,10 +1736,8 @@ hold the LE keys of classic devices (issue #86).
     realignment off (`bt_host::set_realign_off`), at once.
 - **Capture**: LE Audio does not support application capture. It does
   support system loopback, virtual devices and the test tone.
-- **Not verified** with real LE Audio headphones or a real controller's CIS
-  scheduling. Extended scanning only through BTstack's fallback to legacy
-  scanning in the emulator. The aarch64 build of the LE code has not been
-  checked.
+- **Extended scanning**: the emulator covers it only through BTstack's fallback
+  to legacy scanning.
 
 <details markdown="1">
 <summary>How a CIS that plays a frame behind is realigned</summary>
@@ -1770,20 +1843,19 @@ hold the LE keys of classic devices (issue #86).
 ## TODO (before LE Audio can leave "experimental")
 
 Collected from the v1 profile branches (2026-10-16) and the v2 port
-(2026-10-18). So far, everything has been verified only against the Bumble
-emulator.
+(2026-10-18). Last checked against the code and the issues on 2026-12-25.
 
 ### Verification
 
-- [ ] Real hardware: a Bluetooth 5.2+ adapter with ISO channels in WinUSB
-  mode (the HCI ISO path over the bulk endpoints has never run on real
-  hardware), an LE Audio headset and a pair of LE Audio earbuds.
+- [ ] Reliable streams on every adapter with ISO channels. A headset and
+  pairs of earbuds have played on real adapters, but some still drop out or
+  fail to start (see [Supported hardware](hardware)).
 - [ ] The UI with real devices: the LE Audio settings; LE devices and set
   members in the scan list; streaming an LE Audio profile; classic A2DP while
   the LE setting is on; toggling the setting while streaming; a dual-mode
   headset's two entries.
-- [ ] MCP commands to real Windows players (SMTC and the media-key fallback);
-  only reading SMTC was tried.
+- [ ] MCP: the media-key fallback with a real Windows player. Play, pause, next
+  and previous through SMTC worked in QQ Music (2026-12-01, #674).
 - [ ] Values written from memory because the specs could not be fetched:
   - TBS: Bearer Technology 0x04, Signal Strength 255, ATT error 0x80 for a
     long read that changed, ATT 0x0D for a wrong length; the notification
@@ -1795,34 +1867,30 @@ emulator.
 - [ ] Service Changed after a database change and the Database Hash were
   only exercised for the hash itself (`mcp-read`). A client bonded with an
   older database has no emulator case.
-- [ ] Untested paths: a device that lost its bond, extended advertising
-  scanning, rotating RSIs, CSIS included by CAS, RPAs on real devices
-  (emulated: `privacy-rpa`).
+- [ ] Paths without a recorded test on a real device: extended advertising
+  scanning, rotating RSIs, CSIS included by CAS.
 - [ ] Emulator: late SDUs are measured against each SDU interval, with the
   emulator's own stalls excluded. Watch whether `late SDU` still fails
   occasionally on a loaded machine. With the 1 ms timer resolution, it did not
   appear on an idle one.
-- [ ] The aarch64 build (`cargo check --target aarch64-pc-windows-msvc`).
 
 ### Missing features
 
-- [ ] Source ASEs (microphone): real headsets; the render to a real virtual
+- [ ] Source ASEs (microphone): the render to a real virtual
   cable over hours (the drift control against a headset's clock); GMAP `_gs`
   values checked against the spec; CCP calls with the microphone (the
   conversational stream does not follow CCP's call state yet).
-- [ ] Broadcast: emulator cases in `run_test.py`, BIS in `bluecaster_decode`,
-  real hardware; TMAP BMS / GMAP BGS roles.
+- [ ] Broadcast: BIS in `bluecaster_decode`; TMAP BMS / GMAP BGS roles.
 - [ ] CSIP: SIRK / size / rank change notifications, OOB-only SIRK. After a
   link loss, the CLI reconnects only the address it was given. The 10 s member
   search time is fixed.
 - [ ] VCP: "remember volume" per device, Mute and relative opcodes, mute
-  mirrored to Windows, Volume Flags.
+  mirrored to Windows. Volume Flags are read and logged, but not used.
 - [ ] MCP: fast forward / rewind and seeking state, artist in the track
   title.
 - [ ] CCP: a real call source (softphone integration via
   `ccp_model::Backend`), Join, TBS instances besides GTBS, signal strength
   reports.
 - [ ] TMAP / GMAP roles in the UI's device list (the diagnostics show them).
-  TMAP low-latency 48_x_1 presets are only used with `--le-preset`.
 - [ ] Core: outgoing SDU time stamps, a better jitter buffer,
   application capture mode.

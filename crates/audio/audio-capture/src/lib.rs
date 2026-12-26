@@ -48,8 +48,10 @@ pub mod path;
 pub mod received;
 mod remote;
 pub mod request;
-#[cfg(any(target_os = "macos", target_os = "linux", test))]
-mod resample;
+// macOS: what to record of an output device
+#[cfg(any(target_os = "macos", test))]
+#[path = "macos/side.rs"]
+mod side;
 mod silence;
 pub mod supervise;
 mod target;
@@ -67,13 +69,13 @@ use std::thread::{self, JoinHandle};
 pub use apps::{APP_CAPTURE_MIN_BUILD, windows_build};
 pub use apps::{app_capture_supported, audio_apps, find_process, process_exited};
 pub use audio_app::AudioApp;
-#[cfg(target_os = "linux")]
-pub use audio_devices::OWN_DEVICE;
 pub use audio_devices::{
     CaptureError, DeviceInfo, EndpointRole, EndpointVolume, MixFormat, MixerApp, SYSTEM_SOUNDS, capture_devices,
     default_capture_device, default_render_device, mic_capture_active, mic_recorders, mix_format, mix_rate, mixer_apps,
     paired_capture_device, render_devices, set_default_capture_device, set_default_render_device, set_mixer_app,
 };
+#[cfg(target_os = "linux")]
+pub use audio_devices::{DeviceWatch, OWN_DEVICE, watch_devices};
 pub use format::{DEFAULT_RATE, Format, SampleFormat};
 pub use remote::{
     AgentChannel, CAPTURE_RING_BYTES, CaptureAgent, CaptureWireError, CaptureWorker, Link, capture_agent_in_use,
@@ -269,6 +271,7 @@ impl Capture {
     pub fn open(source: &Source, options: &CaptureOptions) -> Result<Capture, CaptureError> {
         if let Some(agent) = remote::agent().filter(|_| !opens_here(source, remote::generated_in_agent())) {
             let (format, channel_mask, channel) = agent.open(source, options)?;
+            remote::check_format(format)?;
             return Ok(Capture { format, channel_mask, backend: Some(Backend::Remote(channel)) });
         }
         Capture::open_local(source, options)

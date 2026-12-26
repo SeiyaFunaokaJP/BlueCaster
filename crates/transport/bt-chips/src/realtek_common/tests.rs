@@ -420,6 +420,46 @@ fn the_folder_and_its_subfolder() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The check before the start finds each file the loader takes for a chip
+/// that Realtek's Windows driver has too, and none it does not take
+#[test]
+fn the_check_before_the_start_finds_what_the_loader_takes() {
+    let root = std::env::temp_dir().join(format!("bc-rtk-common-pre-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let ids = [("RTL8922A", 0xB892), ("RTL8852BT", 0xB86A)];
+    for (name, pid) in ids {
+        let chip = table::named(name).unwrap();
+        let realtek = crate::chips::ChipVendor::Realtek;
+        // On Windows, its driver's file counts
+        assert_eq!(firmware_pick::realtek_without_driver(name), (!cfg!(windows)).then_some(chip));
+        assert_eq!(firmware_pick::family(realtek, 0x0BDA, pid, &[]).is_some(), cfg!(windows));
+        for (i, file) in chip.firmware.iter().enumerate() {
+            for sub in ["", "rtl_bt", "realtek"] {
+                // A folder each: what was found is kept for a while
+                let dir = root.join(format!("{name}-{i}-{sub}"));
+                std::fs::create_dir_all(dir.join(sub)).unwrap();
+                std::fs::write(dir.join(sub).join(file), core(chip.project, &[(1, &[(1, 1, 0, &[1; 8])])])).unwrap();
+                let taken = firmware_pick::pick(&dir, None, None, None, &SOURCE, file).data.is_some();
+                assert_eq!(taken, sub != "realtek", "{sub}/{file}");
+                let found = preflight(Some(chip), &Files::default(), &dir, None);
+                assert_eq!((found.available, found.folder), (taken, taken), "{sub}/{file}");
+                // As the adapter's screen asks
+                if !cfg!(windows) {
+                    let asked = firmware_pick::preflight(realtek, 0x0BDA, pid, &dir, &[]).unwrap();
+                    assert_eq!(asked.available, taken, "{sub}/{file}");
+                }
+            }
+            // Another chip's file under this name
+            let dir = root.join(format!("{name}-{i}-other"));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(file), core(1, &[(1, &[(1, 1, 0, &[1; 8])])])).unwrap();
+            let found = preflight(Some(chip), &Files::default(), &dir, None);
+            assert!(!found.available && found.rejected[0].why.contains("project ID"), "{}", found.summary());
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Real firmware files on this PC: `BLUECASTER_RTK_FILES` lists them, `;`
 /// between, each as project:path
 #[test]

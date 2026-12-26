@@ -62,8 +62,11 @@ impl HciBackend for TcpH4 {
 
     fn close(&mut self) {
         if let Some(stream) = self.stream.take() {
+            // Before the first log line, which can panic (a child whose log
+            // goes to a core that is gone): the reader has to end all the same
+            let result = stream.shutdown(Shutdown::Both);
             tracing::debug!("H4 over TCP: closing the connection to {}", self.address);
-            if let Err(e) = stream.shutdown(Shutdown::Both) {
+            if let Err(e) = result {
                 tracing::debug!("H4 over TCP: shutdown: {e}");
             }
         }
@@ -128,7 +131,7 @@ fn read_loop(mut stream: TcpStream, upstream: Upstream) {
         while buf.len() > start {
             let packet_type = buf[start];
             let Some(len) = packet_length(packet_type, &buf[start + 1..]) else {
-                if !matches!(packet_type, 1..=5) {
+                if !matches!(packet_type, 2..=5) {
                     upstream.fail(&format!("bad H4 packet type 0x{packet_type:02x}"));
                     return;
                 }
@@ -142,5 +145,62 @@ fn read_loop(mut stream: TcpStream, upstream: Upstream) {
             start += 1 + len;
         }
         buf.drain(..start);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::TcpListener;
+    use std::sync::{Arc, mpsc};
+
+    use bt_hci::UpstreamTap;
+
+    use super::*;
+
+    struct Packets(mpsc::Sender<(u8, Vec<u8>)>);
+
+    impl UpstreamTap for Packets {
+        fn deliver(&self, packet_type: u8, packet: &[u8]) {
+            let _ = self.0.send((packet_type, packet.to_vec()));
+        }
+    }
+
+    /// The packets that come of `bytes`, and whether the reader ended while
+    /// the connection was still open
+    fn read(bytes: &[u8]) -> (Vec<(u8, Vec<u8>)>, bool) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut peer = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (stream, _) = listener.accept().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let reader = std::thread::spawn(move || read_loop(stream, Upstream::for_test(Arc::new(Packets(tx)))));
+        peer.write_all(bytes).unwrap();
+        let mut got = Vec::new();
+        let ended = loop {
+            match rx.recv_timeout(Duration::from_secs(1)) {
+                Ok(p) => got.push(p),
+                Err(e) => break e == mpsc::RecvTimeoutError::Disconnected,
+            }
+        };
+        drop(peer);
+        reader.join().unwrap();
+        (got, ended)
+    }
+
+    #[test]
+    fn packets_are_told_apart() {
+        let event = (4u8, vec![0x0E, 1, 9]);
+        let acl = (2u8, vec![1, 0x20, 2, 0, 7, 8]);
+        assert_eq!(read(&[4, 0x0E, 1, 9, 2, 1, 0x20, 2, 0, 7, 8, 4, 0x0E]), (vec![event, acl], false));
+    }
+
+    /// A controller sends no commands: a bad type as any other, not data to
+    /// collect without end
+    #[test]
+    fn a_command_from_the_controller_ends_the_reader() {
+        for packet_type in [0u8, 1, 6] {
+            let (got, ended) = read(&[4, 0x0E, 1, 9, packet_type, 0x03, 0x0C, 0, 4, 0x0E, 1, 9]);
+            assert_eq!(got, vec![(4, vec![0x0E, 1, 9])]);
+            assert!(ended, "type {packet_type}");
+        }
     }
 }

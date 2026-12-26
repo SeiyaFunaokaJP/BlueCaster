@@ -794,9 +794,11 @@ impl SideDelay {
         let mix = (s[0] + s[1]) * 0.5;
         for (side, line) in self.lines.iter_mut().enumerate() {
             line[self.at] = if self.mono { mix } else { s[side] };
-            out[side] = line[(self.at + len - self.samples[side]) % len];
+            // (At most a line's length less one: SideDelay::new)
+            let held = self.samples[side];
+            out[side] = line[if self.at >= held { self.at - held } else { self.at + len - held }];
         }
-        self.at = (self.at + 1) % len;
+        self.at = if self.at + 1 == len { 0 } else { self.at + 1 };
         out
     }
 
@@ -963,7 +965,7 @@ pub struct LeEncoder {
     out_eq_was_on: bool,
     /// The broadcast's volume, last before resampling; None: none
     gain: Option<crate::gain::GainRamp>,
-    /// A round's copy for Developer > Measurements (grown once while used)
+    /// A round's copy for Tools > Measurements (grown once while used)
     measured: Vec<u8>,
 }
 
@@ -1236,7 +1238,7 @@ impl LeEncoder {
         self.resampler.set_pacing(sink.pacing_ppm());
         let in_ch = usize::from(self.input.channels);
         let t = self.input.sample;
-        // Developer > Measurements: the source's channel options, the
+        // Tools > Measurements: the source's channel options, the
         // spectrum (a copy, in a buffer kept for it)
         let mut measured = std::mem::take(&mut self.measured);
         let raw = if crate::measure::active() {
