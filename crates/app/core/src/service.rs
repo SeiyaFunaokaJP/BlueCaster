@@ -2248,6 +2248,37 @@ impl Inner {
         s.saved_volumes.get(&addr.to_uppercase()).and_then(|&v| u8::try_from(v).ok())
     }
 
+    /// The current Windows volume (0..127) of the device a stream of `req`
+    /// keeps in sync with, if any. With nothing remembered for the
+    /// headphones, the stream starts them here instead of at their own
+    /// (often maximum) level, which would blast and then be copied to
+    /// Windows by the first volume sync.
+    pub fn stream_windows_level(&self, req: &StreamRequest) -> Option<u8> {
+        use crate::volume_sync::{EndpointChoice, EndpointProvider, WindowsEndpoints, scalar_to_level};
+        let id = match EndpointChoice::for_stream(&req.volume_sync, &req.source)? {
+            EndpointChoice::Device(id) => id,
+            EndpointChoice::Default => WindowsEndpoints.default_device()?,
+        };
+        let level = WindowsEndpoints.open(&id).ok()?.volume().map(scalar_to_level);
+        if let Some(l) = level {
+            tracing::debug!(
+                "stream: no saved volume, starting at the Windows volume {}%",
+                crate::volume_sync::percent(l)
+            );
+        }
+        level
+    }
+
+    /// The level (0..127) to put a freshly connected device at: its remembered
+    /// volume, else the current Windows volume. The Windows fallback is capped
+    /// so that an untouched Windows volume (or a virtual cable) at full does
+    /// not blast a device that has nothing remembered on its first connection.
+    pub fn first_connect_volume(&self, addr: &str, req: &StreamRequest) -> Option<u8> {
+        /// Never louder than this on a first connection with nothing remembered
+        const FIRST_CONNECT_MAX: u8 = 64;
+        self.saved_volume(addr).or_else(|| self.stream_windows_level(req).map(|v| v.min(FIRST_CONNECT_MAX)))
+    }
+
     /// Keeps the headphones' volume for the next connection (saved with the
     /// settings when it changes)
     pub fn remember_volume(&self, addr: &str, volume: Option<u8>) {
@@ -3007,6 +3038,8 @@ fn apply_dev_overrides(settings: &Settings) {
     // At once: the broadcast running takes the receivers let to control it
     crate::auracast_assist::apply_control(&debug.auracast_control_receivers);
     crate::auracast_assist::set_sync_master_volume(debug.auracast_sync_master_volume);
+    // The Auracast volume ceiling: always in force, every broadcast mode
+    crate::broadcast_volume::set_limit(debug.auracast_volume_limit);
     hci_transport::iso_intr::set_config(hci_transport::iso_intr::IsoInterfaceConfig {
         bulk: debug.mtk_iso_bulk,
         pad_to: debug.mtk_iso_pad.into(),
@@ -3818,6 +3851,20 @@ impl Service {
                 .as_ref()
                 .filter(|r| r.le.as_ref().is_some_and(|l| l.broadcast.is_some()))
                 .is_some_and(|r| crate::broadcast_volume::endpoint_for(&r.source).is_some())
+    }
+
+    /// A broadcast is the current stream, running or still coming up (a 5.1
+    /// on two adapters holding the front until its rear is confirmed): its
+    /// level is the master volume even before it streams, so the slider is
+    /// settable during the wait
+    pub fn broadcast_is_current(&self) -> bool {
+        self.is_running()
+            && self
+                .last_request
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .is_some_and(|r| r.le.as_ref().is_some_and(|l| l.broadcast.is_some()))
     }
 
     /// The source of the stream streaming (None: none streams)

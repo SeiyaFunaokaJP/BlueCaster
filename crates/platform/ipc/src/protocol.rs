@@ -1632,15 +1632,12 @@ pub struct AuracastReceiverStatus {
 pub struct AuracastReceivers {
     pub candidates: Vec<AuracastReceiverCandidate>,
     pub live: Vec<AuracastReceiverStatus>,
+    /// 5.1 on two adapters: rear channels ("SUB", ...) with no assistant still
+    /// to be confirmed (auracast.confirm_receiver) before the front starts;
+    /// empty when nothing is being waited for
+    #[serde(default)]
+    pub waiting: Vec<String>,
 }
-
-/// Classic surround's background tone: its default and range
-pub const CLASSIC_WAKE_HZ: u32 = 40;
-pub const CLASSIC_WAKE_HZ_MIN: u32 = 20;
-pub const CLASSIC_WAKE_HZ_MAX: u32 = 200;
-pub const CLASSIC_WAKE_DB: i16 = -30;
-pub const CLASSIC_WAKE_DB_MIN: i16 = -60;
-pub const CLASSIC_WAKE_DB_MAX: i16 = -10;
 
 /// Classic surround (developer mode): 4.0 over A2DP, the front TWS pair on
 /// this core's adapter and the rear one on the Auracast assistant's, each
@@ -1684,15 +1681,15 @@ pub struct ClassicConfig {
     /// adapter); only with `rear_stereo`
     #[serde(default)]
     pub rear_here: bool,
-    /// The measurement's background tone, which keeps speakers that sleep
-    /// in silence awake: its pitch (Hz; 0: 40) and level (dBFS; 0: -30);
-    /// `wake_off`: none
+    /// Auto calibration sets only the delays, not the speakers' volumes (for
+    /// speakers already matched by ear): the measurement is the same
     #[serde(default)]
-    pub wake_hz: u32,
+    pub calib_delay_only: bool,
+    /// The main volume does NOT follow the Windows volume (off by default:
+    /// the four together follow it, FL as the one that carries it). The
+    /// speakers' own volumes stay independent either way.
     #[serde(default)]
-    pub wake_db: i16,
-    #[serde(default)]
-    pub wake_off: bool,
+    pub master_windows_off: bool,
 }
 
 impl ClassicConfig {
@@ -1705,22 +1702,6 @@ impl ClassicConfig {
             "rr" => Some(3),
             _ => None,
         }
-    }
-
-    /// The rear plays from this adapter (one stereo device)
-    /// The background tone's pitch (Hz) and level (dBFS); none: off
-    pub fn wake(&self) -> Option<(u32, i16)> {
-        let hz = if self.wake_hz == 0 {
-            CLASSIC_WAKE_HZ
-        } else {
-            self.wake_hz.clamp(CLASSIC_WAKE_HZ_MIN, CLASSIC_WAKE_HZ_MAX)
-        };
-        let db = if self.wake_db == 0 {
-            CLASSIC_WAKE_DB
-        } else {
-            self.wake_db.clamp(CLASSIC_WAKE_DB_MIN, CLASSIC_WAKE_DB_MAX)
-        };
-        (!self.wake_off).then_some((hz, db))
     }
 
     pub fn rear_here(&self) -> bool {
@@ -2315,6 +2296,11 @@ fn battery_low() -> u8 {
     20
 }
 
+/// The Auracast volume ceiling starts low, as a safety cap
+fn auracast_volume_limit() -> Option<u8> {
+    Some(20)
+}
+
 fn away_reconnect_repeat() -> String {
     "repeat".into()
 }
@@ -2505,6 +2491,11 @@ pub struct DevDebug {
     /// PC's player while a broadcast runs; the others' are ignored
     #[serde(default)]
     pub auracast_control_receivers: Vec<String>,
+    /// Auracast (5.1 on two adapters): channels ("SUB", ...) with no assistant
+    /// whose speaker is tuned by hand; the front (second) broadcast waits until
+    /// each is confirmed (auracast.confirm_receiver) so it catches the rear
+    #[serde(default)]
+    pub auracast_wait_channels: Vec<String>,
     /// Auracast: each earbud of a set (one receiver each) has its own
     /// volume; off: a set's earbuds move together
     #[serde(default)]
@@ -2514,6 +2505,12 @@ pub struct DevDebug {
     /// level put back; off: they set its own volume
     #[serde(default)]
     pub auracast_sync_master_volume: bool,
+    /// Auracast: a safety ceiling the broadcast's overall volume never
+    /// passes (a percentage, 0..=100), every Auracast mode; None: no
+    /// ceiling. Always in force; starts at 20 %.
+    #[ts(optional = nullable)]
+    #[serde(default = "auracast_volume_limit")]
+    pub auracast_volume_limit: Option<u8>,
     /// LE Audio jitter buffer: frames over the prefill base at the
     /// start (0..=7); None: the default (3)
     #[ts(optional = nullable)]
@@ -4352,6 +4349,12 @@ pub enum Method {
     /// one of them (auracast.receivers shows what it does next)
     #[serde(rename = "auracast.reconnect_receiver")]
     AuracastReconnectReceiver { address: String },
+    /// -> bool: drop the bond of the receiver at `address` (one of the running
+    /// broadcast's receivers) and pair with it anew, then reach it again, for
+    /// one that lost its pairing (e.g. the assistant dongle changed); false:
+    /// not one of them
+    #[serde(rename = "auracast.repair_receiver")]
+    AuracastRepairReceiver { address: String },
     /// -> bool: the receiver at `address` (one of the running broadcast's
     /// receivers) taken off its BIS, keeping the PA (`muted`), or put back
     /// on them; its own mute button does the same and either undoes the
@@ -4373,6 +4376,12 @@ pub enum Method {
     /// another channel.
     #[serde(rename = "auracast.announce")]
     AuracastAnnounce { channel: String, rate: u32, pcm: String },
+    /// -> bool: confirms by hand that the "dumb" speaker of rear `channel`
+    /// ("SUB", ...) has caught the rear broadcast, so the front (second)
+    /// broadcast of a 5.1 on two adapters may start once every waited-for
+    /// channel is confirmed. false: that channel was not being waited for
+    #[serde(rename = "auracast.confirm_receiver")]
+    AuracastConfirmReceiver { channel: String },
     /// -> bool: the running broadcast takes another quality and latency in
     /// place (`quality`, `rear_quality`, `latency` as for
     /// stream.start_broadcast): its advertising stays, its BIGs are set up
@@ -4400,6 +4409,20 @@ pub enum Method {
     /// `follow_volume`), as kept for the next broadcast
     #[serde(rename = "auracast.follow_volume")]
     AuracastFollowVolume,
+    /// Quick restart: the running broadcast is set up again in place (like
+    /// auracast.set_quality, but with no change), without dropping the
+    /// receivers. On a 5.1-on-two-adapters this sets up only the front BIG
+    /// (the rear keeps playing as the reference); see AuracastRestartBoth to
+    /// set both up again. True when a broadcast was streaming to take it.
+    /// Developer mode.
+    #[serde(rename = "auracast.restart")]
+    AuracastRestart,
+    /// Like AuracastRestart, but on a 5.1-on-two-adapters it also asks the
+    /// rear's process to set its BIG up again, so the front and the rear are
+    /// both re-aligned together (keeping the receivers' links). True when a
+    /// broadcast was streaming to take it. Developer mode.
+    #[serde(rename = "auracast.restart_both")]
+    AuracastRestartBoth,
     /// -> u8: the broadcast's level (0..127), as last set and kept across
     /// restarts: the next broadcast starts at it
     #[serde(rename = "auracast.volume")]
@@ -4506,6 +4529,11 @@ pub enum Method {
         #[ts(optional = nullable)]
         #[serde(default)]
         source_name: Option<String>,
+        /// The master volume slider's level (0..127) at start: the four
+        /// speakers and Windows are set to it, then they stay in sync
+        #[ts(optional = nullable)]
+        #[serde(default)]
+        volume: Option<u8>,
     },
     #[serde(rename = "classic.stop")]
     ClassicStop,
@@ -4576,11 +4604,6 @@ pub enum Method {
         epoch_us: Option<String>,
         left: u32,
         right: u32,
-        /// The background tone under them (Hz; 0: none) and its level (dBFS)
-        #[serde(default)]
-        wake_hz: u32,
-        #[serde(default)]
-        wake_db: i16,
     },
     /// For tools: the headset mode of the profile `name` (absent: the one
     /// streaming, else the active one), saved as the window's mode buttons

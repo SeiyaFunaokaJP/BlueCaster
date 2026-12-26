@@ -102,6 +102,10 @@ fn default_battery_low() -> u8 {
 fn default_true() -> bool {
     true
 }
+/// The Auracast volume ceiling starts low, as a safety cap
+fn default_auracast_volume_limit() -> Option<u8> {
+    Some(20)
+}
 fn default_afh() -> String {
     "auto".into()
 }
@@ -558,6 +562,12 @@ pub struct DevDebug {
     /// control the PC's player while a broadcast runs; the others' media
     /// commands are ignored then
     pub auracast_control_receivers: Vec<String>,
+    /// Auracast (5.1 on two adapters): the channels ("SUB", "C", ...) with no
+    /// assistant whose speaker is tuned by hand and must be confirmed with
+    /// auracast.confirm_receiver before the front (second) broadcast starts,
+    /// so a "dumb" speaker catches the rear's BIS and not the front's
+    #[serde(default)]
+    pub auracast_wait_channels: Vec<String>,
     /// Auracast: each earbud of a set (one receiver each) has its own
     /// volume; off: the set's earbuds move together
     pub auracast_set_volume_apart: bool,
@@ -566,6 +576,12 @@ pub struct DevDebug {
     /// own level put back (the balance kept); off: they set its own volume
     #[serde(default)]
     pub auracast_sync_master_volume: bool,
+    /// Auracast: a safety ceiling the broadcast's overall volume never
+    /// passes, a percentage (0..=100) in every Auracast mode, whatever the
+    /// slider, Follow Windows or a connecting device asks; None: no ceiling.
+    /// Always in force; starts at 20 %.
+    #[serde(default = "default_auracast_volume_limit")]
+    pub auracast_volume_limit: Option<u8>,
     /// LE Audio jitter buffer: frames buffered over the prefill base
     /// at the start (0..=7); None: the default (3)
     pub le_buffer_margin: Option<u8>,
