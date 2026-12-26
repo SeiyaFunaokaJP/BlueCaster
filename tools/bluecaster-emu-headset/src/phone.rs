@@ -262,7 +262,9 @@ impl Caller<'_> {
         let start = Instant::now();
         for (time, packet) in &replay.packets {
             let due = start + Duration::from_secs_f64(time / (1.0 + plan.clock_ppm * 1e-6));
-            sleep(due.saturating_duration_since(Instant::now()));
+            if let Some(left) = until(due, Instant::now()) {
+                sleep(left);
+            }
             let packet = if plan.lead_byte { with_lead_byte(packet) } else { packet.clone() };
             self.runtime.with(|_, host| host.send(media, &packet));
         }
@@ -291,9 +293,25 @@ impl Caller<'_> {
     }
 }
 
+/// How long to wait for the next packet, none if it is late already: on a busy
+/// PC, even a sleep of no length costs a time slice, and a phone that is late
+/// would never catch up
+fn until(due: Instant, now: Instant) -> Option<Duration> {
+    due.checked_duration_since(now).filter(|left| !left.is_zero())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_late_packet_does_not_wait() {
+        let now = Instant::now();
+        let later = now + Duration::from_millis(3);
+        assert_eq!(until(later, now), Some(Duration::from_millis(3)));
+        assert_eq!(until(now, now), None);
+        assert_eq!(until(now, later), None);
+    }
 
     #[test]
     fn a_sink_is_chosen_by_its_codec() {
