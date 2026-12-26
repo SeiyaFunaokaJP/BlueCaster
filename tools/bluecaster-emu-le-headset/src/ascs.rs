@@ -146,6 +146,16 @@ fn field(fields: &[u8], wanted: u8) -> Option<&[u8]> {
     None
 }
 
+/// The metadata in the value of an endpoint that has some
+pub fn metadata(value: &[u8]) -> Option<&[u8]> {
+    match value {
+        [_, state, _, _, _, metadata @ ..] if [State::Enabling as u8, State::Streaming as u8].contains(state) => {
+            Some(metadata)
+        }
+        _ => None,
+    }
+}
+
 pub struct Endpoints {
     endpoints: Vec<Endpoint>,
     refused: Option<Refused>,
@@ -492,6 +502,7 @@ mod tests {
     fn an_endpoint_goes_through_its_states() {
         let mut e = streaming(None, false);
         assert_eq!(e.value(0), [1, 4, 1, 1, 4, 3, 2, 4, 0]);
+        assert_eq!((metadata(&e.value(0)), metadata(&e.value(1))), (Some(&[3, 2, 4, 0][..]), None));
         assert_eq!(e.value(1), [2, 0]);
         assert_eq!(states(&e.write(&[opcode::DISABLE, 1, 1])), ["QOS_CONFIGURED"]);
         assert_eq!(e.value(0), [&[1, 2, 1, 1][..], &[7; QOS]].concat());
