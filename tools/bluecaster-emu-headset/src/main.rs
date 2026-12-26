@@ -81,6 +81,7 @@ fn run(args: Args) -> Result<(), String> {
     let address = runtime.with(|_, host| host.address());
     say(&format!("READY tcp:{} address={address}", args.transport));
     jobs::run(waiting, &runtime, &adapters);
+    runtime.end_capture();
     Ok(())
 }
 
