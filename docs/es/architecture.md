@@ -268,8 +268,9 @@ Los demás crates obtienen lo que necesitan del sistema operativo mediante un ho
 | `crates/transport` | `driver-info` | Lo que Windows sabe de un adaptador USB y de su controlador, como datos simples: el dispositivo con sus identificadores y su estado, los INF de los paquetes de controladores, los paquetes generados por herramientas como Zadig y el controlador instalado. `win-sys` lee los datos; `bt-chips` y el núcleo los utilizan |
 | `crates/platform` | `win-sys` | API de Win32 sin biblioteca de Rust: MMCSS, el dispositivo de audio predeterminado (IPolicyConfig), la API WLAN (AFH), las notificaciones de energía, la clave Run, las teclas multimedia, la DACL de la canalización, la elevación, la asignación del controlador WinUSB (SetupAPI) y el Bluetooth propio de Windows (sus radios, dispositivos emparejados y claves de enlace) |
 | `crates/platform` | `mac-sys` | API de macOS sin una biblioteca segura de Rust: la planificación de los hilos de audio, el tipo de conexión de un dispositivo de audio, su volumen, el dispositivo predeterminado, los avisos cuando cambian los dispositivos, el reloj compartido, la suspensión y la reactivación, la fuente de alimentación, la versión de macOS, y el tiempo de CPU y los hilos del proceso. Vacío en los demás sistemas |
+| `crates/platform` | `linux-sys` | Aumenta la prioridad de los hilos de audio en Linux, ya sea con RealtimeKit a través de D-Bus o llamando directamente al kernel. Vacío en los demás sistemas |
 | `crates/platform` | `os-api` | Lo que el núcleo necesita del sistema operativo, con un trait por función (archivos cifrados, adaptadores USB, el Bluetooth propio de Windows, Wi-Fi, energía, información del sistema, el proceso, entrada y nombres), y sus tipos de datos |
-| `crates/platform` | `os-host` | Implementa los traits de `os-api`: con `win-sys` en Windows, con `mac-sys` en macOS, y con el kernel y D-Bus en Linux |
+| `crates/platform` | `os-host` | Implementa los traits de `os-api`: con `win-sys` en Windows, con `mac-sys` en macOS, y con `linux-sys`, el kernel y D-Bus en Linux |
 | `crates/platform` | `ipc` | Los tipos del protocolo compartidos por el núcleo y la ventana (serde; tipos de TypeScript generados con `ts-rs`), la delimitación de los mensajes en tramas y el socket de dominio Unix para Linux y macOS |
 | `crates/platform` | `service-trust` | Consulta a Windows sobre el servicio de BlueCaster y comprueba que una canalización pertenece realmente al servicio |
 | `crates/platform` | `session-host` | Ejecuta el trabajo ligado a la sesión (listas de dispositivos, captura, reproducción) tras una sola fachada, `SessionHost`, ya sea en el proceso del núcleo o en el agente de sesión (`--session-agent`) a través de una canalización con nombre |
@@ -312,6 +313,26 @@ flowchart TD
 - **Sin asignaciones ni bloqueos**: una vez que la transmisión está en marcha, la ruta del audio no asigna memoria ni toma ningún bloqueo.
 - **Estadísticas**: contadores atómicos que el núcleo lee cuatro veces por segundo.
 - **Acceso a BTstack**: BTstack no es seguro entre hilos, así que los demás hilos le envían comandos que se ejecutan en el hilo bt-runloop.
+
+### Prioridad de los hilos en Linux {#thread-priority-on-linux}
+
+La tabla anterior muestra las prioridades en Windows. En Linux, cada hilo de audio solicita una prioridad más alta al iniciarse. `linux-sys` prueba estos métodos en orden y usa el primero que funciona:
+
+1. Una prioridad de tiempo real de RealtimeKit, un servicio del sistema que incluyen la mayoría de los escritorios. RealtimeKit solo funciona para los usuarios que han iniciado sesión en el propio equipo, no a través de SSH.
+2. Una prioridad de tiempo real establecida directamente. Funciona para root y para los usuarios cuyo límite (`ulimit -r`) lo permite.
+3. Un valor nice de -11 de RealtimeKit.
+4. El mismo valor nice establecido directamente, si el límite del usuario (`ulimit -e`) lo permite.
+
+Si todos los métodos fallan, el hilo conserva su prioridad normal. El registro muestra cada resultado una sola vez.
+
+| Hilos | Prioridad de tiempo real |
+|:--------|:-------------------|
+| Encode, pila Bluetooth, transferencias USB, socket HCI | 20 |
+| Capture (solo rellena los tramos sin sonido), tono de prueba, sonido recibido de otro PC | 15 |
+| Hilos de red del enlace de audio entre PC | Ninguna, solo un valor nice |
+
+- **El sonido capturado** llega en un hilo de PipeWire. PipeWire establece la prioridad de ese hilo.
+- **Hilos descontrolados**: si un hilo de tiempo real usa la CPU durante 150 ms sin pausa, `linux-sys` devuelve todos los hilos de audio de BlueCaster a la prioridad normal. El sonido continúa y el resto del sistema sigue respondiendo.
 
 ## Núcleo e IPC {#core-and-ipc}
 

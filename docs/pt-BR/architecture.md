@@ -268,8 +268,9 @@ O comando `python tools/check_layers.py` verifica essas regras e também é exec
 | `crates/transport` | `driver-info` | O que o Windows sabe sobre um adaptador USB e seu driver, como dados simples: o dispositivo com seus IDs e seu status, os INFs dos pacotes de driver, os pacotes gerados por ferramentas como o Zadig e o driver instalado. O `win-sys` lê os dados; o `bt-chips` e o núcleo os utilizam |
 | `crates/platform` | `win-sys` | APIs do Win32 sem biblioteca Rust: MMCSS, o dispositivo de áudio padrão (IPolicyConfig), a API de WLAN (AFH), notificações de energia, a chave Run, as teclas de mídia, a DACL do pipe, a elevação, a atribuição do driver WinUSB (SetupAPI) e o Bluetooth do próprio Windows (rádios, dispositivos pareados e chaves de conexão) |
 | `crates/platform` | `mac-sys` | APIs do macOS sem biblioteca Rust segura: o agendamento das threads de áudio, o tipo de conexão de um dispositivo de áudio, o volume dele, o dispositivo padrão, as notificações quando os dispositivos mudam, o relógio compartilhado, suspensão e retomada, a fonte de energia, a versão do macOS e o tempo de CPU e as threads do processo. Fica vazio nos outros sistemas |
+| `crates/platform` | `linux-sys` | Aumenta a prioridade das threads de áudio no Linux, com o RealtimeKit via D-Bus ou chamando o kernel diretamente. Fica vazio nos outros sistemas |
 | `crates/platform` | `os-api` | O que o núcleo precisa do sistema operacional, com um trait por função (arquivos criptografados, adaptadores USB, o Bluetooth do Windows, Wi-Fi, energia, informações do sistema, o processo, entrada e nomes), e seus tipos de dados |
-| `crates/platform` | `os-host` | Implementa os traits do `os-api`: com o `win-sys` no Windows, com o `mac-sys` no macOS e com o kernel e o D-Bus no Linux |
+| `crates/platform` | `os-host` | Implementa os traits do `os-api`: com o `win-sys` no Windows, com o `mac-sys` no macOS e com o `linux-sys`, o kernel e o D-Bus no Linux |
 | `crates/platform` | `ipc` | Os tipos do protocolo compartilhados pelo núcleo e pela janela (serde; tipos TypeScript gerados com `ts-rs`), o enquadramento das mensagens e o socket de domínio Unix para Linux e macOS |
 | `crates/platform` | `service-trust` | Consulta o Windows sobre o serviço do BlueCaster e verifica se um pipe realmente pertence ao serviço |
 | `crates/platform` | `session-host` | Executa o trabalho vinculado à sessão (listas de dispositivos, captura, reprodução) por trás de uma única fachada, `SessionHost`, seja no processo do núcleo ou no agente de sessão (`--session-agent`) por meio de um pipe nomeado |
@@ -312,6 +313,26 @@ flowchart TD
 - **Sem alocação nem bloqueios**: depois que uma transmissão começa, o caminho do áudio não aloca memória nem adquire nenhum bloqueio.
 - **Estatísticas**: contadores atômicos que o núcleo lê quatro vezes por segundo.
 - **Acesso à BTstack**: a BTstack não é thread-safe, por isso as outras threads enviam a ela comandos que são executados na thread bt-runloop.
+
+### Prioridade das threads no Linux {#thread-priority-on-linux}
+
+A tabela acima mostra as prioridades no Windows. No Linux, cada thread de áudio solicita uma prioridade mais alta ao iniciar. O `linux-sys` tenta estes métodos em ordem e usa o primeiro que funcionar:
+
+1. Uma prioridade de tempo real do RealtimeKit, um serviço do sistema incluído na maioria dos ambientes de desktop. O RealtimeKit só funciona para usuários conectados no próprio computador, não por SSH.
+2. Uma prioridade de tempo real definida diretamente. Funciona para o root e para usuários cujo limite (`ulimit -r`) permita.
+3. Um valor nice de -11 do RealtimeKit.
+4. O mesmo valor nice definido diretamente, se o limite do usuário (`ulimit -e`) permitir.
+
+Se todos os métodos falharem, a thread mantém a prioridade normal. O registro mostra cada resultado uma única vez.
+
+| Threads | Prioridade de tempo real |
+|:--------|:-------------------|
+| Encode, pilha Bluetooth, transferências USB, socket HCI | 20 |
+| Capture (só preenche os trechos sem som), tom de teste, som recebido de outro PC | 15 |
+| Threads de rede da conexão de áudio entre PCs | Nenhuma, apenas um valor nice |
+
+- **O som capturado** chega em uma thread do PipeWire. O PipeWire define a prioridade dessa thread.
+- **Threads descontroladas**: se uma thread de tempo real usar a CPU por 150 ms sem pausa, o `linux-sys` devolve todas as threads de áudio do BlueCaster à prioridade normal. O som continua, e o restante do sistema segue respondendo.
 
 ## Núcleo e IPC {#core-and-ipc}
 
