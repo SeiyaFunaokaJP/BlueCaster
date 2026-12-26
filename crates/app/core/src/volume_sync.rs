@@ -498,7 +498,7 @@ impl Endpoint for SimulatedEndpoint {
     fn set_volume(&self, scalar: f32) -> bool {
         let level = scalar_to_level(scalar);
         self.level.set(level);
-        // The emulator tests read these lines (tools/emu/le_audio_tests/vcp.py)
+        // The emulator tests read these lines (the cases vcp-* of bluecaster-emu-test)
         tracing::info!("VCP test: simulated Windows volume set to {level}/127 (by VolumeSync)");
         true
     }

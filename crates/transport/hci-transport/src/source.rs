@@ -13,7 +13,7 @@ pub enum TransportConfig {
     /// A USB adapter; the selector's `link` says how it is reached (WinUSB
     /// or BlueCaster's driver)
     Usb(UsbSelector),
-    /// H4 over TCP, "host:port" (tools/emu)
+    /// H4 over TCP, "host:port" (bluecaster-emu)
     Tcp(String),
     /// A controller of the system's own driver, "hci0" (Linux only:
     /// elsewhere its backend refuses to open)
@@ -58,7 +58,7 @@ impl TransportConfig {
 #[cfg(debug_assertions)]
 #[derive(Debug, Clone)]
 pub struct EmulatedShare {
-    /// The adapter's place: H4 over TCP, "host:port" (tools/emu)
+    /// The adapter's place: H4 over TCP, "host:port" (bluecaster-emu)
     pub controller: String,
     /// The adapter the settings name: never opened
     pub adapter: String,

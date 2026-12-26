@@ -1,7 +1,5 @@
-//! The cases of links that go down, come up by themselves or fail, as
-//! `tools/emu/run_test.py` has them (LINK_CASES, with the reason for each).
-//! `tests/python_table.rs` compares them. The headphones have the options of
-//! `emu_sink.py`.
+//! The cases of links that go down, come up by themselves or fail. The
+//! headphones have the options of `headphones.rs`.
 
 use crate::case::PatternCheck;
 use crate::clients::Kind::{self, Buttons, Equalizer, Noise, OtherApp, Rfcomm};
@@ -41,19 +39,6 @@ const PLAIN: Row = Row { name: "", sink: &[], core: &[], checks: &[], settings: 
 
 const MODES: &str = "Off/NoiseCancellation/Transparency";
 const TOZO_MODES: &str = "Off/NoiseCancellation/Transparency/Adaptive";
-
-/// Patterns that look around, which Python has and Rust's `regex` has not, and
-/// the same with a group `this` (see [`PatternCheck`])
-pub const SAID_OTHERWISE: &[(&str, &str)] = &[
-    (
-        r"(?<!\[agent\] )media key PlayPause: dry run",
-        r"\[agent\] media key PlayPause: dry run|(?<this>media key PlayPause: dry run)",
-    ),
-    (
-        "TOZO LE: answers subscribed(?:(?!TOZO control:).)*TOZO control: read 30",
-        "TOZO LE: answers subscribed.*?TOZO control: (?<this>read 30)?",
-    ),
-];
 
 #[rustfmt::skip]
 pub const ROWS: &[Row] = &[
@@ -345,7 +330,9 @@ pub const ROWS: &[Row] = &[
     },
     Row {
         name: "restart-on-link",
-        sink: &["--disconnect-delay", "0.5"],
+        // The late encryption keeps the first connection from getting further
+        // than the link before the core starts again
+        sink: &["--disconnect-delay", "0.5", "--encryption-change-delay", "0.1"],
         core: &["--duration", "3", "--restart-on-link"],
         checks: &[
             log("Starting again.*HCI disconnection.*state Streaming"),

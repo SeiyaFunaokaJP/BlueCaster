@@ -1,5 +1,5 @@
-//! The devices of a case and what their adapters do, from the arguments of
-//! `emu_le_audio_sink.py`.
+//! The devices of a case and what their adapters do, from their
+//! options in the table of cases.
 
 use serde_json::{Value, json};
 

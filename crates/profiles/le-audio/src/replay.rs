@@ -1,7 +1,7 @@
 //! Developer replay of captured vendor-codec frames (Game Mode's
 //! vendor codec) in place of the encoder (le-game-codec's encoder
 //! otherwise): a stream planned with a vendor preset sends the frames a real
-//! source sent, as tools/emu/lea_probe.py saved them (`sdus-*-rx.bin`, one file per
+//! source sent, as tools/lea_probe saved them (`sdus-*-rx.bin`, one file per
 //! CIS: u16 length, u32 timestamp in us, the SDU; all little endian). This
 //! checks the transport (Config Codec, QoS, CIS timing) on real headphones
 //! before an encoder exists.

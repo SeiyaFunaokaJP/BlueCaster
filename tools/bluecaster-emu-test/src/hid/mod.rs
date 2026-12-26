@@ -206,9 +206,6 @@ struct Evidence {
 }
 
 pub fn run(stage: &Stage, case: &HidCase) -> Result<Outcome, String> {
-    if stage.options.python_peer {
-        return Err("tools/emu/run_test.py --hid runs these cases with the Python devices".into());
-    }
     match case.special {
         Special::KeptDescriptor => kept_descriptor(stage, case),
         Special::Scan => scan(stage, case),
@@ -266,7 +263,7 @@ fn device(stage: &Stage, case: &HidCase, run: &str) -> Result<(Vec<Running>, Cli
     };
     let more = ["--pc", BLUECASTER_ADDRESS, "--pairing", pairing, "--name", "BlueCaster Test HID"];
     let more = [&more[..], &["--le-name", "BC LE Keyboard"]].concat();
-    let (peer, client) = start(stage, &format!("{run}hid"), 0, Some(&local(ports[1])), &more)?;
+    let (peer, client) = start(stage, &format!("{run}hid"), &local(ports[1]), &more)?;
     Ok((vec![peer, controllers], client, ports[0]))
 }
 

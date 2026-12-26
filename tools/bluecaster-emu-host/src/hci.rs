@@ -146,7 +146,7 @@ pub mod error {
 }
 
 /// An error code by name (Core Vol 1 Part F). Scenarios look for parts of
-/// these names, as they came from Bumble's messages.
+/// these names.
 pub fn error_name(status: u8) -> &'static str {
     match status {
         0x00 => "SUCCESS",

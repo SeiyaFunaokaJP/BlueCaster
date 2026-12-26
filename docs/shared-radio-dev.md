@@ -87,8 +87,7 @@ No other process or runtime takes part, apart from usbip-win2.
   loopback port (`shared/usbip.rs`). `usbip.exe attach` attaches it once the
   adapter's public address is known and the adapter has passed the sharing check.
 - **Windows' commands.** The virtual controller answers Windows' initialization and
-  settings itself (`shared/vhci.rs`, the answers of Bumble's controller it was
-  first built on). The broker sends everything that goes to the air to the adapter.
+  settings itself (`shared/vhci.rs`). The broker sends everything that goes to the air to the adapter.
 - **ACL buffers.** The broker keeps some of the adapter's data buffers for Windows (see
   [Data buffers](#data-buffers)).
 - **LE connections** (`shared/broker/le.rs`). Windows asks for a connection to one
@@ -397,12 +396,13 @@ With `"shared_radio_all": true`, the system sees all LE peripherals nearby, and 
 
 ### End-to-end test
 
-`tools/emu/share_linux_test.py` tests sharing with the real kernel and BlueZ. BlueCaster streams SBC to an emulated headset. Meanwhile, BlueZ pairs an emulated LE keyboard through the virtual controller. The test then compares the kernel's input events with the reports that the keyboard sent. Other cases cover a classic keyboard, a keyboard that reconnects, both ways to reach an adapter, a crash, and each missing requirement.
+The `share-linux` suite of [`bluecaster-emu-test`](emu-test-dev.md#linux-own-bluetooth) tests sharing with the real kernel and BlueZ. BlueCaster streams SBC to an emulated headset. Meanwhile, BlueZ pairs an emulated LE keyboard through the virtual controller. The test then compares the kernel's input events with the reports that the keyboard sent. Other cases cover a classic keyboard, a keyboard that reconnects, both ways to reach an adapter, a crash, and each missing requirement.
 
-Run the test in a virtual machine with `share_linux_test.sh`, because it starts its own Bluetooth service. This also works in WSL, even though the WSL kernel has no `hci_vhci` or `uhid`. You need root, `/dev/kvm`, QEMU and debug builds of `bluecaster-core` and `bluecaster-hci-open`:
+Run the suite in a virtual machine with `share_linux_test.sh`, because it starts its own Bluetooth service. This also works in WSL, even though the WSL kernel has no `hci_vhci` or `uhid`. You need root, `/dev/kvm`, QEMU, debug builds of `bluecaster-core` and `bluecaster-hci-open`, and release builds of the emulator:
 
 ```bash
 cargo build -p bluecaster-core-exe -p bluecaster-hci-open
+cargo build --release -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-peer -p bluecaster-emu-test
 sudo env ROOT=/path/to/system BUILD_DIR=/path/to/decoder tools/emu/share_linux_test.sh
 ```
 

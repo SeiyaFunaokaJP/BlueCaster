@@ -11,7 +11,7 @@ use super::client::Client;
 use super::reports::{expected_record, merge_moves};
 use super::scenario::Scenario;
 use crate::headphones::describe;
-use crate::process::{Command, Exit, Running};
+use crate::process::{Exit, Running};
 use crate::stage::{Outcome, Stage};
 use crate::{BLUECASTER_ADDRESS, SINK_ADDRESS, read_text, regex};
 
@@ -47,8 +47,6 @@ const RELEASED: [&str; 3] = ["010000000000000000", "02000000000000", "0300"];
 
 #[derive(Debug, Clone, Copy)]
 pub enum PeerCase {
-    /// The unit tests of the peer written in Python
-    Unit,
     /// Two peers, files from one to the other. Needs no core
     Push,
     /// Two peers, a gamepad and one in the PC's place. Needs no core
@@ -76,7 +74,7 @@ pub struct ShareCase {
     what: Shared,
     listed: Listed,
     pairs: bool,
-    /// More options of the headset (those of `emu_sink.py`) and of BlueCaster,
+    /// More options of the headset (`headphones.rs`) and of BlueCaster,
     /// which streams to it meanwhile. None: there is no headset
     audio: Option<[&'static [&'static str]; 2]>,
 }
@@ -146,51 +144,32 @@ impl Listed {
 }
 
 /// A debug peer that runs, and the TCP port of BlueCaster's adapter
-struct Device {
+pub(crate) struct Device {
     /// The adapters, if they are programs of their own, last
-    programs: Vec<Running>,
-    client: Client,
-    port: u16,
+    pub(crate) programs: Vec<Running>,
+    pub(crate) client: Client,
+    pub(crate) port: u16,
 }
 
-pub fn run(stage: &Stage, case: PeerCase, port: u16) -> Result<Outcome, String> {
+pub fn run(stage: &Stage, case: PeerCase) -> Result<Outcome, String> {
     match case {
-        PeerCase::Unit => unit(stage),
-        PeerCase::Push => push(stage, port),
-        PeerCase::Gamepad => gamepad(stage, port),
-        PeerCase::Input { scenario, seconds, device, recorded } => {
-            input(stage, port, scenario, seconds, device, recorded)
-        }
-        PeerCase::DryRun => dry_run(stage, port),
-        PeerCase::Share(case) => share(stage, port, &case),
+        PeerCase::Push => push(stage),
+        PeerCase::Gamepad => gamepad(stage),
+        PeerCase::Input { scenario, seconds, device, recorded } => input(stage, scenario, seconds, device, recorded),
+        PeerCase::DryRun => dry_run(stage),
+        PeerCase::Share(case) => share(stage, &case),
     }
 }
 
-/// Starts a debug peer on an adapter and connects to it. `link`: the TCP
-/// address of the adapter, or `usbip:...`; None: the Python peer brings its
-/// own, and serves BlueCaster's on `port`
-pub(crate) fn start(
-    stage: &Stage,
-    name: &str,
-    port: u16,
-    link: Option<&str>,
-    more: &[&str],
-) -> Result<(Running, Client), String> {
+/// Starts a debug peer and connects to it. `link`: the TCP address of its
+/// adapter, `usbip:...` or `usb:...`
+pub(crate) fn start(stage: &Stage, name: &str, link: &str, more: &[&str]) -> Result<(Running, Client), String> {
     let files = stage.out.join(format!("{name}-files"));
     let mut args = vec!["--control-port".to_string(), "0".to_string()];
     args.extend(["--files".to_string(), files.to_string_lossy().into_owned()]);
     args.extend(more.iter().map(|a| a.to_string()));
-    let (running, ready) = if stage.options.python_peer {
-        args.extend(link.into_iter().flat_map(|l| {
-            let link = if l.starts_with("usbip:") { l.to_string() } else { format!("tcp-client:{l}") };
-            ["--transport".to_string(), link]
-        }));
-        stage.python("debug_peer.py", name, port, &args)?
-    } else {
-        let link = link.ok_or("the debug peer needs an adapter")?;
-        let link = if link.starts_with("usbip:") { link.to_string() } else { format!("tcp:{link}") };
-        stage.peer(name, &link, &args)?
-    };
+    let link = if link.starts_with("usb") { link.to_string() } else { format!("tcp:{link}") };
+    let (running, ready) = stage.peer(name, &link, &args)?;
     let control = regex(r"control=(\S+)").captures(&ready).ok_or(format!("no control port in \"{ready}\""))?;
     Ok((running, Client::connect(&control[1])?))
 }
@@ -200,47 +179,27 @@ pub(crate) fn local(port: u16) -> String {
 }
 
 /// A debug peer with an adapter in reach of BlueCaster's
-fn device_beside(stage: &Stage, name: &str, port: u16) -> Result<Device, String> {
-    if stage.options.python_peer {
-        let port = stage.free_port(port)?;
-        let (running, client) = start(stage, name, port, None, &[])?;
-        return Ok(Device { programs: vec![running], client, port });
-    }
+fn device_beside(stage: &Stage, name: &str) -> Result<Device, String> {
     let adapters = [format!("{BLUECASTER_ADDRESS} --le"), format!("{PEER_ADDRESS} --le")];
     let (controllers, ports) = stage.controllers(&adapters.each_ref().map(String::as_str))?;
-    let (running, client) = start(stage, name, port, Some(&local(ports[1])), &["--pc", BLUECASTER_ADDRESS])?;
+    let (running, client) = start(stage, name, &local(ports[1]), &["--pc", BLUECASTER_ADDRESS])?;
     Ok(Device { programs: vec![running, controllers], client, port: ports[0] })
 }
 
 /// The same beside emulated headphones with these options
-fn device_and_headset(stage: &Stage, name: &str, port: u16, options: &[&str]) -> Result<Device, String> {
+pub(crate) fn device_and_headset(stage: &Stage, name: &str, options: &[&str]) -> Result<Device, String> {
     let options: Vec<String> = ["--codecs", "sbc"].iter().chain(options).map(|o| o.to_string()).collect();
-    let headset = |port, more: &[String]| {
-        let headset = stage.python("emu_sink.py", "headset", port, &[&options[..], more].concat())?;
-        Ok::<_, String>(headset.0)
-    };
-    if stage.options.python_peer {
-        let (port, beside) = (stage.free_port(port)?, stage.free_port(port.saturating_add(60))?);
-        let more = ["--dual-mode", "--le-link", "--second-port", &beside.to_string()].map(String::from);
-        let headset = headset(port, &more)?;
-        let (running, client) = start(stage, name, port, Some(&local(beside)), &[])?;
-        return Ok(Device { programs: vec![running, headset], client, port });
-    }
     let adapters = [format!("{BLUECASTER_ADDRESS} --le"), format!("{PEER_ADDRESS} --le"), SINK_ADDRESS.to_string()];
     let (controllers, ports, control) = stage.controlled(&adapters.each_ref().map(String::as_str))?;
-    let headset = if stage.options.python_headset {
-        headset(ports[0], &["--rust-controller".to_string(), ports[2].to_string()])?
-    } else {
-        stage.headset("headset", &format!("tcp:{}", local(ports[2])), &control, &describe(&options)?)?
-    };
-    let (running, client) = start(stage, name, port, Some(&local(ports[1])), &[])?;
+    let headset = stage.headset("headset", &format!("tcp:{}", local(ports[2])), &control, &describe(&options)?)?;
+    let (running, client) = start(stage, name, &local(ports[1]), &[])?;
     Ok(Device { programs: vec![running, headset, controllers], client, port: ports[0] })
 }
 
 /// Runs a scenario of `tools/emu/peer/scenarios`; its steps go to
 /// `scenario.log`
 fn play(stage: &Stage, name: &str, clients: &BTreeMap<&str, &Client>) -> Result<(), String> {
-    let folder = stage.options.python_folder.join("peer").join("scenarios");
+    let folder = &stage.options.scenarios;
     let scenario = Scenario::load(&folder.join(format!("{name}.json")))?;
     let mut log = std::fs::File::create(stage.out.join("scenario.log")).map_err(|e| format!("scenario.log: {e}"))?;
     scenario.run(clients, |line| {
@@ -274,23 +233,15 @@ fn difference<'a>(got: &'a [String], want: &'a [String]) -> Option<(usize, &'a [
     Some((at + 1, &got[at..got.len().min(at + 3)], &want[at..want.len().min(at + 3)]))
 }
 
-fn unit(stage: &Stage) -> Result<Outcome, String> {
-    let command = Command::new(&stage.options.python)
-        .args(["-m", "unittest", "peer.unit_tests"])
-        .folder(&stage.options.python_folder)
-        .env("PYTHONUTF8", "1");
-    let log = stage.out.join("unit.log");
-    let exit = stage.programs.start(&command, &log)?.finish(Duration::from_secs(120));
-    let text = read_text(&log);
-    let count = regex(r"Ran (\d+) tests").captures(&text).map_or("no".to_string(), |c| c[1].to_string());
-    let failures = if exit.ok() { Vec::new() } else { vec!["see unit.log".to_string()] };
-    Ok(Outcome { failures, detail: format!("{count} tests"), skipped: None })
+fn push(stage: &Stage) -> Result<Outcome, String> {
+    push_over(stage, |port| Ok(local(port)))
 }
 
-fn push(stage: &Stage, port: u16) -> Result<Outcome, String> {
+/// `way`: called with the port of the sender's adapter, the sender's way to it
+pub(crate) fn push_over(stage: &Stage, way: impl FnOnce(u16) -> Result<String, String>) -> Result<Outcome, String> {
     // The sender has BlueCaster's place
-    let Device { mut programs, client: to_receiver, port } = device_beside(stage, "receiver", port)?;
-    let (sender, to_sender) = start(stage, "sender", port, Some(&local(port)), &[])?;
+    let Device { mut programs, client: to_receiver, port } = device_beside(stage, "receiver")?;
+    let (sender, to_sender) = start(stage, "sender", &way(port)?, &[])?;
     programs.insert(0, sender);
     let mut failures = Vec::new();
     let clients = BTreeMap::from([("receiver", &to_receiver), ("sender", &to_sender)]);
@@ -313,6 +264,12 @@ fn push(stage: &Stage, port: u16) -> Result<Outcome, String> {
     if names(&folder) != ["received"] {
         failures.push("a file was written outside the directory".to_string());
     }
+    // The way a peer gives its adapter back
+    to_sender.run("quit", json!({}))?;
+    let exit = programs[0].finish(Duration::from_secs(10));
+    if !exit.ok() {
+        failures.push(format!("the sender ended with {exit}"));
+    }
     programs.iter_mut().for_each(Running::stop);
     let bytes: u64 = files.iter().filter_map(|f| f["size"].as_u64()).sum();
     let detail = format!("{} files, {bytes} bytes received", files.len());
@@ -320,9 +277,9 @@ fn push(stage: &Stage, port: u16) -> Result<Outcome, String> {
 }
 
 /// Every report of the gamepad arrives as it was sent
-fn gamepad(stage: &Stage, port: u16) -> Result<Outcome, String> {
-    let Device { mut programs, client: gamepad, port } = device_beside(stage, "gamepad", port)?;
-    let (running, pc) = start(stage, "pc", port, Some(&local(port)), &[])?;
+fn gamepad(stage: &Stage) -> Result<Outcome, String> {
+    let Device { mut programs, client: gamepad, port } = device_beside(stage, "gamepad")?;
+    let (running, pc) = start(stage, "pc", &local(port), &[])?;
     programs.insert(0, running);
     let mut failures = Vec::new();
     failures.extend(play(stage, "gamepad", &BTreeMap::from([("gamepad", &gamepad), ("pc", &pc)])).err());
@@ -335,11 +292,11 @@ fn gamepad(stage: &Stage, port: u16) -> Result<Outcome, String> {
     Ok(Outcome { failures, detail: format!("{} reports, {} arrived", sent.len(), got.len()), skipped: None })
 }
 
-fn dry_run(stage: &Stage, port: u16) -> Result<Outcome, String> {
+fn dry_run(stage: &Stage) -> Result<Outcome, String> {
     let config = stage.out.join("config");
     write(&config.join("settings.json"), r#"{"debug_mode": true, "hid_host": true}"#)?;
     write(&config.join("devices").join("hid_devices.txt"), &format!("{PEER_ADDRESS}|Debug peer\n"))?;
-    let Device { mut programs, client: _client, port } = device_beside(stage, "peer", port)?;
+    let Device { mut programs, client: _client, port } = device_beside(stage, "peer")?;
     let args = ["--cli", "--hci-tcp", &format!("127.0.0.1:{port}"), "--scan", "3"].map(String::from);
     let mut core = stage.core("bluecaster", &config, &args, &[("BLUECASTER_LOG", "debug")])?;
     let exit = core.finish(Duration::from_secs(60));
@@ -376,16 +333,9 @@ pub(crate) fn exited(exit: Exit) -> String {
     format!("BlueCaster exited with {exit} (see bluecaster.log)")
 }
 
-fn input(
-    stage: &Stage,
-    port: u16,
-    scenario: &str,
-    seconds: u32,
-    device: &str,
-    recorded: bool,
-) -> Result<Outcome, String> {
+fn input(stage: &Stage, scenario: &str, seconds: u32, device: &str, recorded: bool) -> Result<Outcome, String> {
     let record = stage.out.join("record.txt");
-    let Device { mut programs, client, port } = device_beside(stage, "peer", port)?;
+    let Device { mut programs, client, port } = device_beside(stage, "peer")?;
     let path = |path: &Path| path.to_string_lossy().into_owned();
     let mut args = ["--cli", "--hci-capture-keep", "audio", "--hid-test"].map(String::from).to_vec();
     args.extend([seconds.to_string(), "--hci-tcp".into(), format!("127.0.0.1:{port}")]);
@@ -463,13 +413,20 @@ fn judge_input(log: &str, sent: Vec<String>, record: Option<&str>) -> Result<Out
     Ok(Outcome { failures, detail, skipped: None })
 }
 
-fn share(stage: &Stage, port: u16, case: &ShareCase) -> Result<Outcome, String> {
+/// Of the ports that the system gives away, so that no other program is
+/// likely to take it soon
+fn free_port() -> Result<String, String> {
+    let port = std::net::TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr());
+    port.map(|a| a.port().to_string()).map_err(|e| format!("no TCP port: {e}"))
+}
+
+fn share(stage: &Stage, case: &ShareCase) -> Result<Outcome, String> {
     let config = stage.out.join("config");
     let trace = stage.out.join("broker.jsonl").to_string_lossy().into_owned();
-    let tap = stage.free_port(port.saturating_add(40))?.to_string();
+    let tap = free_port()?;
     let device = match case.audio {
-        Some([headset, _]) => device_and_headset(stage, "device", port, headset)?,
-        None => device_beside(stage, "device", port)?,
+        Some([headset, _]) => device_and_headset(stage, "device", headset)?,
+        None => device_beside(stage, "device")?,
     };
     let Device { mut programs, client: device, port } = device;
     let mut args = ["--cli", "--hci-tcp"].map(String::from).to_vec();
@@ -498,7 +455,7 @@ fn share(stage: &Stage, port: u16, case: &ShareCase) -> Result<Outcome, String> 
 
     let mut outcome = Outcome { detail: "no reports".to_string(), ..Outcome::default() };
     let link = format!("usbip:127.0.0.1:{tap}");
-    let windows = start(stage, "windows", port, Some(&link), &["--broker-trace", &trace]);
+    let windows = start(stage, "windows", &link, &["--broker-trace", &trace]);
     let played = windows.and_then(|(running, windows)| {
         programs.insert(0, running);
         share_input(stage, case, &device, &windows, &mut outcome)

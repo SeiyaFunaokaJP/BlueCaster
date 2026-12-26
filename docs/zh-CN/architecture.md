@@ -154,7 +154,7 @@ BlueCaster 自有的协议栈（`bt-stack-host`）使用同一个 USB 传输层�
 - **不支持**：语音链路。内核会接受数据包，但不会把数据包发送给适配器。
 - **交还**：套接字关闭后，内核会把处于关闭状态的控制器交还给系统，崩溃后也是如此。正常退出时，BlueCaster 会先重置控制器。崩溃后，已连接的耳机会保持连接，直到控制器再次打开。
 
-`tools/emu/hci_socket_test.py` 使用内核中的虚拟 USB 适配器测试这条路径。`tools/emu/usb_voice_test.py` 使用同一个虚拟适配器测试经由 usbfs 的语音链路。
+`bluecaster-emu-test` 的测试组 `hci-socket` 使用内核中的虚拟 USB 适配器测试这条路径。测试组 `usb` 使用同一个虚拟适配器测试经由 usbfs 的语音链路。
 
 ### 在两条路径之间选择（Linux） {#choosing-between-the-two-paths-linux}
 
@@ -259,7 +259,7 @@ flowchart LR
 | `crates/stack` | `bt-engine` | BlueCaster 自有协议栈的状态机，不含 I/O、线程和时钟：HCI、ACL 链路、L2CAP、SDP、AVDTP 源端和接收端、AVRCP、RFCOMM、HFP、HID 主机，以及带有 GATT 客户端、配对和 ISO 流功能的 LE |
 | `crates/stack` | `bt-proto` | 为 `bt-engine` 编码和解析蓝牙数据包：HCI、L2CAP、SDP、AVDTP、AVRCP、RFCOMM、HFP、ATT、SMP、RTP。不保存任何状态 |
 | `crates/transport` | `bt-hci` | 协议栈与其 HCI 传输之间的约定：数据包、USB 控制请求、返回协议栈的路径；HCI 捕获（`.pklg`） |
-| `crates/transport` | `hci-transport` | USB 上的 HCI（“H2”），使用 `nusb`（WinUSB、macOS 上的 IOKit、Linux 上的 usbfs）或 BlueCaster 自有的 Windows 驱动程序；通过 TCP 连接虚拟控制器（`tools/emu`）的 H4；在 Linux 上，还可通过 `bluecaster-hci-open` 打开的原始套接字收发 HCI。还可以与系统自带的蓝牙协议栈共享适配器（`shared`，实验性） |
+| `crates/transport` | `hci-transport` | USB 上的 HCI（“H2”），使用 `nusb`（WinUSB、macOS 上的 IOKit、Linux 上的 usbfs）或 BlueCaster 自有的 Windows 驱动程序；通过 TCP 连接虚拟控制器（`tools/bluecaster-emu`）的 H4；在 Linux 上，还可通过 `bluecaster-hci-open` 打开的原始套接字收发 HCI。还可以与系统自带的蓝牙协议栈共享适配器（`shared`，实验性） |
 | `crates/transport` | `bt-chips` | HCI 初始化之前的控制器准备：芯片加载程序（`bringup`）、固件查找、芯片探测和芯片脚本、芯片检测 |
 | `crates/transport` | `hci-socket-sys` | 从内核的蓝牙驱动程序手中接管控制器的 Linux 系统调用：打开套接字、关闭控制器、绑定。只有 `bluecaster-hci-open` 使用 |
 | `crates/transport` | `hci-open-proto` | 核心传给 `bluecaster-hci-open` 的参数，以及辅助程序的答复 |

@@ -290,9 +290,12 @@ buttons still held if the core exits or crashes.
 ## Testing
 
 ```
-pwsh ./build.ps1 -Decoder
-python tools/emu/run_test.py --hid
+cargo build --release -p bluecaster-core-exe -p bluecaster-emu -p bluecaster-emu-peer -p bluecaster-emu-test
+target/release/bluecaster-emu-test "hid/*"
 ```
+
+The two `-helper` cases need a debug build of `bluecaster-core`
+([test runner](emu-test-dev.md)).
 
 The emulator test never types into the PC: over `--hci-tcp`, BlueCaster
 only decodes and counts input. This also applies when the settings turn

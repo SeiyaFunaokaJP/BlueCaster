@@ -1,5 +1,4 @@
-//! The cases with several headphones, as `tools/emu/multi_tests.py` has them.
-//! `tests/python_table.rs` compares them.
+//! The cases with several headphones.
 
 #[derive(Debug)]
 pub struct Row {

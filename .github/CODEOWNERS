@@ -34,10 +34,6 @@
 /app/src/ui/src/screens/auracast/
 /app/src/ui/src/screens/auracast_mixer.rs
 /app/src/ui/src/screens/auracast_mixer/
-/tools/emu/le_audio/
-/tools/emu/le_audio_tests/
-/tools/emu/emu_le_audio_sink.py
-/tools/emu/lea_probe.py
-/tools/emu/multi_tests.py
+/tools/lea_probe/
 /tools/a2dp_decode/le_audio_decode.cpp
 /tools/a2dp_decode/le_game_codec.h

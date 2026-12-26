@@ -22,7 +22,7 @@ nav_order: 3
 - **Visual Studio 2022 以降**（Build Tools でも可）と「C++ によるデスクトップ開発」ワークロード。C のライブラリ（BTstack、コーデック）を MSVC でコンパイルするために必要です
 - **Git**（サブモジュールの取得）
 - `build.ps1` / `build.bat` 用に **PowerShell 7**（`pwsh`。`winget install Microsoft.PowerShell`）
-- チェック（`tools/check_lang.py`）と[エミュレーターテスト](#emu)用に **Python 3.11 以降**
+- チェック（`tools/check_lang.py`）用に **Python 3.11 以降**
 - **ARM64 版をビルドするとき**:
   - Visual Studio のコンポーネント「MSVC v143 - VS 2022 C++ ARM64 ビルド ツール」
   - x64 の PC では、さらに「Windows 用 C++ Clang コンパイラ」。rustls の `ring` が ARM64 のコードを clang でアセンブルするためです。`installer/build-release.ps1` は Visual Studio の clang を自動で見つけます。
@@ -76,7 +76,8 @@ cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
 音声を取り込むテストには、`pipewire`、`pipewire-bin`、`wireplumber` パッケージも必要です。テストは、デスクトップのセッションとは別の、専用の PipeWire セッションで実行されます。
 
 ```bash
-python3 tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewire -- --test-threads 1
+cargo build --release -p bluecaster-emu-test
+target/release/bluecaster-emu-pipewire cargo test -p audio-capture --test pipewire -- --test-threads 1
 ```
 
 プログラムは `target/release/bluecaster-core --cli` で起動します。アダプターへのアクセスの設定と、送る音声の選び方は、[セットアップ](setup#linux)で説明しています。
@@ -150,9 +151,10 @@ BlueCaster/
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
     ├── bluecaster-emu/     Virtual Bluetooth adapters for tests without hardware
-    ├── bluecaster-emu-test/ Test runner that replaces emu/run_test.py step by step
+    ├── bluecaster-emu-*/   Emulated Bluetooth devices, and the test runner (bluecaster-emu-test)
     ├── bt-virtual-controller/ Virtual Bluetooth controllers, the library behind bluecaster-emu
-    ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
+    ├── emu/                Scenarios and virtual machine scripts for the emulator tests
+    ├── lea_probe/          Logs what an LE Audio source requests from a headset (Python, Bumble)
     ├── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
     ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
     ├── sign-update/        Signs the installer for in-app updates
@@ -200,98 +202,75 @@ pwsh installer/build-release.ps1 -Arch x64
 
 アプリ内更新の署名などの詳細は、`installer/README.md` を参照してください。
 
-## 実機なしでのテスト（tools/emu） {#emu}
+## 実機なしでのテスト {#emu}
 
-`tools/emu` は、BlueCaster からすべてのコーデックを同じ PC 上の仮想 Bluetooth シンクに配信します。アダプターもヘッドホンも不要です。
+`bluecaster-emu-test` は、BlueCaster の音声を、同じ PC 上でエミュレートしたヘッドホンに配信します。Bluetooth アダプターもヘッドホンも不要です。
 
-- Windows、Linux、macOS で動作します。以下のコマンドは Windows 用です。CI が実行するのは、Linux では SBC と[デバッグピア](../debug-peer)の一部のケース、macOS では SBC のケース 1 つだけです。
-- デコーダーツール用に **CMake**（Visual Studio に同梱）が必要です。
+- Windows、Linux、macOS で動作します。以下のコマンドは Windows 用です。
+- デコーダーツールには **CMake**（Visual Studio に同梱）が必要です。
 
 ```bash
-python tools/emu/setup_env.py                       # once: creates tools/emu/.venv with pinned packages
 cmake -S tools/a2dp_decode -B build/a2dp_decode     # once: the decoder tool
 cmake --build build/a2dp_decode --config Release
-cargo build --release -p bluecaster-core-exe
-python tools/emu/run_test.py                        # every codec and negotiation case
-python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a time
+cargo build --release -p bluecaster-core-exe -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-test
+target/release/bluecaster-emu-test "codecs/*"             # every codec
+target/release/bluecaster-emu-test "codecs/*" --jobs 8    # the same, 8 cases at a time
+target/release/bluecaster-emu-test sbc ldac               # only these cases
 ```
 
 ### 仕組み {#how-it-works}
 
 ```mermaid
 flowchart LR
-    subgraph emu["emu_sink.py (Bumble)"]
-        c1["仮想コントローラー 1"] <-->|"プロセス内のリンク"| c2["仮想コントローラー 2"]
-        c2 <--> sink["A2DP シンク"]
+    subgraph emu["bluecaster-emu"]
+        c1["仮想アダプター 1"] <-->|"仮想リンク"| c2["仮想アダプター 2"]
     end
     core["bluecaster-core.exe<br>--cli"] <-->|"H4 over TCP<br>(127.0.0.1)"| c1
+    c2 <--> sink["エミュレートしたヘッドホン<br>(bluecaster-emu-headset)"]
     core -->|"bluecaster.pklg"| dec["bluecaster_decode"]
     sink -->|"sink.pklg"| dec
 ```
 
-1. `emu_sink.py` は、プロセス内のリンクでつないだ 2 つの [Bumble](https://github.com/google/bumble) 仮想コントローラーを動かします。
-   - このシンクは SBC（SBC XQ 対応）、AAC、aptX、aptX HD、aptX LL、LDAC、LHDC V5、FastStream、Opus、Opus 05、aptX Adaptive、SSC を提示します。
-2. `run_test.py` は、コーデックごとに `bluecaster-core.exe --cli` を開発用のオプション付きで実行します。
-   - `--hci-tcp`: WinUSB の代わりに仮想コントローラーを使う
-   - `--test-tone`: システムの音の代わりに左 1 kHz / 右 1.5 kHz のトーン
-   - `--duration`
-   - `--hci-capture`
-   - 環境変数 `BLUECASTER_CONFIG_DIR` で別の設定フォルダーを指定します。そのため、仮想シンクとのペアリングが実際のリンクキーに影響することはありません。
-3. 最後に、両方の HCI キャプチャを `bluecaster_decode` で検査します（シンク側には `--received` を付けます）。
+1. `bluecaster-emu` が仮想アダプターを 2 つ用意します。1 つは BlueCaster 用、もう 1 つはエミュレートしたヘッドホン用です。
+2. `bluecaster-emu-test` がケースごとに `bluecaster-core.exe --cli` を起動します。BlueCaster はシステムの音の代わりにテストトーン（左 1 kHz、右 1.5 kHz）を再生します。
+3. BlueCaster が送ったデータとヘッドホンが受け取ったデータを `bluecaster_decode` で検査します。
+
+設定フォルダーはケースごとに分かれているため、実際のペアリングキーには影響しません。
 
 ### 合格の条件 {#when-a-codec-passes}
 
 次の条件をすべて満たすと、そのコーデックは合格です。
 
-- 指定したコーデックでネゴシエーションされた
+- BlueCaster とヘッドホンの間で、指定したコーデックが選ばれた
 - 送信側と受信側のどちらでも `bluecaster_decode` が問題を見つけない
-- BlueCaster が送ったメディアパケットとフレームをシンクがすべて受信し、指定した長さの 90% 以上の音声が送信された
-- デコードした音声が両側で一致し、テストトーンと合っている（オープンソースのデコーダーがない LDAC、LHDC V5、aptX Adaptive を除く）
+- ヘッドホンがすべてのパケットを受信し、指定した長さの 90% 以上が送信された
+- デコードした音声が両側で一致し、テストトーンと合っている。LDAC、LHDC V5、aptX Adaptive にはオープンソースのデコーダーがないため、音声は比較しない
 
 ### オプション {#options}
 
 | オプション | 説明 |
 |:-------|:------------|
-| `--codecs sbc aac ...` | これらのコーデック（`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`）またはネゴシエーションのケース（サンプルレート、低い bitpool、SBC のフレーム設定、aptX Adaptive、SSC、...。`-h` で一覧を表示）だけをテスト。既定: すべて |
-| `--le-audio [case ...]` | 代わりに LE Audio のケースを実行（既定: すべて） |
-| `--auracast [case ...]` | 代わりに Auracast のケースを実行（既定: すべて） |
-| `--scan [case ...]` | 代わりにデバイス検索のケースを実行（`eir`、`name-request`、`le-audio`） |
-| `--sink [case ...]` | 代わりに A2DP シンクツールのケースを実行。模擬のスマートフォンが、各コーデックのストリームを BlueCaster に送信する。音量、ヘッドホンへの同時配信、BlueCaster どうしの接続もテストする |
-| `--link [case ...]` | 代わりにリンクのケースを実行（切断、再接続、デバイス側から開く接続。`-h` で一覧を表示） |
-| `--voice [case ...]` | 代わりにヘッドセットマイク（HFP）のケースを実行 |
-| `--le-pairing [case ...]` | 代わりに、1 台のデバイスを LE と Classic の両方でペアリングするケースを実行 |
-| `--multi [case ...]` | 代わりに、複数のヘッドホンを使うケースを実行 |
-| `--asha [case ...]` | 代わりに補聴器のケースを実行 |
-| `--hid [case ...]` | 代わりにキーボードとマウスのケースを実行 |
-| `--peer [case ...]` | 代わりに[デバッグピア](../debug-peer)のケースを実行 |
+| `<case> ...` | 指定したケースだけを実行。`*` は任意の文字列に一致し、`"link/*"` でグループ全体を選択 |
+| `--list` | すべてのケースをグループ別に表示 |
 | `--jobs <n>` | 同時に実行するケースの数（既定 1） |
-| `--duration <s>` | コーデックごとの配信時間（秒。既定 5） |
-| `--max-packet <bytes>` | BlueCaster に渡す値（最大メディアパケットサイズ。[使い方](usage)を参照） |
-| `--bluecaster <exe>` | テストするコア（既定 `target/release/bluecaster-core.exe`） |
-| `--decoder <exe>` | デコーダーツール（既定 `<build-dir>/a2dp_decode/<config>/bluecaster_decode.exe`） |
-| `--rust-controller <program>` | Bumble の代わりに、指定した `bluecaster-emu` の仮想アダプターでケースを実行（一部のケースのみ。一覧は `-h` で表示） |
-| `--build-dir <dir>`、`--config <cfg>` | デコーダーツールをビルドした場所（既定 `build`、`Release`） |
-| `--base-port <port>` | 最初の TCP ポート（既定 9101。LE Audio のケースは +100）。複数のテストを同時に実行するときに変更する |
-| `--out <dir>` | 出力先のフォルダー（既定 `tools/emu/out`） |
+| `--duration <s>` | ケースごとの配信時間（秒。既定 5） |
+| `--bluecaster <file>` | テストする `bluecaster-core` |
+| `--decoder <file>` | デコーダーツール（既定 `build/a2dp_decode/Release/bluecaster_decode.exe`） |
+| `--out <folder>` | 出力先のフォルダー（既定 `tools/emu/out`） |
+
+すべてのオプションは `--help` で確認できます。ほかにも、LE Audio、Auracast、ヘッドセットのマイク、補聴器、キーボードなどをテストするグループがあります。各グループの内容と必要なプログラムは[テストプログラムの説明](../emu-test-dev)を参照してください。
 
 ### 結果 {#results}
 
-- コーデックごとに、`tools/emu/out/<codec>/` にキャプチャ（`bluecaster.pklg`、`sink.pklg`）、ログ、`bluecaster_decode` のレポート、デコードした WAV ファイルが保存されます。
-- すべてのコーデックが合格すると、終了コードは 0 になります。
+- `tools/emu/out/<case>/` に、Bluetooth のキャプチャ、ログ、`bluecaster_decode` のレポート、デコードした WAV ファイルが保存されます。
+- 失敗したケースがなければ、終了コードは 0 になります。
 
 {: .note }
-仮想リンクには無線部分がありません。エンコード、パケット化、AVDTP / L2CAP のシグナリング、独立した Bluetooth スタック（Bumble）との相互接続は確認できます。電波の状態、実機でのタイミング、実際のヘッドホンでの再生は確認できません。
+仮想リンクは無線を使いません。このテストでは、電波が悪いときの BlueCaster の動作や、実際のヘッドホンでの再生は確認できません。
 
-Bumble のパッケージはテスト用のツールで、BlueCaster には含まれません（THIRD_PARTY_LICENSES.md を参照）。
+### Linux の受信機 {#linux-receiver}
 
-### Linux の受信機（emu_vhci.py） {#linux-receiver-emu_vhcipy}
-
-`emu_vhci.py` は、同じことを Linux の Bluetooth スタックに対して行います。
-
-- Linux 上で、`emu_vhci.py` が `/dev/vhci` を通じて BlueZ に仮想アダプターを接続します。
-- 測定用受信機 `tools/linux_sink` は、そのアダプターを実際のアダプターと同じように使います。
-- これにより、受信機を実機なしでテストできます。メディアパケットの欠落や遅延も再現できます（`--drop`、`--stall`）。
-- 詳しくは `tools/linux_sink/README.md` を参照してください。
+`bluecaster-emu` は、Linux 自体に仮想アダプターを追加することもできます。測定用受信機 `tools/linux_sink` はそのアダプターを実際のアダプターと同じように使うため、受信機を実機なしでテストできます。詳しくは `tools/linux_sink/README.md` を参照してください。
 
 ## 依存関係 {#dependencies}
 

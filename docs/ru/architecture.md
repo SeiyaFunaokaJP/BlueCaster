@@ -154,7 +154,7 @@ sequenceDiagram
 - **Не поддерживается**: Голосовая связь. Ядро Linux принимает пакеты, но не отправляет их адаптеру.
 - **Возврат**: Когда сокет закрывается, даже после сбоя, ядро Linux возвращает контроллер системе выключенным. При обычном выходе BlueCaster сначала сбрасывает контроллер. После сбоя подключённые наушники остаются подключёнными, пока контроллер снова не включат.
 
-`tools/emu/hci_socket_test.py` проверяет этот путь с виртуальным USB-адаптером в ядре Linux. `tools/emu/usb_voice_test.py` с тем же виртуальным адаптером проверяет голосовые соединения через usbfs.
+Группа тестов `hci-socket` программы `bluecaster-emu-test` проверяет этот путь с виртуальным USB-адаптером в ядре Linux. Группа `usb` с тем же виртуальным адаптером проверяет голосовые соединения через usbfs.
 
 ### Выбор между двумя путями (Linux) {#choosing-between-the-two-paths-linux}
 
@@ -259,7 +259,7 @@ flowchart LR
 | `crates/stack` | `bt-engine` | Конечные автоматы собственного стека BlueCaster, без ввода-вывода, потоков и часов: HCI, соединения ACL, L2CAP, SDP, источник и приёмник AVDTP, AVRCP, RFCOMM, HFP, HID-хост, а также LE с клиентом GATT, сопряжением и потоками ISO |
 | `crates/stack` | `bt-proto` | Кодирует и разбирает пакеты Bluetooth для `bt-engine`: HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. Состояния не хранит |
 | `crates/transport` | `bt-hci` | Контракт между стеком и его транспортами HCI: пакеты, управляющие запросы USB, обратный путь в стек; запись HCI (`.pklg`) |
-| `crates/transport` | `hci-transport` | HCI через USB («H2») с помощью `nusb` (WinUSB, IOKit в macOS, usbfs в Linux) или через собственный драйвер BlueCaster для Windows, H4 через TCP к виртуальному контроллеру (`tools/emu`), а в Linux — ещё и HCI через необработанный сокет, который открывает `bluecaster-hci-open`. Также позволяет использовать адаптер совместно со стеком Bluetooth самой системы (`shared`, экспериментально) |
+| `crates/transport` | `hci-transport` | HCI через USB («H2») с помощью `nusb` (WinUSB, IOKit в macOS, usbfs в Linux) или через собственный драйвер BlueCaster для Windows, H4 через TCP к виртуальному контроллеру (`tools/bluecaster-emu`), а в Linux — ещё и HCI через необработанный сокет, который открывает `bluecaster-hci-open`. Также позволяет использовать адаптер совместно со стеком Bluetooth самой системы (`shared`, экспериментально) |
 | `crates/transport` | `bt-chips` | Подготовка контроллера до инициализации HCI: загрузчики чипов (`bringup`), поиск прошивки, опрос чипа и скрипты чипа, определение чипа |
 | `crates/transport` | `hci-socket-sys` | Системные вызовы Linux, которые забирают контроллер у драйвера Bluetooth ядра: открыть сокет, выключить контроллер, выполнить привязку. Использует его только `bluecaster-hci-open` |
 | `crates/transport` | `hci-open-proto` | Аргументы, которые ядро приложения передаёт `bluecaster-hci-open`, и ответы вспомогательной программы |

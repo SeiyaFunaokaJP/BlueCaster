@@ -451,7 +451,7 @@ impl Peer {
         if self.serving.take().is_some() {
             host.stop_listening_rfcomm(PUSH_CHANNEL);
             host.remove_record(OBJECT_PUSH_RECORD);
-            // Still there for connections, as the Python peer
+            // Still there for connections
             self.tell_services(host);
         }
     }

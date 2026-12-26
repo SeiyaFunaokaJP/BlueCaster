@@ -1,6 +1,5 @@
 //! BlueCaster's A2DP sink tool ([`crate::sink`]), with a phone that plays to
-//! it. `tests/python_table.rs` compares the cases with
-//! `tools/emu/sink_tests.py`; its `b2b-*` cases are the suite `b2b`.
+//! it. The suite `b2b` has another BlueCaster in the phone's place.
 
 use super::{Needs, Suite};
 use crate::case::{Case, Steps};
@@ -56,7 +55,7 @@ pub const CASES: &[(&str, SinkCase)] = &[
 pub fn suite() -> Suite {
     let case = |&(name, case): &(&'static str, SinkCase)| {
         // Its ports are free ones, which bluecaster-emu picks
-        Case { name, folder: name.to_string(), port: 0, skip: None, steps: Steps::Sink(case) }
+        Case { name, folder: name.to_string(), skip: None, steps: Steps::Sink(case) }
     };
     Suite {
         name: "sink",

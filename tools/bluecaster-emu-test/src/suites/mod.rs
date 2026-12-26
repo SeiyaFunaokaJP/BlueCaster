@@ -15,7 +15,10 @@ pub mod multi_table;
 pub mod peer;
 pub mod scan;
 pub mod sink;
+pub mod stack;
+pub mod system;
 pub mod voice;
+pub mod window;
 
 use crate::args::Options;
 use crate::case::Case;
@@ -30,8 +33,8 @@ pub struct Needs {
     pub hearing_aid: bool,
     pub le_headset: bool,
     pub broadcast_sink: bool,
+    pub hci_open: bool,
     pub decoder: bool,
-    pub python: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -53,21 +56,25 @@ pub struct Chosen {
 }
 
 pub fn all(options: &Options) -> Vec<Suite> {
-    vec![
+    let mut suites = vec![
         b2b::suite(options),
         codecs::suite(options),
-        scan::suite(options),
-        link::suite(options),
+        scan::suite(),
+        link::suite(),
         multi::suite(),
         sink::suite(),
         voice::suite(),
-        peer::suite(options),
+        peer::suite(),
         hid::suite(),
         le_audio::suite(),
         auracast::suite(),
         le_pairing::suite(),
         hearing_aid::suite(),
-    ]
+        stack::suite(options),
+        window::suite(options),
+    ];
+    suites.extend(system::suites(options));
+    suites
 }
 
 /// The cases with these names; all without a name. Every name must fit a case
@@ -129,6 +136,37 @@ mod tests {
         assert_eq!(chosen(&["huawei-*-drop"]), Ok(vec!["huawei-ldac-drop", "huawei-no-ldac-drop"]));
         assert_eq!(chosen(&["sbc", "nothing"]), Err("nothing: no such case (--list prints them)".to_string()));
         assert!(chosen(&["codecs/b2b-sbc"]).is_err());
+    }
+
+    /// A case that goes missing would go unnoticed. New cases need no change
+    /// here
+    #[test]
+    fn no_suite_loses_cases() {
+        let least = [
+            ("b2b", 3),
+            ("codecs", 199),
+            ("scan", 3),
+            ("link", 40),
+            ("multi", 13),
+            ("sink", 32),
+            ("voice", 13),
+            ("peer", 20),
+            ("hid", 25),
+            ("le-audio", 73),
+            ("auracast", 16),
+            ("le-pairing", 6),
+            ("asha", 7),
+            ("stack", 10),
+            ("window", 3),
+            ("usb", 7),
+            ("hci-socket", 19),
+            ("share-linux", 10),
+        ];
+        let suites = all(&Options::default());
+        assert_eq!(suites.iter().map(|s| s.name).collect::<Vec<_>>(), least.map(|(name, _)| name));
+        for (suite, (name, least)) in suites.iter().zip(least) {
+            assert!(suite.cases.len() >= least, "{name}: {} cases", suite.cases.len());
+        }
     }
 
     #[test]

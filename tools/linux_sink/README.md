@@ -52,7 +52,7 @@ sh setup.sh
 It installs what is missing of `python3-venv` and the decoder libraries
 (`libsbc1`, `libfreeaptx0`, `libopus0`, `libfdk-aac2` when the distribution has it; asks
 for the sudo password), creates `.venv` and installs `requirements.txt`:
-Bumble and its dependencies at the versions pinned for `tools/emu`. Safe to
+Bumble and its dependencies at pinned versions. Safe to
 run again. On other distributions install venv support and, optionally, the
 libraries yourself; the script does the rest.
 
@@ -154,12 +154,14 @@ apply from the next Bluetooth connection / stream and show up in the next
 
 ## Testing without Bluetooth hardware
 
-`tools/emu/emu_vhci.py` (Linux, root, same virtual environment) creates a
-virtual adapter through `/dev/vhci`, linked to a virtual controller that
-BlueCaster reaches over TCP; bluecaster_sink then takes that adapter like a real one:
+[`bluecaster-emu`](../../docs/virtual-controller-dev.md#vhci) (Linux, root)
+creates a virtual adapter through `/dev/vhci`, linked to a virtual controller
+that BlueCaster reaches over TCP. bluecaster_sink then uses that adapter like a
+real one:
 
 ```bash
-sudo .venv/bin/python ../emu/emu_vhci.py [--drop 2] [--stall 400/6]   # Linux, terminal 1
+sudo bluecaster-emu --controller 0.0.0.0:9001 00:A2:D0:00:00:01 --le \
+    --controller vhci 00:A2:D0:00:00:03 --le [--drop 2] [--stall 400/6]   # Linux, terminal 1
 sudo sh run.sh                                                      # Linux, terminal 2
 bluecaster-core.exe --cli --hci-tcp <linux>:9001 -c ldac --test-tone --duration 20 --remote-sink auto   # Windows
 ```

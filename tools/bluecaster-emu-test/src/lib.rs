@@ -1,7 +1,6 @@
 //! End-to-end tests of BlueCaster without Bluetooth hardware: starts
 //! `bluecaster-core` and the emulated devices it talks to, and checks logs,
-//! HCI captures and the decoded sound. Replaces `tools/emu/run_test.py` suite
-//! by suite: docs/virtual-controller-dev.md.
+//! HCI captures and the decoded sound. docs/emu-test-dev.md describes it.
 //!
 //! - [`case`]: what a case is, as data
 //! - [`stage`]: runs one case, [`checks`] judges it
@@ -20,6 +19,10 @@
 //! - [`hid`]: BlueCaster's keyboards and mice against that peer
 //! - [`le_pairing`], [`le_audio`], [`auracast`], [`hearing_aid`]: the cases of
 //!   those suites
+//! - [`pipewire`]: a sound system for the cases that capture the system's
+//!   sound on Linux, also for other tests (`bluecaster-emu-pipewire`)
+//! - [`system`]: the cases that use this Linux system's own Bluetooth
+//! - [`window`]: the cases of BlueCaster's window
 //! - [`watch`]: what the virtual adapters tell during a case
 
 pub mod args;
@@ -38,6 +41,7 @@ pub mod multi;
 mod os;
 pub mod pairing;
 pub mod peer;
+pub mod pipewire;
 pub mod pklg;
 pub mod process;
 pub mod replay;
@@ -47,12 +51,14 @@ pub mod sink;
 pub mod sound;
 pub mod stage;
 pub mod suites;
+pub mod system;
 pub mod tone;
 pub mod voice;
 pub mod watch;
 pub mod wav;
+pub mod window;
 
-/// The address of the emulated headphones (`bluecaster-emu-headset`, `emu_sink.py`)
+/// The address of the emulated headphones (`bluecaster-emu-headset`)
 pub const SINK_ADDRESS: &str = "00:A2:D0:00:00:02";
 /// The address of BlueCaster's own adapter
 pub const BLUECASTER_ADDRESS: &str = "00:A2:D0:00:00:01";

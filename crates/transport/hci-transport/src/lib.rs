@@ -3,7 +3,7 @@
 //! - [`usb::UsbTransport`]: a USB Bluetooth controller (HCI over USB,
 //!   "H2") through a [`usb_link::UsbLink`]: WinUSB (macOS: IOKit, Linux:
 //!   usbfs) through `nusb`, or on Windows BlueCaster's own driver
-//! - [`tcp::TcpH4`]: H4 over TCP to a virtual controller (tools/emu)
+//! - [`tcp::TcpH4`]: H4 over TCP to a virtual controller (bluecaster-emu)
 //! - [`hci_socket::HciSocketTransport`]: a controller the system's own
 //!   driver runs (Linux), over an HCI socket
 //! - [`shared::SharedRadio`]: a USB controller shared with Windows' BLE

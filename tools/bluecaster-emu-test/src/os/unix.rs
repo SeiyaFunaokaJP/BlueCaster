@@ -7,6 +7,8 @@ use std::sync::{Mutex, MutexGuard};
 
 use crate::process::Priority;
 
+#[cfg(target_os = "linux")]
+const SIGINT: i32 = 2;
 const SIGKILL: i32 = 9;
 const SIGTERM: i32 = 15;
 
@@ -147,6 +149,17 @@ pub fn kill(id: u32) -> io::Result<()> {
     signal(id as i32, SIGTERM)
 }
 
+/// Ctrl+C for a process
+#[cfg(target_os = "linux")]
+pub fn interrupt(id: u32) -> io::Result<()> {
+    signal(id as i32, SIGINT)
+}
+
+/// The command runs as this user and its group, and in no other group
+pub fn as_user(command: &mut Command, id: u32) {
+    command.uid(id).gid(id);
+}
+
 /// Asks a program to end
 pub fn terminate(child: &mut Child) {
     let _ = signal(child.id() as i32, SIGTERM);
@@ -188,12 +201,12 @@ impl Connection {
     }
 }
 
-#[cfg(test)]
+// Only Linux can tell which programs a case left
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 
     #[test]
-    #[cfg(target_os = "linux")]
     fn a_child_in_a_group_of_its_own_belongs_to_the_case() {
         let group = Group::new().unwrap();
         let mut shell = Command::new("/bin/sh");

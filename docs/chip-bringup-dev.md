@@ -158,7 +158,7 @@ The probe sends no vendor commands:
   under **Tools > Choose tools**. Then open Adapters and click **Read chip info**
   on an adapter with WinUSB. The same switch offers WinUSB for an unsupported adapter.
 - **CLI**: `bluecaster-core --cli -u <adapter> --probe`
-- **Emulator**: add `--hci-tcp` (tools/emu).
+- **Emulator**: add `--hci-tcp` ([virtual adapters](virtual-controller-dev.md)).
 
 ## 3. Tools in developer mode
 

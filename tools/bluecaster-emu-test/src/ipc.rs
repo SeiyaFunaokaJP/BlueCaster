@@ -143,6 +143,17 @@ impl Client {
         Err(format!("{method}: no answer"))
     }
 
+    /// The events nobody asked for yet, and those that still come until it is
+    /// quiet for this long
+    pub fn take_events(&mut self, quiet: Duration) -> Result<Vec<Value>, String> {
+        while let Some(message) = self.receive(quiet)? {
+            if message["type"] == "event" {
+                self.events.push_back(message["event"].clone());
+            }
+        }
+        Ok(self.events.drain(..).collect())
+    }
+
     /// The value of the first event of this kind that fits, also of one that
     /// came before; None after `limit`
     pub fn event(

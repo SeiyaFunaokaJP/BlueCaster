@@ -189,7 +189,7 @@ LE Audio (experimental, LC3 over LE isochronous channels):
                         keeps the broadcast; nothing takes it off at the end)
   --assist-hci-tcp <host:port>
                         with --assist: reach the receivers through a second
-                        virtual controller (tools/emu) in a process of its own
+                        virtual controller (bluecaster-emu) in a process of its own
   --auracast-layout <layout>
                         stereo (default); split: left and right as two
                         broadcasts of their own (<name> L / <name> R, a mono
@@ -302,7 +302,7 @@ A2DP sink (developer tool):
                         instance ID, as -u takes it) in a process of its own
   --sink-hci-tcp <host:port>
                         with --a2dp-sink: receive on a second virtual
-                        controller (tools/emu) in a process of its own
+                        controller (bluecaster-emu) in a process of its own
   --sink-codecs <codec>[,<codec>]
                         with --a2dp-sink: offer only these codecs (sbc, aac,
                         aptx, aptxhd, aptxll, faststream, opus, opus05, ssc;
@@ -337,7 +337,7 @@ More headphones (developer tool):
                         join (Auto until then)
 
 Development / testing:
-  --hci-tcp <host:port> H4 over TCP to a virtual controller (tools/emu)
+  --hci-tcp <host:port> H4 over TCP to a virtual controller (bluecaster-emu)
   --hci-socket <hciN>   Use this adapter through the system's driver (Linux;
                         e.g. hci0), regardless of the settings
   --hci-capture <path>  HCI capture (.pklg) of the whole run: no audio, addresses,
@@ -514,7 +514,7 @@ struct Args {
     /// --assist-hci-tcp: the assistants on a second virtual controller
     assist_hci_tcp: Option<String>,
     /// --shared-radio-emu <port>: test switch of debug builds, the shared
-    /// radio of the settings on the emulator's controller (tools/emu).
+    /// radio of the settings on the emulator's controller (bluecaster-emu).
     /// Some(None), "system": the system itself gets the virtual controller
     shared_radio_emu: Option<Option<u16>>,
     /// --shared-radio-trace <file>: with it, what the broker did with each
@@ -2205,7 +2205,7 @@ fn sink_output(a: &Args) -> bluecaster_core::sink::SinkOutput {
     }
 }
 
-/// The sink's counts at the end of a run (run_test.py reads this line)
+/// The sink's counts at the end of a run (bluecaster-emu-test reads this line)
 fn print_sink_totals(s: Option<&ipc::SinkState>) {
     match s {
         Some(s) => outln!(
@@ -2250,7 +2250,7 @@ fn sink_codecs(a: &Args) -> Vec<CodecKind> {
     a.sink_codecs.clone().unwrap_or_else(codec::caps::sink_default_codecs)
 }
 
-/// The tool is on (run_test.py waits for this line, and reads the process
+/// The tool is on (bluecaster-emu-test waits for this line, and reads the process
 /// id of the second adapter's process)
 fn print_sink_on(service: &Service) {
     match service.sink_child_pid() {
@@ -3769,7 +3769,7 @@ mod tests {
 
     #[test]
     fn le_audio_options() {
-        // As run_test.py --le-audio calls it
+        // As the suite le-audio of bluecaster-emu-test calls it
         let a = parse(&args(
             "--cli --hci-tcp 127.0.0.1:9610 --le-audio -d 00:A2:D0:00:00:12 --le-device 00:A2:D0:00:00:13 \
              --test-tone --duration 5 --hci-capture out\\bluecaster.pklg --le-sim-volume 64,3:90",
@@ -3801,7 +3801,7 @@ mod tests {
         assert_eq!(a.le.ccp_sim.as_deref(), Some("1:incoming tel:+1555|Alice|tel:+1666;4:hangup"));
         assert!(a.headset_mic == HeadsetMic::Off && a.mic_output.is_none());
 
-        // The headset microphone (run_test.py's mic-* cases)
+        // The headset microphone (the cases mic-* of the emulator)
         let a = parse(&args("--cli --le-audio -d 00:A2:D0:00:00:12 --headset-mic --mic-output out\\mic.wav")).unwrap();
         assert!(a.le.on && a.headset_mic == HeadsetMic::On);
         assert_eq!(a.mic_output.as_deref(), Some("out\\mic.wav"));
@@ -3817,7 +3817,7 @@ mod tests {
         let a = parse(&args("--cli --headset-mic --mic-compressor 60")).unwrap();
         assert_eq!((a.mic_processing.enabled, a.mic_processing.compressor), (true, 60));
         assert!(parse(&args("--cli --mic-compressor 101")).is_err());
-        // The microphone's codec (run_test.py's voice-limit cases)
+        // The microphone's codec (the cases voice-limit-* of the emulator)
         let a = parse(&args("--cli --headset-mic --voice-codec msbc --mic-rate 16000")).unwrap();
         assert_eq!((a.voice_codec, a.mic_rate), (Some(bluecaster_core::VoiceCodec::Msbc), Some(16000)));
         assert!(parse(&args("--cli --voice-codec lc3")).is_err());
@@ -4022,8 +4022,8 @@ mod tests {
     }
 
     #[test]
-    fn every_le_case_of_run_test_parses() {
-        // tools/emu/le_audio_tests: bluecaster_args after the common ones
+    fn every_le_case_of_the_emulator_parses() {
+        // The options of the suite le-audio after the common ones
         for extra in [
             &["--afh", "6,11"][..],
             &["--ccp-sim", "2:alerting;3:answered"],

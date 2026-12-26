@@ -1,11 +1,11 @@
-//! Plays a test tone as SBC to the virtual headphones of tools/emu, through
+//! Plays a test tone as SBC to emulated headphones (bluecaster-emu-headset), through
 //! `Arc<dyn Host>` alone and in the order the core makes its calls
 //! (stream.rs), and writes the HCI capture bluecaster_decode checks:
 //!
 //! `cargo run -p bt-stack-host --example host_smoke -- 127.0.0.1:PORT
 //! 00:A2:D0:00:00:02 OUT.pklg [SECONDS] [ROUNDS]`
 //!
-//! tools/emu/stack_smoke.py runs it against every kind of sink. Exits with
+//! `bluecaster-emu-test "stack/*"` runs it against many headphones. Exits with
 //! an error when a step fails, a packet was dropped or the connection was
 //! lost.
 

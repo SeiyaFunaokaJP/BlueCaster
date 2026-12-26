@@ -19,8 +19,11 @@ use crate::pairing::Look;
 use crate::peer::cases::PeerCase;
 use crate::sink::SinkCase;
 use crate::suites::multi_table::Row;
+use crate::suites::stack;
+use crate::system::SystemCase;
 use crate::tone::EqPoint;
 use crate::voice::VoiceCase;
+use crate::window::WindowCase;
 
 /// How often a log must have a text
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,9 +79,6 @@ pub enum Counterpart {
     /// an adapter in reach of BlueCaster's. Log `sink.log`, capture
     /// `sink.pklg`
     Headset(Box<Headset>),
-    /// `tools/emu/emu_sink.py` with these options: the same, but it brings the
-    /// adapters itself
-    PythonSink(Vec<String>),
 }
 
 /// What a started core has to reach before the case goes on
@@ -149,8 +149,6 @@ pub struct StreamCheck {
     pub eq: &'static [EqPoint],
     /// Audio the case may lose on top of the usual 10 %
     pub may_lose_s: f64,
-    /// The headphones say what they counted, which must be what they captured
-    pub counted: bool,
     /// Endpoints of BlueCaster that other devices configured: its capture has
     /// them as streams without packets, after its own
     pub configured_by_others: usize,
@@ -168,7 +166,6 @@ impl StreamCheck {
             decoded: true,
             eq: &[],
             may_lose_s: 0.0,
-            counted: true,
             configured_by_others: 0,
             seconds: None,
             heard: Heard::InTheMiddle,
@@ -225,10 +222,13 @@ pub enum Check {
 pub struct Plan {
     pub counterpart: Counterpart,
     /// Files written before the start: path under the output folder, content
-    pub files: Vec<(&'static str, &'static str)>,
+    pub files: Vec<(&'static str, String)>,
     /// Started in this order; the last one's end is the end of the case
     pub cores: Vec<Core>,
     pub agent_kill: Option<AgentKill>,
+    /// The cores run in a PipeWire session in which another program plays the
+    /// test tone
+    pub system_sound: bool,
     pub checks: Vec<Check>,
 }
 
@@ -253,6 +253,12 @@ pub enum Steps {
     Auracast(AuracastCase),
     /// Audio to hearing aids over ASHA
     HearingAid(HearingAidCase),
+    /// BlueCaster's own Bluetooth stack without the core
+    /// This system's own Bluetooth
+    System(SystemCase),
+    /// BlueCaster's window
+    Window(WindowCase),
+    Stack(&'static stack::Row),
 }
 
 #[derive(Debug, Clone)]
@@ -260,8 +266,6 @@ pub struct Case {
     pub name: &'static str,
     /// Its output folder under `--out`
     pub folder: String,
-    /// The first TCP port to try, counted from `--base-port`
-    pub port: u16,
     /// Why it cannot run here
     pub skip: Option<&'static str>,
     pub steps: Steps,

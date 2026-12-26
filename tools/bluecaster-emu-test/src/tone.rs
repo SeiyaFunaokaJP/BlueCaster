@@ -1,6 +1,5 @@
 //! Finds the test tone in a decoded stream: 1 kHz on the left, 1.5 kHz on
-//! the right, amplitude 0.5. The thresholds are those of
-//! `tools/emu/run_test.py`.
+//! the right, amplitude 0.5.
 
 use std::f64::consts::PI;
 
@@ -228,7 +227,6 @@ mod tests {
         assert!(!ok && notes.starts_with("1 block(s) without the tone after it started, first at 0.5 s"), "{notes}");
     }
 
-    /// The figures of eq_tones in tools/emu/run_test.py
     #[test]
     fn the_equalizer_shapes_the_expected_tone() {
         let close = |got: [Tone; 2], left: f64, right: f64| {

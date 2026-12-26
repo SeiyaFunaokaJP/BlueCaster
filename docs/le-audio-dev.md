@@ -31,7 +31,7 @@ BTstack session and WinUSB adapter as A2DP.
   `settings.json` is written on and no longer read. With LE Audio off, only SM
   and the bonds file are set up, to hold the LE keys of classic devices (see
   [LE Audio off](#le-audio-off)).
-- **Verified** against the Bumble emulator (`tools/emu`) and, since November
+- **Verified** against the [emulator](emu-test-dev.md) and, since November
   2026, on real adapters and headphones. Streams and the microphone work on
   MediaTek, Realtek and Intel adapters, but not reliably on all of them yet.
   [Supported hardware](hardware) lists the reports.
@@ -71,9 +71,10 @@ The emulator's checks parse the log lines, so do not reword them.
 | `app/src/core/src/state.rs`, `resident.rs` | The UI's state: LE settings, LE devices, `le_scanning`, `StreamInfo.le`, `LinkSample.iso`, `settings.set`'s `le_audio_deferred`. Diagnostics section `[LE Audio (experimental)]` (`crates/app/core/src/diag.rs`) |
 | `app/src/ui/src/`, `crates/app/ui-model/src/` | The LE parts of the window: see [below](#ui) |
 | `tools/a2dp_decode/le_audio_decode.cpp` | `bluecaster_decode --le-audio` |
-| `tools/emu/emu_le_audio_sink.py`, `tools/emu/le_audio/` | Bumble LE Audio sink(s). `le_audio/<profile>.py` = the sink side of each profile; `le_audio/mic.py` + `mic_frames.py` = the headset microphone (`--mic`) |
-| `tools/emu/lea_probe.py` | Research probe on a real WinUSB adapter (not the emulator): poses as a real headset (its PACS records, Qualcomm vendor PACs included) and logs what a source configures (ASE Control Point writes decoded, CIS parameters, SDU sizes; the first SDUs of each CIS saved). For vendor codecs over LE (aptX Lite / Adaptive) |
-| `tools/emu/le_audio_tests/` | `run_test.py --le-audio` cases and checks, one file per profile (`core.py`, `privacy.py`, `csip.py`, `vcp.py`, `mcp.py`, `ccp.py`, `tmap_gmap.py`, `bas.py`, `mic.py`, `game_mode.py`, `gatt_cache.py`, `idle_watch.py`). `auracast.py` holds the `--auracast` cases |
+| `tools/bluecaster-emu-le-headset/` | The emulated headphones: one module per profile, and the headset microphone (`microphone.rs`) |
+| `tools/bluecaster-emu-broadcast-sink/` | The emulated Auracast receivers |
+| `tools/bluecaster-emu-test/src/suites/le_audio.rs`, `auracast.rs` | The emulator's cases. The checks are in `src/le_audio/` and `src/auracast.rs` |
+| `tools/lea_probe/` | Research probe on a real WinUSB adapter, written in Python (not the emulator): poses as a real headset (its PACS records, Qualcomm vendor PACs included) and logs what a source configures (ASE Control Point writes decoded, CIS parameters, SDU sizes; the first SDUs of each CIS saved). For vendor codecs over LE (aptX Lite / Adaptive) |
 
 ### The `le-audio` crate
 
@@ -824,111 +825,66 @@ normally.
 The UI's ISO counters (`LinkSample.iso`) come from `BtHost::le_stream_stats()`:
 sets, silence, underruns, dropped, prefill.
 
-## Emulator (`tools/emu`)
+## Emulator
 
-`emu_le_audio_sink.py --port P --capture sink.pklg --layout L` runs
-BlueCaster's controller (H4 over TCP) and one or two sinks on a Bumble
-`LocalLink`. It prints `READY 127.0.0.1:P sinks=<addr>[,<addr>]`.
+The `le-audio` suite of [`bluecaster-emu-test`](emu-test-dev.md) streams to
+emulated headphones (`bluecaster-emu-le-headset`). The virtual adapters come from
+[`bluecaster-emu`](virtual-controller-dev.md). `bluecaster-emu-le-headset --help`
+lists the features the headphones can have and the problems they can simulate. Refused,
+late and stalled streams are faults of the virtual adapter.
 
-| Layout | Sinks |
+A case has one of these layouts:
+
+| Layout | Headphones |
 |--------|-------|
-| `stereo` | 1 sink `00:A2:D0:00:00:12`, FL+FR, 2 sink ASEs, 1 or 2 channels per ASE |
-| `two-ase` | 1 sink, FL+FR, 2 sink ASEs of 1 channel |
-| `earbuds` | 2 sinks (`...:12` FL, `...:13` FR), 1 ASE each |
-| `mono` | 1 sink, no location, 1 ASE |
+| Stereo | 1 device `00:A2:D0:00:00:12`, FL+FR, 2 sink ASEs, 1 or 2 channels per ASE |
+| Two ASEs | 1 device, FL+FR, 2 sink ASEs of 1 channel |
+| Earbuds | 2 devices (`...:12` FL, `...:13` FR), 1 ASE each |
+| Mono | 1 device, no location, 1 ASE |
 
-### Options
-
-- `--ascs-release-waits-for-cis`, `--drop-link-after S`, `--privacy`,
-  `--no-iso-buffers`
-- `--refuse-cis N`: the controller refuses the Nth CIS of LE Create CIS with
-  0x1E; the others come up.
-- `--cis-up-after S`: with `--refuse-cis`, the others come up only S seconds
-  later.
-- `--iso-buffers N`: ISO buffers of BlueCaster's controller.
-- `--iso-packet-length BYTES`: the ISO packet length that controller reports.
-- `--completion-delay-ms MS`: Number Of Completed Packets MS after delivery,
-  with the matching FT in LE CIS Established.
-- `--withhold-completions N`: the Nth CIS never completes while up.
-- `--reject-enable`: every Enable is rejected with 0x0E after the CIG is set.
-- `--mic [SINKS]` / `--mic-rates`: a microphone. Source PAC 16 / 32 kHz
-  10 ms, a source ASE, and a 1 kHz tone sent from pre-encoded LC3 frames in
-  `le_audio/mic_frames.py` once BlueCaster has written Receiver Start Ready.
-- Each profile's own options (`--csip-set`, `--vcp`, `--mcp-client`,
-  `--ccp`, `--tmap-role`, `--gmap-role`, ...; see each
-  `le_audio/<profile>.py`).
-
-### Emulator facts to know
-
-- **Advertising**: legacy, 31 bytes. The name gets whatever space flags +
-  ASCS + CAS service data (and a CSIP RSI) leave.
-- **ISO data**: `LeEmuController` (`le_audio/controller.py`) carries ISO data
-  between the controllers, one SDU per interval per CIS, both ways. P->C uses
-  the CIG's P->C interval.
-  - A late SDU from the emulated headset's own sender is logged as "late
-    microphone SDU" and does not fail a case.
-  - An SDU that arrives more than 2 ms after its interval began is logged as
-    `late SDU` and fails the case: a real controller's queue would have run
-    empty.
-  - Stalls in the emulator's own event loop are not counted.
-  - The emulator runs asyncio on the performance counter with 1 ms timers.
-- **HCI**: every HCI command gets an answer (unknown ones: Unknown HCI
-  Command).
-- **Bumble**: Bumble's ASCS goes to Streaming right after the CIS is up.
-  Pairing is Just Works with an in-memory key store.
-- **Keys**: the controller does not check LTKs. `reencrypt-key-missing` covers a
-  device that lost its bond: the sink itself refuses the encryption.
-- **Link loss**: when an LE link drops, the CISes are reported down first, as
-  real controllers do.
-- **Encoding**: the sink writes UTF-8. `run_test.py` sets `PYTHONIOENCODING`
-  / `PYTHONUTF8` for it; on Japanese Windows it would otherwise write cp932.
+An SDU that arrives after its interval fails the case, because a real adapter's
+queue would have run empty.
 
 ## Running the LE cases
 
-1. Once: `python tools/emu/setup_env.py` (Bumble venv in `tools/emu/.venv`).
-2. Build the decoder and the core:
+1. Build the decoder and the programs:
 
    ```
-   pwsh ./build.ps1 -Decoder                       # bluecaster_decode -> build/a2dp_decode/Release
-   cargo build --release -p bluecaster-core-exe        # target/release/bluecaster-core.exe
+   pwsh ./build.ps1 -Decoder
+   cargo build --release -p bluecaster-emu -p bluecaster-emu-le-headset -p bluecaster-emu-test
    ```
 
-3. Run the cases:
+2. Run the cases:
 
    ```
-   tools\emu\.venv\Scripts\python.exe tools\emu\run_test.py --le-audio
-   tools\emu\.venv\Scripts\python.exe tools\emu\run_test.py --le-audio stereo earbuds --base-port 10200 --out $env:TEMP\le
-   tools\emu\.venv\Scripts\python.exe tools\emu\run_test.py          # the A2DP codecs: must keep passing
+   target/release/bluecaster-emu-test "le-audio/*"
+   target/release/bluecaster-emu-test le-audio/stereo le-audio/earbuds --out $env:TEMP\le
+   target/release/bluecaster-emu-test "codecs/*"      # the A2DP codecs: must keep passing
    ```
 
-- `--le-audio` without names runs every case in the table below.
-- CI runs the same cases with [bluecaster-emu-test](emu-test-dev.md), suite
-  `le-audio`, which does not need Python.
+- CI runs the same cases.
 - Each case gets its own config folder
   (`BLUECASTER_CONFIG_DIR=<out>/le-<case>/config`), so nothing touches
   `%APPDATA%\BlueCaster`.
-- Parallel runs need distinct `--base-port`s. Each case uses its own port,
-  counting from there.
-- For each case, `<out>/le-<case>/` contains `bluecaster.log`, `sink.log`,
-  the captures, and `sent_report.txt` / `received_report.txt` from
-  `bluecaster_decode --le-audio`.
+- For each case, `<out>/le-<case>/` contains `bluecaster.log`, the logs and
+  captures of the headphones, and the reports of `bluecaster_decode --le-audio`.
 
 ### Cases
 
-| File | Cases |
+| Area | Cases |
 |------|-------|
-| `core.py` | `stereo`, `two-ase`, `earbuds`, `mono-16k`, `link-loss`, `release-cis`, `contexts-later`, `afh`, `no-iso-buffers`, `cis-refused`, `cis-refused-late`, `two-cis-refused`, `enable-rejected`, `slow-completions`, `cis-stalled`, `stereo-agent` |
-| `privacy.py` | `privacy-rpa`, `reencrypt-drop`, `reencrypt-key-missing` |
-| `csip.py` | `csip-set`, `csip-encrypted-sirk`, `csip-missing-member`, `csip-both-named`, `csip-link-loss`, `csip-lock-denied`, `csip-no-lock`, `csip-bonded-no-rsi` |
-| `vcp.py` | `vcp-set`, `vcp-remote`, `vcp-change-counter`, `vcp-earbuds`, `vcp-press-during-write`, `vcp-press-before-write` |
-| `mcp.py` | `mcp-read`, `mcp-control`, `mcp-unsupported`, `mcp-ccid`, `mcp-long-read`, `mcp-resume`, `mcp-read-agent`, `mcp-control-agent` |
-| `ccp.py` | `ccp-read`, `ccp-incoming-accept`, `ccp-terminate`, `ccp-invalid` |
-| `tmap_gmap.py` | `tmap-role`, `gmap-low-latency`, `gmap-earbuds`, `gmap-off`, `gmap-not-ugt`, `gmap-not-ugt-10ms`, `gmap-media-context` |
-| `bas.py` | `bas-level`, `bas-earbuds` |
-| `mic.py` | `mic-stereo`, `mic-earbuds`, `mic-mono-16k`, `mic-rate-16k`, `mic-ll-game`, `mic-ll-game-refused`, `mic-any-chip`, `mic-manual-game`, `mic-stereo-agent`. Run with `--headset-mic --mic-output <out>/le-<case>/mic.wav`. Checks the planned microphone preset, Receiver Start / Stop Ready, the headset's SDUs in BlueCaster's capture, mic.wav's frame count and the 1 kHz tone in every 100 ms |
-| `game_mode.py` | `game-mode`, `game-mode-tws` |
-| `gatt_cache.py` | `gatt-cache`, `gatt-cache-changed`, `gatt-cache-no-hash`, `gatt-cache-no-hash-changed`, `gatt-silent` |
-| `idle_watch.py` | `idle-watch-targeted`, `idle-watch-privacy`, `idle-watch-general` |
+| Streams | `stereo`, `two-ase`, `earbuds`, `mono-16k`, `link-loss`, `release-cis`, `contexts-later`, `afh`, `no-iso-buffers`, `cis-refused`, `cis-refused-late`, `two-cis-refused`, `enable-rejected`, `slow-completions`, `cis-stalled`, `stereo-agent` |
+| Privacy and keys | `privacy-rpa`, `reencrypt-drop`, `reencrypt-key-missing` |
+| Coordinated sets | `csip-set`, `csip-encrypted-sirk`, `csip-missing-member`, `csip-both-named`, `csip-link-loss`, `csip-lock-denied`, `csip-no-lock`, `csip-bonded-no-rsi` |
+| Volume | `vcp-set`, `vcp-remote`, `vcp-change-counter`, `vcp-earbuds`, `vcp-press-during-write`, `vcp-press-before-write` |
+| Media control | `mcp-read`, `mcp-control`, `mcp-unsupported`, `mcp-ccid`, `mcp-long-read`, `mcp-resume`, `mcp-read-agent`, `mcp-control-agent` |
+| Calls | `ccp-read`, `ccp-incoming-accept`, `ccp-terminate`, `ccp-invalid` |
+| Roles | `tmap-role`, `gmap-low-latency`, `gmap-earbuds`, `gmap-off`, `gmap-not-ugt`, `gmap-not-ugt-10ms`, `gmap-media-context` |
+| Battery | `bas-level`, `bas-earbuds` |
+| Microphone | `mic-stereo`, `mic-earbuds`, `mic-mono-16k`, `mic-rate-16k`, `mic-ll-game`, `mic-ll-game-refused`, `mic-any-chip`, `mic-manual-game`, `mic-stereo-agent`. Run with `--headset-mic --mic-output <out>/le-<case>/mic.wav`. Checks the planned microphone preset, Receiver Start / Stop Ready, the headset's SDUs in BlueCaster's capture, mic.wav's frame count and the 1 kHz tone in every 100 ms |
+| Game Mode | `game-mode`, `game-mode-tws` |
+| GATT cache | `gatt-cache`, `gatt-cache-changed`, `gatt-cache-no-hash`, `gatt-cache-no-hash-changed`, `gatt-silent` |
+| Reconnecting | `idle-watch-targeted`, `idle-watch-privacy`, `idle-watch-general` |
 
 ### What each case checks
 
@@ -945,13 +901,14 @@ BlueCaster's controller (H4 over TCP) and one or two sinks on a Bumble
   stops is allowed), and most of the duration sent as audio.
 - Each CIS's channel allocation is within the PACS locations of its sink.
 - The teardown steps are in the log.
-- Then the checks in every `le_audio_tests/<profile>.py`.
+- Then the checks for the case's profile, in
+  `tools/bluecaster-emu-test/src/le_audio/`.
 
-`Case` fields: `le_audio_tests/case.py`.
+The fields of a case are in `tools/bluecaster-emu-test/src/le_audio.rs`.
 
 A case runs `bluecaster-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio
 -d <first sink> --le-device <other sinks> --test-tone --duration N
---hci-capture ...` plus its `bluecaster_args`. `--hci-tcp` implies
+--hci-capture ...` plus the case's own options. `--hci-tcp` implies
 `--mcp-dry-run`, so MCP never controls the PC's real players.
 
 ### Unit tests
@@ -960,7 +917,7 @@ A case runs `bluecaster-core.exe --cli --hci-tcp 127.0.0.1:<port> --le-audio
   bluecaster-core`: BAP phases, GATT queue and server, ISO rounds, each module
   against a scripted peer, the CLI's parsing.
 - btstack-sys's `tests/le_emulator.rs` is ignored by default. It runs against
-  a sink specified in `BLUECASTER_EMU_LE=host:port`.
+  the emulated headphones. The commands are at the top of the file.
 
 ## The profiles
 
@@ -1464,23 +1421,14 @@ How switching works:
   handle it should carry is cut off. The sender maps the BIS by its index.
 - LE Create BIG takes the Broadcast_Code in BTstack's `K` format (reversed on
   the wire). A code is the UTF-8 string with its first character in the first
-  HCI octet, zero padded (as Android and Bumble send it). So
+  HCI octet, zero padded (as Android sends it). So
   `Stack::big_create` passes it to BTstack reversed.
 
 ### Broadcast in the emulator
 
-The suite `auracast` of [`bluecaster-emu-test`](emu-test-dev.md) covers the same
-cases as `run_test.py --auracast` and runs in CI. Its receiver is
-`bluecaster-emu-broadcast-sink`. The Python version is still available:
-
-`emu_le_audio_sink.py --layout auracast [--broadcast-code CODE]`:
-
-- `le_audio/broadcast.py`: BIG source and synchronized receiver in the
-  emulated controllers.
-- `le_audio/broadcast_sink.py`: a Bumble host as the broadcast sink. It parses
-  the announcements and the BASE with Bumble's own code.
-- `le_audio/bass.py`: a receiver with BASS (`--assisted N`). It plays only
-  what an Auracast assistant tells it to.
+The `auracast` suite of [`bluecaster-emu-test`](emu-test-dev.md#the-emulated-auracast-receiver)
+runs in CI. Its receiver is `bluecaster-emu-broadcast-sink`. With `--assisted`,
+the receiver plays only what an Auracast assistant tells it to.
 
 Checked by hand on 2026-11-05:
 
@@ -1489,12 +1437,11 @@ Checked by hand on 2026-11-05:
   audio);
 - mono 24_2_2.
 
-`run_test.py --auracast` runs the cases in `le_audio_tests/auracast.py`:
+About the cases:
 
-- Cases: stereo, mono, encrypted, split, the matrix layouts, and a rear at
+- They cover stereo, mono, encrypted, split, the matrix layouts, and a rear at
   its own rate (`--auracast-rear-preset`).
-- Each broadcast gets its own sink (`--layout auracast --follow <suffix>
-  ...`).
+- Each broadcast gets its own receiver (`--follow <suffix>`).
 - The cases check BlueCaster's log and the sinks' log: names, Broadcast_IDs,
   BASE, the requested BIGs, and the SDUs of every BIS (count, length,
   sequence, left differs from right).
@@ -1505,8 +1452,8 @@ Checked by hand on 2026-11-05:
 - Not done yet: `bluecaster_decode` support for BIS (the decoder change in
   `tools/a2dp_decode` is unfinished), so the cases do not decode the audio.
 
-`--layout auracast-split` starts two sinks, one following "<name> L" and one
-"<name> R" (for `--auracast-split`). Checked by hand on 2026-11-21:
+With `--auracast-split`, one receiver follows "<name> L" and the other "<name> R".
+Checked by hand on 2026-11-21:
 
 - Both BIGs up; each sink got every SDU of its BIS.
 - A refused LE Create BIG for either broadcast ends the other and removes
@@ -1644,7 +1591,7 @@ hold the LE keys of classic devices (issue #86).
     service that has the address or name of a classic device from the scan or
     `devices.txt`. Earbuds whose LE Audio is off still advertise over LE for
     their app.
-  - Emulator scan case: `le-audio` (`run_test.py --scan le-audio`).
+  - Emulator scan case: `le-audio` (`bluecaster-emu-test scan/le-audio`).
 - **Devices and profiles.** A dual-mode device has two entries (classic and
   LE Audio, same address) in the core. An LE scan never marks a classic
   entry.
@@ -1676,7 +1623,7 @@ hold the LE keys of classic devices (issue #86).
     still saved.
   - The log has one `LE pairing: BR/EDR link key ...` line per bonding,
     without an address.
-  - Emulator cases: `run_test.py --le-pairing` (one dual-mode sink, LE then
+  - Emulator cases: `bluecaster-emu-test "le-pairing/*"` (one dual-mode sink, LE then
     classic runs; the sink authenticates only with the key it derived).
 - **Conversational contexts.** With the microphone, the sink ASEs name the
   source contexts alone (Conversational), not Media | Conversational: EarFun

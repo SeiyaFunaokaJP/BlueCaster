@@ -79,7 +79,8 @@ fn update(cx: &mut App) {
     }
 }
 
-// The item itself needs the application's main thread: ui_smoke.py
+// The item itself needs the application's main thread, so the suite
+// "window" of bluecaster-emu-test tests it
 #[cfg(test)]
 mod tests {
     use gpui_kit::TestAppContext;

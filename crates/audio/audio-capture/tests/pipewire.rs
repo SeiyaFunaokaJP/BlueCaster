@@ -1,7 +1,7 @@
 //! The Linux capture and device functions against a running PipeWire, in a
 //! session of their own:
 //!
-//! `python tools/emu/pipewire_session.py cargo test -p audio-capture --test pipewire`
+//! `bluecaster-emu-pipewire cargo test -p audio-capture --test pipewire`
 //!
 //! Outside such a session the tests pass without doing anything: they change
 //! the default device and end PipeWire.
@@ -38,7 +38,7 @@ const WAIT: Duration = Duration::from_secs(15);
 fn session() -> Option<MutexGuard<'static, ()>> {
     static ONE: Mutex<()> = Mutex::new(());
     if std::env::var_os("BLUECASTER_PIPEWIRE_SESSION").is_none() {
-        eprintln!("skipped: not in a session of tools/emu/pipewire_session.py");
+        eprintln!("skipped: not in a session of bluecaster-emu-pipewire");
         return None;
     }
     Some(ONE.lock().unwrap_or_else(|e| e.into_inner()))

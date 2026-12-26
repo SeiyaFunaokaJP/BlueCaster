@@ -215,9 +215,7 @@ pub fn stream(stage: &Stage, check: &StreamCheck, outcome: &mut Outcome) {
             or_none(received.frames)
         ));
     }
-    if check.counted {
-        failures.extend(counted(&read_text(&stage.out.join("sink.log")), &received.each_packets));
-    }
+    failures.extend(counted(&read_text(&stage.out.join("sink.log")), &received.each_packets));
     let duration = check.seconds.unwrap_or(stage.options.duration);
     if sent.audio_s.unwrap_or(0.0) < 0.9 * f64::from(duration) - check.may_lose_s {
         failures.push(format!("only {} s of audio for --duration {duration}", or_none(sent.audio_s)));

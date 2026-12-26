@@ -5,15 +5,11 @@ use std::time::Duration;
 
 use super::codecs::{counterpart, strings};
 use super::{Needs, Suite};
-use crate::args::Options;
 use crate::case::{After, Case, Check, Core, ExitCheck, Plan, ScanCheck, Steps, Until};
-
-/// Behind the ports of the other suites
-const FIRST_PORT: u16 = 200;
 
 pub struct Row {
     pub name: &'static str,
-    /// Options of `emu_sink.py`
+    /// Options of the headphones (`headphones.rs`)
     pub sink: &'static [&'static str],
     /// Of `bluecaster-core`
     pub core: &'static [&'static str],
@@ -42,22 +38,17 @@ pub const ROWS: &[Row] = &[
     },
 ];
 
-pub fn suite(options: &Options) -> Suite {
+pub fn suite() -> Suite {
     Suite {
         name: "scan",
         title: "scan cases",
         one_at_a_time: false,
-        needs: Needs {
-            python: options.python_headset,
-            controllers: !options.python_headset,
-            headset: !options.python_headset,
-            ..Needs::default()
-        },
-        cases: ROWS.iter().zip(FIRST_PORT..).map(|(row, port)| case(options, row, port)).collect(),
+        needs: Needs { controllers: true, headset: true, ..Needs::default() },
+        cases: ROWS.iter().map(case).collect(),
     }
 }
 
-fn case(options: &Options, row: &Row, port: u16) -> Case {
+fn case(row: &Row) -> Case {
     let args = ["--cli", "--hci-tcp", "127.0.0.1:{port}", "--scan", SECONDS, "--hci-capture-keep", "audio"]
         .iter()
         .chain(&["--hci-capture", "{out}/bluecaster.pklg"])
@@ -77,11 +68,12 @@ fn case(options: &Options, row: &Row, port: u16) -> Case {
         exit: ExitCheck::Success,
     };
     let plan = Plan {
-        counterpart: counterpart(options, row.name, strings(&[row.sink])),
+        counterpart: counterpart(row.name, strings(&[row.sink])),
         files: Vec::new(),
         cores: vec![core],
         agent_kill: None,
+        system_sound: false,
         checks: vec![Check::Scan(row.check)],
     };
-    Case { name: row.name, folder: format!("scan-{}", row.name), port, skip: None, steps: Steps::Plan(Box::new(plan)) }
+    Case { name: row.name, folder: format!("scan-{}", row.name), skip: None, steps: Steps::Plan(Box::new(plan)) }
 }

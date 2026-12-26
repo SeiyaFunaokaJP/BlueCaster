@@ -10,7 +10,7 @@
 //! A command left without any answer would hold BTstack's command slot for
 //! good (BTstack has no command timeout once HCI is up): RSSI, AFH and every
 //! later command would stop. A controller can list a command and still never
-//! answer it (Bumble with Read Remote Version). After [`COMMAND_TIMEOUT`]
+//! answer it (one did so with Read Remote Version). After [`COMMAND_TIMEOUT`]
 //! with no Command Complete / Status of any kind, [`LinkTracker::overdue`]
 //! counts the command as unsupported for this HCI session and the app frees
 //! the slot (see `HostApp::link_command_timeout`).

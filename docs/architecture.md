@@ -154,7 +154,7 @@ On this path, the kernel's Bluetooth driver keeps the adapter and loads its firm
 - **Not supported**: Voice links. The kernel accepts the packets but does not send them to the adapter.
 - **Return**: When the socket closes, even after a crash, the kernel gives the controller back to the system, turned off. On a normal exit, BlueCaster resets the controller first. After a crash, connected headphones stay connected until the controller is turned on again.
 
-`tools/emu/hci_socket_test.py` tests this path with a virtual USB adapter in the kernel. `tools/emu/usb_voice_test.py` uses the same virtual adapter to test voice links over usbfs.
+The `hci-socket` suite of `bluecaster-emu-test` tests this path with a virtual USB adapter in the kernel. The `usb` suite uses the same virtual adapter to test voice links over usbfs.
 
 ### Choosing between the two paths (Linux)
 
@@ -259,7 +259,7 @@ Every other crate takes what it needs from the operating system through a hook o
 | `crates/stack` | `bt-engine` | The state machines of BlueCaster's own stack, without I/O, threads or a clock: HCI, ACL links, L2CAP, SDP, AVDTP source and sink, AVRCP, RFCOMM, HFP, HID host, and LE with a GATT client, pairing and ISO streams |
 | `crates/stack` | `bt-proto` | Encodes and parses the Bluetooth packets for `bt-engine`: HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. Holds no state |
 | `crates/transport` | `bt-hci` | The contract between the stack and its HCI transports: packets, USB control requests, the way back into the stack; the HCI capture (`.pklg`) |
-| `crates/transport` | `hci-transport` | HCI over USB ("H2") with `nusb` (WinUSB, IOKit on macOS, usbfs on Linux) or through BlueCaster's own Windows driver, H4 over TCP to a virtual controller (`tools/emu`), and, on Linux, HCI over the raw socket that `bluecaster-hci-open` opens. Also shares an adapter with the system's own Bluetooth stack (`shared`, experimental) |
+| `crates/transport` | `hci-transport` | HCI over USB ("H2") with `nusb` (WinUSB, IOKit on macOS, usbfs on Linux) or through BlueCaster's own Windows driver, H4 over TCP to a virtual controller (`tools/bluecaster-emu`), and, on Linux, HCI over the raw socket that `bluecaster-hci-open` opens. Also shares an adapter with the system's own Bluetooth stack (`shared`, experimental) |
 | `crates/transport` | `bt-chips` | Controller bring-up before HCI init: the chip loaders (`bringup`), firmware lookup, the chip probe and chip scripts, chip detection |
 | `crates/transport` | `hci-socket-sys` | The Linux system calls that take over a controller from the kernel's Bluetooth driver: open the socket, turn the controller off, bind. Only `bluecaster-hci-open` uses it |
 | `crates/transport` | `hci-open-proto` | The arguments the core passes to `bluecaster-hci-open`, and the helper's replies |

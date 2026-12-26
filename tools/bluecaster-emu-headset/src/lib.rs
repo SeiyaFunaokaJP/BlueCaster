@@ -17,7 +17,7 @@
 //! [`phone`] is another device: a phone that plays to BlueCaster.
 //!
 //! Written from the specifications (AVDTP 1.3, A2DP 1.3, BAP, PACS, ASCS).
-//! Only the makers' protocols are those of `tools/emu/emu_sink.py`.
+//! Only the makers' protocols have no public specification.
 
 #![forbid(unsafe_code)]
 

@@ -740,7 +740,7 @@ LE 키를 얻는 방법:
 
 - 인코더는 [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux)의 순수 Rust aptX Adaptive 인코더(MIT)입니다.
 - 업스트림은 이 인코더를 클린룸 재구현이라고 설명하며, 숫자 테이블은 합법적으로 입수한 출시 제품의 Qualcomm 바이너리와 무선 캡처에서 재구성했습니다. Qualcomm의 코드, SDK, 바이너리는 포함되어 있지 않습니다([라이선스](licenses) 참조).
-- aptX Adaptive는 단위 테스트, 업스트림의 비트 단위 일치 테스트 모음, 가상 Bluetooth 싱크(`tools/emu`)를 상대로 한 엔드투엔드 테스트를 통과했습니다.
+- aptX Adaptive는 단위 테스트, 업스트림의 비트 단위 일치 테스트 모음, 가상 Bluetooth 싱크(`tools/bluecaster-emu-test`)를 상대로 한 엔드투엔드 테스트를 통과했습니다.
 - 엔드투엔드 테스트는 RTP 헤더, 패킷 크기, 프레임 종류를 확인합니다. 공개된 디코더가 없어 오디오는 디코딩하지 않습니다.
 - 업스트림은 Linux / PipeWire에서 Bose QuietComfort Ultra(1세대)와 B&W Px7 S2e로 48 kHz 높음과 저지연이 동작한다고 보고합니다.
 
@@ -761,11 +761,11 @@ LE 키를 얻는 방법:
 | `bluecaster-core --cli` (명령줄) | ✅ (실제 하드웨어에서는 아직 미확인) | ✅ | 실험적, 아직 릴리스 없음([Linux](setup#linux) 참조) |
 | [소스에서 빌드](building) | ✅ (Rust, Visual Studio 2022 이상) | ✅ (Rust, Visual Studio 2022 이상) | 명령줄 프로그램만([Linux에서 빌드하기](building#linux) 참조) |
 | `bluecaster_decode` (스트림 검사 도구) | ✅ | ✅ | ✅ |
-| 엔드투엔드 테스트 `tools/emu/run_test.py` | ✅ | ✅ | ✅ (일부 테스트에는 Windows 필요) |
-| 가상 어댑터 `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
+| 엔드투엔드 테스트 `tools/bluecaster-emu-test` | ✅ | ✅ | ✅ (일부 테스트에는 Windows 필요) |
+| 가상 어댑터 `bluecaster-emu --controller vhci` | ❌ | ❌ | ✅ |
 | [측정용 수신기](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
 
-- Linux 도구에는 Python 3.11 이상이 필요합니다(Ubuntu 26.04에서 확인).
+- 측정용 수신기에는 Python 3.11 이상이 필요합니다(Ubuntu 26.04에서 확인).
 - `setup.sh`는 Ubuntu / Debian용입니다. 다른 배포판에서는 패키지를 직접 설치해야 합니다.
 - macOS용 릴리스는 아직 없습니다. 앱을 소스에서 직접 빌드할 수 있습니다([빌드](building#macos) 참조).
 
@@ -784,7 +784,7 @@ LE 키를 얻는 방법:
 | 장비 | 구성 | 코덱 | 결과 |
 |:--|:--|:--|:--|
 | 측정용 수신기 [`tools/linux_sink`](#receiver) | TP-Link UB500 → Ubuntu 26.04 (Intel AX201), 실제 무선 | SBC, AAC, aptX, aptX HD, aptX LL, LDAC | ✅ 손실 없이 수신 |
-| 가상 링크 `tools/emu` (Bumble) | 무선 없음 | 모든 코덱과 LE Audio | ✅ 엔드투엔드 테스트 통과 |
+| 가상 링크 `tools/bluecaster-emu` | 무선 없음 | 모든 코덱과 LE Audio | ✅ 엔드투엔드 테스트 통과 |
 
 ## 전체 옵션 {#all-options}
 

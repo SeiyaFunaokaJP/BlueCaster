@@ -7,6 +7,7 @@
 //!   files, `central.rs` those of the PC's side
 //! - `peer.rs`: the roles, and what happens to them
 //! - `keys.rs`, `reports.rs`, `obex.rs`, `inbox.rs`, `broker.rs`: no Bluetooth
+//! - `usb.rs`: a real adapter
 //!
 //! docs/debug-peer.md describes how to use it.
 
@@ -25,6 +26,7 @@ mod obex;
 mod peer;
 mod record;
 mod reports;
+mod usb;
 
 use std::net::TcpListener;
 use std::process::ExitCode;
@@ -95,6 +97,7 @@ fn run(args: Args) -> Result<(), String> {
     let link = match &args.link {
         Link::Tcp(address) => transport::tcp(address),
         Link::UsbIp(address) => usbip::attach(address),
+        Link::Usb(choice) => usb::open(*choice),
     };
     let link = link.map_err(|e| format!("{}: {e}", args.transport))?;
     let config = Config {
@@ -126,6 +129,6 @@ fn run(args: Args) -> Result<(), String> {
     let _ = wait.recv();
     // The answer to "quit" still has to go out
     std::thread::sleep(Duration::from_millis(100));
-    runtime.end_capture();
+    runtime.close();
     Ok(())
 }

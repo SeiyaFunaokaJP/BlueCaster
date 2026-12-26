@@ -15,8 +15,7 @@ ends with commands:
 - The **stand-in for Windows** replaces Windows' Bluetooth stack. It finds the
   device, pairs with it and uses it through BlueCaster.
 
-`bluecaster-emu-peer` plays both ends. It is written in Rust and needs no
-Python. The virtual adapters come from
+`bluecaster-emu-peer` plays both ends. The virtual adapters come from
 [`bluecaster-emu`](virtual-controller-dev.md).
 
 Both ends log every message with a timestamp. BlueCaster's broker shares the
@@ -207,7 +206,7 @@ turned on in the settings.
 
 | Option | Meaning |
 | --- | --- |
-| `--transport SPEC` | `tcp:HOST:PORT` for an adapter of `bluecaster-emu`, or `usbip:HOST:PORT` for the stand-in for Windows |
+| `--transport SPEC` | `tcp:HOST:PORT` for an adapter of `bluecaster-emu`, `usbip:HOST:PORT` for the stand-in for Windows, or `usb:ADAPTER` for a [real adapter](#using-a-real-adapter-or-a-second-pc) |
 | `--pc` | Bluetooth address of the PC under test. Commands without an `address` use it. |
 | `--name`, `--le-name` | The names other devices see, over classic Bluetooth and over LE |
 | `--pairing` | `just-works` (default), `keyboard`, or `passkey` for a keyboard on which you type a number |
@@ -219,7 +218,7 @@ turned on in the settings.
 | `--capture FILE` | Records the peer's Bluetooth traffic |
 | `--broker-trace FILE` | The file BlueCaster writes with `--shared-radio-trace`, for the `broker` command |
 
-The peer gets its Bluetooth address from the virtual adapter.
+The peer gets its Bluetooth address from the adapter.
 
 ## Commands
 
@@ -369,11 +368,14 @@ classic Bluetooth.
 
 ## Using a real adapter or a second PC
 
-`bluecaster-emu-peer` cannot open a real adapter yet. For now, use the Python peer. To add USB or serial support, implement the traits
-`Source` and `Sink` in `tools/bluecaster-emu-host/src/transport.rs`.
+With `--transport usb:0`, the peer uses the first Bluetooth adapter on USB. The
+next one is `usb:1`. You can also give the adapter's USB ID, for example
+`usb:0a12:0001`. The peer does not load firmware, so choose an adapter that
+works without a firmware file.
 
 {: .warning }
-These steps are untested.
+These steps are untested. The USB transport has only been tested with an emulated USB
+adapter on Linux.
 
 1. On the second PC, install the WinUSB driver for a spare Bluetooth adapter.
    Windows can no longer use that adapter afterwards.
@@ -386,7 +388,7 @@ These steps are untested.
 3. Start the peer on the second PC, using that PC's IP address:
 
    ```
-   tools/emu/.venv/Scripts/python.exe tools/emu/debug_peer.py --transport usb:0 --listen 192.168.1.20 --keys peer-keys.json
+   bluecaster-emu-peer --transport usb:0 --listen 192.168.1.20 --keys peer-keys.json
    ```
 
 4. Allow the control port through the second PC's firewall.
@@ -406,19 +408,6 @@ really types and clicks on the PC you are testing.
 The token stops other people on the network from sending commands. The
 connection is not encrypted, so use the peer only on a network you trust.
 
-## The Python peer
-
-`bluecaster-emu-peer` replaces `tools/emu/debug_peer.py`. The Python peer remains for comparison and for real adapters. It takes the same commands and
-runs the same scenarios, except `gamepad.json`. Set up the Python environment once with `python tools/emu/setup_env.py`. Then
-run the tests with the Python peer:
-
-```
-target/debug/bluecaster-emu-test "peer/*" --python-peer --bluecaster target/debug/bluecaster-core.exe
-```
-
-`python tools/emu/run_test.py --peer` runs the same cases, except
-`peer-gamepad`, without the Rust programs.
-
 ## Tests
 
 ```
@@ -431,9 +420,8 @@ The suite `peer` has these cases:
 
 | Case | What it checks | Needs |
 | --- | --- | --- |
-| `peer-unit` | The Python peer's own tests. For the Rust peer, use `cargo test`. | `--python-peer` |
 | `peer-push` | Files between two peers arrive unchanged | |
-| `peer-gamepad` | Every report of the gamepad arrives unchanged | the Rust peer |
+| `peer-gamepad` | Every report of the gamepad arrives unchanged | |
 | `peer-typing`, `peer-typing-le` | BlueCaster passes on exactly the input the peer sent | a debug build |
 | `peer-lights` | The keyboard lights arrive (test values from `--hid-leds`) | BlueCaster |
 | `share-typing` | A keyboard and mouse reach the stand-in for Windows, report by report | a debug build |

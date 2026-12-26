@@ -154,7 +154,7 @@ En esta ruta, el controlador Bluetooth del kernel conserva el adaptador y carga 
 - **No compatible**: Los enlaces de voz. El kernel acepta los paquetes, pero no los envía al adaptador.
 - **Devolución**: Cuando el socket se cierra, incluso tras un fallo, el kernel devuelve el controlador HCI al sistema, apagado. En una salida normal, BlueCaster restablece antes el controlador HCI. Tras un fallo, los auriculares conectados siguen conectados hasta que el controlador HCI se vuelve a encender.
 
-`tools/emu/hci_socket_test.py` prueba esta ruta con un adaptador USB virtual en el kernel. `tools/emu/usb_voice_test.py` usa el mismo adaptador virtual para probar los enlaces de voz sobre usbfs.
+El grupo de pruebas `hci-socket` de `bluecaster-emu-test` comprueba esta ruta con un adaptador USB virtual en el kernel. El grupo `usb` usa el mismo adaptador virtual para probar los enlaces de voz sobre usbfs.
 
 ### Elección entre las dos rutas (Linux) {#choosing-between-the-two-paths-linux}
 
@@ -259,7 +259,7 @@ Los demás crates obtienen lo que necesitan del sistema operativo mediante un ho
 | `crates/stack` | `bt-engine` | Las máquinas de estados de la pila propia de BlueCaster, sin E/S, hilos ni reloj: HCI, enlaces ACL, L2CAP, SDP, fuente y receptor AVDTP, AVRCP, RFCOMM, HFP, host HID y LE con un cliente GATT, emparejamiento y transmisiones ISO |
 | `crates/stack` | `bt-proto` | Codifica y analiza los paquetes Bluetooth para `bt-engine`: HCI, L2CAP, SDP, AVDTP, AVRCP, RFCOMM, HFP, ATT, SMP, RTP. No guarda ningún estado |
 | `crates/transport` | `bt-hci` | El contrato entre la pila y sus transportes HCI: paquetes, solicitudes de control USB, el camino de vuelta a la pila; la captura HCI (`.pklg`) |
-| `crates/transport` | `hci-transport` | HCI sobre USB («H2») con `nusb` (WinUSB, IOKit en macOS, usbfs en Linux) o a través del controlador de Windows propio de BlueCaster, H4 sobre TCP hacia un controlador virtual (`tools/emu`) y, en Linux, HCI sobre el socket sin procesar que abre `bluecaster-hci-open`. También comparte un adaptador con la pila Bluetooth propia del sistema (`shared`, experimental) |
+| `crates/transport` | `hci-transport` | HCI sobre USB («H2») con `nusb` (WinUSB, IOKit en macOS, usbfs en Linux) o a través del controlador de Windows propio de BlueCaster, H4 sobre TCP hacia un controlador virtual (`tools/bluecaster-emu`) y, en Linux, HCI sobre el socket sin procesar que abre `bluecaster-hci-open`. También comparte un adaptador con la pila Bluetooth propia del sistema (`shared`, experimental) |
 | `crates/transport` | `bt-chips` | La puesta en marcha del controlador antes de iniciar HCI: los cargadores de chips (`bringup`), la búsqueda del firmware, la lectura de datos del chip y los scripts de chip, la detección de chips |
 | `crates/transport` | `hci-socket-sys` | Las llamadas al sistema de Linux que toman un controlador HCI del controlador Bluetooth del kernel: abrir el socket, apagar el controlador HCI, enlazar. Solo lo usa `bluecaster-hci-open` |
 | `crates/transport` | `hci-open-proto` | Los argumentos que el núcleo pasa a `bluecaster-hci-open` y las respuestas del programa auxiliar |

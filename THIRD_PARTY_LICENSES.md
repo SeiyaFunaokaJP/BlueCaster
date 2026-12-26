@@ -677,44 +677,39 @@ notices) apply, in the same way as for `bluecaster-core.exe`.
 
 ---
 
-## 15. Test environment: tools/emu and tools/linux_sink (Python)
+## 15. Test tools: tools/linux_sink and tools/lea_probe (Python)
 
-`tools/emu/` runs `bluecaster-core.exe --cli` against a virtual Bluetooth sink, and
 `tools/linux_sink/` is a measuring A2DP receiver run on a second PC (see
-[docs/building.md](docs/building.md) and [docs/usage.md](docs/usage.md)).
-Both are test tooling only:
+[docs/usage.md](docs/usage.md)), and `tools/lea_probe/` logs what a source of
+LE Audio asks of a headset. Both are test tooling only:
 
 - **Nothing from them is linked into or shipped with the BlueCaster programs** or
-  the release. BlueCaster only talks to them over the network: to the virtual
-  controller over TCP (development CLI option `--hci-tcp`) and to the
-  receiver's statistics over TCP / UDP (JSON).
-- `tools/linux_sink/requirements.txt` (installed by `setup.sh`) holds the same pinned set for
-  `tools/linux_sink/.venv` (git-ignored; verified: `pip freeze` of it equals
-  the pinned set, Bumble 0.0.234 on Python 3.14 / Linux). On Linux,
-  `bluecaster_sink.py` also loads the distribution's libsbc, libfreeaptx and
-  libfdk-aac at run time if installed (ctypes, see below); they are not part
-  of this repository.
-- The packages are **not included in this repository**. `setup_env.py`
-  downloads them from PyPI into `tools/emu/.venv` (git-ignored), at the exact
-  versions pinned in `tools/emu/requirements.txt`. Their licenses apply to
-  that local environment.
-- The repository's own tools/emu and tools/linux_sink scripts are
-  `Apache-2.0 OR MIT` (§13). `emu_sink.py` and `emu_vhci.py` subclass Bumble's `Controller`, and
-  `bluecaster_sink.py` uses Bumble's API, without copying Bumble code.
+  the release. BlueCaster only reads the receiver's statistics over TCP / UDP
+  (JSON).
+- The packages are **not included in this repository**. pip downloads them from
+  PyPI into a local environment (`.venv`, git-ignored), at the exact versions
+  pinned in `tools/linux_sink/requirements.txt` (installed by `setup.sh`) and
+  `tools/lea_probe/requirements.txt`, which hold the same set. Their licenses
+  apply to that local environment.
+- On Linux, `bluecaster_sink.py` also loads the distribution's libsbc,
+  libfreeaptx and libfdk-aac at run time if installed (ctypes, see below); they
+  are not part of this repository.
+- The scripts of both tools are `Apache-2.0 OR MIT` (§13). They use Bumble's
+  API, without copying Bumble code.
 
-This is the complete set that `setup_env.py` installs (`pip freeze` of
-`tools/emu/.venv` equals `requirements.txt`). It follows Bumble 0.0.234's own
-`Requires-Dist`; later Bumble versions have different dependencies.
+This is the complete pinned set (verified: `pip freeze` of
+`tools/linux_sink/.venv` equals it, on Python 3.14 / Linux). It follows Bumble
+0.0.234's own `Requires-Dist`; later Bumble versions have different dependencies.
 
 | Package | Pinned version | License (SPDX) | Determined from | Required by |
 |---------|----------------|----------------|-----------------|-------------|
-| [Bumble](https://github.com/google/bumble) | 0.0.234 | Apache-2.0 | metadata `License-Expression`; Apache License 2.0 text in the wheel; sources state "Copyright Google LLC" | tools/emu (virtual controllers, link, A2DP sink), tools/linux_sink (host stack, A2DP sink) |
+| [Bumble](https://github.com/google/bumble) | 0.0.234 | Apache-2.0 | metadata `License-Expression`; Apache License 2.0 text in the wheel; sources state "Copyright Google LLC" | tools/linux_sink (host stack, A2DP sink), tools/lea_probe (host stack, GATT server) |
 | cffi | 2.1.1 | MIT-0; its extension module statically contains **libffi** (MIT) \*\*\* | metadata `License-Expression`; libffi symbols defined in `_cffi_backend` (Linux `nm -D`: `T ffi_...`; Windows: libffi strings) | cryptography |
 | click | 8.5.0 | BSD-3-Clause | metadata `License-Expression` | Bumble |
 | cryptography | 50.0.1 | Apache-2.0 OR BSD-3-Clause; its Rust extension statically contains **OpenSSL 4.0.2** (Apache-2.0, as all OpenSSL since 3.0) \*\*\* | metadata `License-Expression`; OpenSSL version string in `_rust.pyd` (Windows) and `_rust.abi3.so` (Linux) | Bumble |
 | importlib_resources | 7.1.0 | Apache-2.0 | metadata `License-Expression` | libusb-package |
-| libusb-package | 1.0.26.4 | Apache-2.0 (Python code); the bundled `libusb-1.0.dll` (Windows) / `libusb-1.0.so` (Linux) is LGPL-2.1 per the package ("licensed with LGPLv2.1"; upstream libusb sources say version 2.1 or later) | metadata `License: Apache 2.0`; Apache LICENSE file in the wheel; "License" section of the package description | Bumble (USB transport, not used by tools/emu) |
-| libusb1 | 3.4.0 | LGPL-2.1-or-later | metadata `License-Expression`; COPYING / COPYING.LESSER in the wheel | Bumble (USB transport, not used by tools/emu) |
+| libusb-package | 1.0.26.4 | Apache-2.0 (Python code); the bundled `libusb-1.0.dll` (Windows) / `libusb-1.0.so` (Linux) is LGPL-2.1 per the package ("licensed with LGPLv2.1"; upstream libusb sources say version 2.1 or later) | metadata `License: Apache 2.0`; Apache LICENSE file in the wheel; "License" section of the package description | Bumble (USB transport) |
+| libusb1 | 3.4.0 | LGPL-2.1-or-later | metadata `License-Expression`; COPYING / COPYING.LESSER in the wheel | Bumble (USB transport) |
 | platformdirs | 4.11.12 | MIT | metadata `License-Expression` | Bumble |
 | prompt_toolkit | 3.0.53 | BSD-3-Clause \* | LICENSE file in the wheel (metadata: classifier "BSD License" only) | Bumble |
 | pycparser | 3.0 | BSD-3-Clause | metadata `License-Expression` | cffi |
@@ -736,7 +731,7 @@ LICENSE.txt is BSD-3-Clause.
 
 \*\*\* Statically linked into the wheel's binary by its upstream build; the
 wheel ships no license text of the bundled library. Checked in both the
-Windows (tools/emu) and the Linux (tools/linux_sink) wheels of the pinned
+Windows and the Linux wheels of the pinned
 versions.
 
 #### Libraries tools/linux_sink loads at run time
@@ -1020,8 +1015,8 @@ where the original has one, and `src/bt_hci_iso.c` states what was changed
 ## 23. SpanDSP G.722 encoder (ported to Rust)
 
 - **Source**: `g722_encode.c` of SpanDSP (revision 1.14, 2006), ported to Rust in
-  `crates/codecs/codec-g722/src/lib.rs`. `tools/emu/g722.py` is a decoder written
-  after the same code, for the emulator checks only.
+  `crates/codecs/codec-g722/src/lib.rs`. `tools/bluecaster-emu-test/src/g722.rs`
+  is a decoder written after the same code, for the emulator checks only.
 - **License**: Public domain. The file's header says: "I place my own
   contributions to this code in the public domain for the benefit of all
   mankind". It is based on a G.722 codec of Carnegie Mellon University

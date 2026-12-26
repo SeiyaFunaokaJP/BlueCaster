@@ -1,6 +1,6 @@
 """Tests of bluecaster_sink's codec handling, without Bluetooth hardware.
 
-    .venv/bin/python -m unittest test_bluecaster_sink   (or tools/emu's environment)
+    .venv/bin/python -m unittest test_bluecaster_sink
 
 Packets are built the way BlueCaster sends them (crates/codecs/codec). The
 decoder tests run only where the library is installed (libopus0 for Opus).

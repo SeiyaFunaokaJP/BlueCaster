@@ -22,7 +22,6 @@ pub fn suite() -> Suite {
         name,
         folder: name.to_string(),
         // Its programs choose their own
-        port: 0,
         skip: None,
         steps: Steps::HearingAid(case),
     };

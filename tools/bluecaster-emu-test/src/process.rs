@@ -26,6 +26,12 @@ pub struct Command {
     pub args: Vec<OsString>,
     pub env: BTreeMap<String, OsString>,
     pub folder: Option<PathBuf>,
+    /// The runner's variables that begin with one of these are left out
+    without: Vec<&'static str>,
+    /// Or all of them
+    only_env: bool,
+    /// Whom it runs as, if not as the runner
+    user: Option<u32>,
 }
 
 impl Command {
@@ -48,13 +54,47 @@ impl Command {
         self
     }
 
+    /// Without the runner's own variables that begin with one of these
+    pub fn without(mut self, beginnings: &[&'static str]) -> Command {
+        self.without.extend(beginnings);
+        self
+    }
+
+    /// Without any of the runner's own variables
+    pub fn only_env(mut self) -> Command {
+        self.only_env = true;
+        self
+    }
+
+    /// As another user, which takes root's rights
+    pub fn user(mut self, id: u32) -> Command {
+        self.user = Some(id);
+        self
+    }
+
     fn std(&self) -> std::process::Command {
         let mut command = std::process::Command::new(&self.program);
+        for (name, _) in std::env::vars_os() {
+            if self.without.iter().any(|start| name.to_string_lossy().starts_with(start)) {
+                command.env_remove(name);
+            }
+        }
+        if self.only_env {
+            command.env_clear();
+        }
+        if let Some(user) = self.user {
+            os::as_user(&mut command, user);
+        }
         command.args(&self.args).envs(&self.env).stdin(Stdio::null());
         if let Some(folder) = &self.folder {
             command.current_dir(folder);
         }
         command
+    }
+
+    /// Runs it to its end, with the runner's own output
+    pub fn status(&self) -> Result<ExitStatus, String> {
+        self.std().status().map_err(|e| self.failed(e))
     }
 
     fn failed(&self, e: io::Error) -> String {
@@ -113,10 +153,24 @@ impl Programs {
 
     /// Starts a program with its output in a file
     pub fn start(&self, command: &Command, log: &Path) -> Result<Running, String> {
-        let log = File::create(log).map_err(|e| format!("{}: {e}", log.display()))?;
+        self.start_in(command, File::create(log).map_err(|e| format!("{}: {e}", log.display()))?)
+    }
+
+    /// The same with an open file
+    pub fn start_in(&self, command: &Command, log: File) -> Result<Running, String> {
         let copy = log.try_clone().map_err(|e| command.failed(e))?;
         let mut std = command.std();
         let child = self.group.spawn(std.stdout(log).stderr(copy), Priority::Normal).map_err(|e| command.failed(e))?;
+        Ok(Running { child })
+    }
+
+    /// Starts a program on a terminal
+    #[cfg(target_os = "linux")]
+    pub fn start_on(&self, command: &Command, terminal: File) -> Result<Running, String> {
+        let copy = || terminal.try_clone().map_err(|e| command.failed(e));
+        let mut std = command.std();
+        std.stdin(copy()?).stdout(copy()?).stderr(copy()?);
+        let child = self.group.spawn(&mut std, Priority::Normal).map_err(|e| command.failed(e))?;
         Ok(Running { child })
     }
 
@@ -168,6 +222,11 @@ impl Programs {
         self.group.left()
     }
 
+    /// Ends everything at once
+    pub fn kill(&self) {
+        self.group.kill_all();
+    }
+
     /// Once every program of the case was stopped: ends what they left
     /// behind, and says what that was
     pub fn end(&self) -> Vec<String> {
@@ -183,10 +242,8 @@ impl Programs {
     }
 }
 
-/// The program, or the script it runs
 fn name_of(command: &Command) -> String {
-    let script = command.args.iter().map(Path::new).find(|a| a.extension().is_some_and(|e| e == "py"));
-    let path = script.unwrap_or(&command.program);
+    let path = &command.program;
     path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
 }
 

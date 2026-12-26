@@ -46,7 +46,6 @@ pub fn suite() -> Suite {
         name,
         folder: name.to_string(),
         // Its programs choose their own
-        port: 0,
         skip: needs_windows(case.helper.then_some("--hid-helper-record").into_iter()).or(needs_btstack()),
         steps: Steps::Hid(case),
     };

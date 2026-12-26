@@ -5,8 +5,7 @@
 //! the last byte, which is always 0.
 //!
 //! They come from `cargo run -p voice-link --example emu_voice_frames`. Its
-//! test `emu_frames.rs` checks that they decode to the tone, and that the
-//! Python emulator has the same.
+//! test `emu_frames.rs` checks that they decode to the tone.
 
 /// 120 samples at 16 kHz each
 pub const MSBC: [&str; 4] = [

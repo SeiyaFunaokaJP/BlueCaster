@@ -125,7 +125,7 @@ def endpoints(codecs):
 
 def endpoint_capabilities(codec, sbc_max_bitpool, sbc_xq=True):
     """(A2DP codec type, capabilities) this sink offers: every sample rate and
-    channel mode a typical high-end headset offers (as tools/emu/emu_sink.py).
+    channel mode a typical high-end headset offers (as bluecaster-emu-headset).
     The SBC endpoint allows dual channel (SBC XQ) only with sbc_xq."""
     aptx_freq_ch = 0x32  # 44.1 kHz (0x20) | 48 kHz (0x10), stereo (0x02)
     # 16 / 32 / 44.1 / 48 kHz; mono 0x08, dual channel 0x04, stereo 0x02, joint 0x01

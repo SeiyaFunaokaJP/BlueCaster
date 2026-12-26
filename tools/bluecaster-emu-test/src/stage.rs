@@ -1,6 +1,5 @@
 //! Runs one case: starts the devices and the cores, waits, stops them.
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -9,15 +8,14 @@ use bluecaster_emu_headset::description::Description;
 
 use crate::args::Options;
 use crate::case::{After, AgentKill, Case, Core, Counterpart, ExitCheck, Headset, Plan, Steps, Until};
+use crate::pipewire::{SPEAKERS, Session};
 use crate::process::{Command, Exit, Programs, Running, kill, wait_for};
-use crate::runner::Console;
 use crate::{
     BLUECASTER_ADDRESS, auracast, checks, clients, hearing_aid, hid, le_audio, le_pairing, multi, peer, read_text,
-    regex, sink, voice,
+    regex, sink, suites, system, voice, window,
 };
 
-/// How long an emulated device may take to start. A cold start of the Python
-/// ones takes seconds
+/// How long an emulated device may take to start
 pub const DEVICE_START: Duration = Duration::from_secs(30);
 /// How long the agent that is to be killed may take to start
 pub const AGENT_START: Duration = Duration::from_secs(60);
@@ -42,13 +40,11 @@ pub struct Stage<'a> {
     pub options: &'a Options,
     pub out: PathBuf,
     pub programs: Programs,
-    ports: RefCell<Vec<u16>>,
-    console: &'a Console,
 }
 
 impl<'a> Stage<'a> {
     /// With an empty output folder
-    pub fn new(options: &'a Options, folder: &str, console: &'a Console) -> Result<Stage<'a>, String> {
+    pub fn new(options: &'a Options, folder: &str) -> Result<Stage<'a>, String> {
         let out = options.out.join(folder);
         let _ = std::fs::remove_dir_all(&out);
         let failed = |e| format!("{}: {e}", out.display());
@@ -58,37 +54,12 @@ impl<'a> Stage<'a> {
         if std::fs::read_dir(&out).map_err(failed)?.next().is_some() {
             return Err(format!("{}: cannot be emptied, a file in it may be open", out.display()));
         }
-        Stage::over(options, out, console)
+        Stage::over(options, out)
     }
 
     /// Over the output of a case that ran before
-    pub fn over(options: &'a Options, out: PathBuf, console: &'a Console) -> Result<Stage<'a>, String> {
-        Ok(Stage { options, out, programs: Programs::new()?, ports: RefCell::default(), console })
-    }
-
-    /// `port`, or the next free one: another program may have it
-    pub fn free_port(&self, port: u16) -> Result<u16, String> {
-        let free = crate::runner::take_port(port)
-            .ok_or_else(|| format!("no free TCP port from {port} to {}", port + crate::runner::PORTS_TRIED - 1))?;
-        self.ports.borrow_mut().push(free);
-        if free != port {
-            self.console.say(&format!("    port {port} is in use, the sink takes {free}"));
-        }
-        Ok(free)
-    }
-
-    /// Starts an emulated device in Python. It serves BlueCaster's adapter on
-    /// `port`
-    pub fn python(&self, script: &str, name: &str, port: u16, args: &[String]) -> Result<(Running, String), String> {
-        let command = Command::new(&self.options.python)
-            .args(["-u".into(), self.options.python_folder.join(script)])
-            .args(["--port".to_string(), port.to_string(), "--capture".to_string()])
-            .args([self.out.join(format!("{name}.pklg"))])
-            .args(args)
-            // UTF-8 whatever the system's own encoding is
-            .env("PYTHONIOENCODING", "utf-8")
-            .env("PYTHONUTF8", "1");
-        self.programs.start_ready(&command, &self.out.join(format!("{name}.log")), DEVICE_START)
+    pub fn over(options: &'a Options, out: PathBuf) -> Result<Stage<'a>, String> {
+        Ok(Stage { options, out, programs: Programs::new()? })
     }
 
     /// Starts the debug peer on one of the virtual adapters
@@ -127,6 +98,17 @@ impl<'a> Stage<'a> {
 
     /// Starts emulated headphones on one of the virtual adapters
     pub fn headset(&self, name: &str, link: &str, control: &str, what: &Description) -> Result<Running, String> {
+        self.headset_with(name, link, control, what, &[])
+    }
+
+    fn headset_with(
+        &self,
+        name: &str,
+        link: &str,
+        control: &str,
+        what: &Description,
+        more: &[&Path],
+    ) -> Result<Running, String> {
         let file = self.out.join(format!("{name}.json"));
         let text = serde_json::to_string_pretty(what).map_err(|e| e.to_string())?;
         std::fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -134,7 +116,8 @@ impl<'a> Stage<'a> {
             .args(["--transport", link, "--control", control, "--description"])
             .args([file])
             .args(["--capture"])
-            .args([self.out.join(format!("{name}.pklg"))]);
+            .args([self.out.join(format!("{name}.pklg"))])
+            .args(more);
         Ok(self.programs.start_ready(&command, &self.out.join(format!("{name}.log")), DEVICE_START)?.0)
     }
 
@@ -142,6 +125,21 @@ impl<'a> Stage<'a> {
     /// `sink.log`. Returns the programs, the one to stop first at the front,
     /// and the adapters' ports
     pub fn headphones(&self, headset: &Headset) -> Result<(Vec<Running>, Vec<u16>), String> {
+        self.headphones_with("sink", headset, &[])
+    }
+
+    /// The same headphones as before, on new adapters: they still know
+    /// BlueCaster. `name` is that of their log and capture this time
+    pub fn headphones_again(&self, name: &str, headset: &Headset) -> Result<(Vec<Running>, Vec<u16>), String> {
+        self.headphones_with(name, headset, &[Path::new("--keys"), &self.out.join("headphones_keys.json")])
+    }
+
+    fn headphones_with(
+        &self,
+        name: &str,
+        headset: &Headset,
+        more: &[&Path],
+    ) -> Result<(Vec<Running>, Vec<u16>), String> {
         // Bluetooth LE as in any adapter of today. LE keys and link keys are
         // made from each other with Secure Connections only, and BlueCaster
         // looks at an LE side only with an adapter for LE Audio
@@ -150,36 +148,30 @@ impl<'a> Stage<'a> {
         let adapters = [(BLUECASTER_ADDRESS, headset.adapter), (headset.address, headset.own_adapter)];
         let adapters = adapters.map(|(address, own)| format!("{address} {LE_AUDIO_ADAPTER} {secure} {own}"));
         let (controllers, ports, control) = self.controlled(&adapters.each_ref().map(String::as_str))?;
-        let headset = self.headset("sink", &format!("tcp:127.0.0.1:{}", ports[1]), &control, what)?;
+        let headset = self.headset_with(name, &format!("tcp:127.0.0.1:{}", ports[1]), &control, what, more)?;
         Ok((vec![headset, controllers], ports))
     }
 
     /// Starts a core. Its log is `<name>.log`
     pub fn core(&self, name: &str, config: &Path, args: &[String], env: &[(&str, &str)]) -> Result<Running, String> {
-        let mut command =
-            Command::new(&self.options.bluecaster).args(args).env("BLUECASTER_CONFIG_DIR", config.as_os_str());
-        for (name, value) in env {
-            command = command.env(name, value);
-        }
-        self.programs.start(&command, &self.out.join(format!("{name}.log")))
+        self.programs.start(&self.core_command(config, args, env), &self.out.join(format!("{name}.log")))
     }
-}
 
-impl Drop for Stage<'_> {
-    fn drop(&mut self) {
-        crate::runner::give_back_ports(&self.ports.borrow());
+    fn core_command(&self, config: &Path, args: &[String], env: &[(&str, &str)]) -> Command {
+        let command =
+            Command::new(&self.options.bluecaster).args(args).env("BLUECASTER_CONFIG_DIR", config.as_os_str());
+        env.iter().fold(command, |command, (name, value)| command.env(name, *value))
     }
 }
 
 /// Runs a case. An error is a failure of the test itself: a program that did
 /// not start, for example
-pub fn run(options: &Options, case: &Case, console: &Console) -> Outcome {
+pub fn run(options: &Options, case: &Case) -> Outcome {
     let run = || -> Result<Outcome, String> {
-        let stage = Stage::new(options, &case.folder, console)?;
-        let port = options.base_port.saturating_add(case.port);
+        let stage = Stage::new(options, &case.folder)?;
         let result = match &case.steps {
-            Steps::Plan(plan) => run_plan(&stage, port, plan),
-            Steps::Peer(case) => peer::cases::run(&stage, *case, port),
+            Steps::Plan(plan) => run_plan(&stage, plan),
+            Steps::Peer(case) => peer::cases::run(&stage, *case),
             Steps::Hid(case) => hid::run(&stage, case),
             Steps::Multi(row) => multi::run(&stage, row),
             Steps::Sink(case) => sink::run(&stage, *case),
@@ -188,6 +180,9 @@ pub fn run(options: &Options, case: &Case, console: &Console) -> Outcome {
             Steps::LeAudio(case) => le_audio::run(&stage, case),
             Steps::Auracast(case) => auracast::run(&stage, case),
             Steps::HearingAid(case) => hearing_aid::run(&stage, case),
+            Steps::Window(case) => window::run(&stage, *case),
+            Steps::System(case) => system::run(&stage, *case),
+            Steps::Stack(row) => suites::stack::run(&stage, row),
         };
         // Also after an error: nothing of the case may go on
         let left = stage.programs.end();
@@ -239,7 +234,7 @@ struct Started<'p> {
     exit: Option<Exit>,
 }
 
-fn run_plan(stage: &Stage, port: u16, plan: &Plan) -> Result<Outcome, String> {
+fn run_plan(stage: &Stage, plan: &Plan) -> Result<Outcome, String> {
     let mut outcome = Outcome::default();
     for (path, content) in &plan.files {
         let path = stage.out.join(path);
@@ -254,14 +249,14 @@ fn run_plan(stage: &Stage, port: u16, plan: &Plan) -> Result<Outcome, String> {
             (vec![controllers], ports)
         }
         Counterpart::Headset(headset) => stage.headphones(headset)?,
-        Counterpart::PythonSink(args) => {
-            let port = stage.free_port(port)?;
-            (vec![stage.python("emu_sink.py", "sink", port, args)?.0], vec![port])
-        }
     };
+    let session = plan.system_sound.then(|| Session::start(&stage.out)).transpose()?;
+    // Plays for longer than any case takes
+    let play = |s: &Session| s.play_test_tone(&stage.out, stage.options.duration + 60);
+    let mut player = session.as_ref().map(play).transpose()?;
     let mut cores = Vec::new();
     for core in &plan.cores {
-        let started = start(stage, plan, core, &ports, &mut cores, &mut outcome)?;
+        let started = start(stage, plan, session.as_ref(), core, &ports, &mut cores, &mut outcome)?;
         cores.push(started);
     }
     let last = cores.last().and_then(|c| c.exit).ok_or("a case needs a core that ends")?;
@@ -270,6 +265,16 @@ fn run_plan(stage: &Stage, port: u16, plan: &Plan) -> Result<Outcome, String> {
     }
     devices.iter_mut().for_each(Running::stop);
     checks::run(stage, &plan.checks, last, &mut outcome);
+    if let Some((session, player)) = session.as_ref().zip(player.as_mut()) {
+        if let Some(exit) = player.ended() {
+            outcome.failures.push(format!("the player ended early ({exit})"));
+        }
+        let default = session.default_device();
+        if default.as_deref() != Some(SPEAKERS) {
+            let name = default.unwrap_or("none".to_string());
+            outcome.failures.push(format!("the default output device is {name} afterwards"));
+        }
+    }
     Ok(outcome)
 }
 
@@ -277,6 +282,7 @@ fn run_plan(stage: &Stage, port: u16, plan: &Plan) -> Result<Outcome, String> {
 fn start<'p>(
     stage: &Stage,
     plan: &Plan,
+    session: Option<&Session>,
     core: &'p Core,
     ports: &[u16],
     before: &mut [Started],
@@ -298,8 +304,10 @@ fn start<'p>(
     if let Some(folder) = &socket_folder {
         env.push(("XDG_RUNTIME_DIR", folder));
     }
-    let mut running = stage.core(core.name, &stage.out.join(core.config), &args, &env)?;
+    let command = stage.core_command(&stage.out.join(core.config), &args, &env);
+    let command = session.map_or(command.clone(), |s| s.command(command));
     let log = stage.out.join(format!("{}.log", core.name));
+    let mut running = stage.programs.start(&command, &log)?;
     let over = AtomicBool::new(false);
     let exit = match core.until {
         Until::Says(text, limit) => {
@@ -407,7 +415,7 @@ mod tests {
 
         let out = std::env::temp_dir().join(format!("bc-emu-test-stale-{}", std::process::id()));
         let options = Options { out: out.clone(), ..Options::default() };
-        let new = || Stage::new(&options, "case", &Console::buffered()).map(|_| ());
+        let new = || Stage::new(&options, "case").map(|_| ());
         assert_eq!(new(), Ok(()));
         let file = out.join("case").join("sink-out.wav");
         std::fs::write(&file, "old").expect("written");

@@ -417,7 +417,7 @@ mod tests {
     use super::*;
     use crate::defs::*;
 
-    /// The PAC record of the emulator's sinks (tools/emu/le_audio/bap.py):
+    /// The PAC record of the emulator's sinks:
     /// LC3 16/24/32/48 kHz, 7.5 + 10 ms, `channels`, 26-155 octets, 1 frame
     pub(crate) fn emu_pac(channels: u8) -> Vec<u8> {
         let mut caps = Vec::new();

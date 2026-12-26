@@ -1,6 +1,6 @@
-//! The headphones of a case, as `bluecaster-emu-headset` takes them. While
-//! `emu_sink.py` exists, the table of cases has its options, and this turns
-//! them into a description.
+//! The headphones of a case, as `bluecaster-emu-headset` takes them. The
+//! tables of cases name them by short options, and this turns those into a
+//! description.
 
 use bluecaster_emu_headset::codecs::Codec;
 use bluecaster_emu_headset::description::{
@@ -232,7 +232,7 @@ fn pairing_option(d: &mut Description, option: &str, values: &[&str]) -> Result<
     Ok(true)
 }
 
-/// Describes the headphones that these options of `emu_sink.py` stand for.
+/// Describes the headphones that these options stand for.
 /// An option it does not know is an error: nothing is left out silently
 pub fn describe(args: &[String]) -> Result<Description, String> {
     let options = options(args)?;
@@ -250,7 +250,7 @@ pub fn describe(args: &[String]) -> Result<Description, String> {
         } else if *option == "--ctkd" {
             d.le_keys = Some(LeKeys::default());
         } else if *option == "--le-link-key" {
-            // Bumble makes LE keys over BR/EDR unless it is told not to
+            // These headphones make LE keys over BR/EDR, too
             d.le_keys = Some(LeKeys { public_identity: true, ..LeKeys::default() });
             d.le_pairing = Some(LePairing::default());
         }
@@ -259,9 +259,9 @@ pub fn describe(args: &[String]) -> Result<Description, String> {
         match (*option, &values[..], &mut d.le_keys) {
             ("--huawei" | "--oppo" | "--vivo" | "--sony" | "--nothing" | "--soundcore", [_], _) => {}
             ("--earfun" | "--airpods", [_], _) | ("--ctkd", [], _) => {}
-            // How much the Python program tells; that BlueCaster's adapter has
-            // LE and both have Secure Simple Pairing, as always here; and the
-            // address, which the adapter has
+            // Nothing to describe: the log is always the same, both adapters
+            // have LE and Secure Simple Pairing, and the address is the
+            // adapter's
             ("--log-level" | "--sink-address", [_], _) | ("--dual-mode" | "--ssp-host", [], _) => {}
             ("--delay-report", [ms], _) => d.delay_report = Some(ms.parse().map_err(|_| format!("{ms}: no delay"))?),
             ("--no-eir-name", [], _) => d.hides_name = true,

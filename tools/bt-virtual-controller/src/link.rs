@@ -141,6 +141,17 @@ impl Link {
         self.notes.drain(..)
     }
 
+    /// Ends the BR/EDR link of two controllers the way a lost radio link can
+    /// end: the peer's host hears that the other side ended it, and the host
+    /// of `id` hears nothing. False: there is no such link
+    pub fn end_unnoticed_by(&mut self, id: ControllerId, peer: BdAddr) -> bool {
+        let Some(other) = self.find(peer).filter(|_| self.controllers[id.0].miss_the_end(peer)) else { return false };
+        let own = self.controllers[id.0].address();
+        self.controllers[other].drop_link(own, crate::codes::error::REMOTE_USER_TERMINATED);
+        self.carry();
+        true
+    }
+
     // --- Faults
 
     pub fn install(&mut self, id: ControllerId, rule: Rule) -> FaultId {

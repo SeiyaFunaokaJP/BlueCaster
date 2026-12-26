@@ -740,7 +740,7 @@ LE 金鑰的來源：
 
 - 編碼器是 [AKS-Logic/aptx-adaptive-linux](https://github.com/AKS-Logic/aptx-adaptive-linux) 以純 Rust 撰寫的 aptX Adaptive 編碼器（MIT）。
 - 上游說明它是無塵室（clean-room）重新實作，其數值表格是從合法取得的 Qualcomm 出貨二進位檔與空中擷取資料重建而來。其中不含任何 Qualcomm 的程式碼、SDK 或二進位檔（請參閱 [授權](licenses)）。
-- aptX Adaptive 通過了單元測試、上游的位元完全一致測試套件，以及針對虛擬藍牙接收端的端對端測試（`tools/emu`）。
+- aptX Adaptive 通過了單元測試、上游的位元完全一致測試套件，以及針對虛擬藍牙接收端的端對端測試（`tools/bluecaster-emu-test`）。
 - 端對端測試會檢查 RTP 標頭、封包大小與訊框類型。由於沒有開放的解碼器，因此不會解碼音訊。
 - 上游回報在 Linux / PipeWire 上搭配 Bose QuietComfort Ultra（第 1 代）與 B&W Px7 S2e，以 48 kHz 的高與低延遲模式都能正常運作。
 
@@ -761,11 +761,11 @@ LE 金鑰的來源：
 | `bluecaster-core --cli`（命令列） | ✅（尚未在實機上試過） | ✅ | 實驗性，尚未發行（請參閱 [Linux](setup#linux)） |
 | [從原始碼建置](building) | ✅（Rust、Visual Studio 2022 以上） | ✅（Rust、Visual Studio 2022 以上） | 僅命令列程式（請參閱 [在 Linux 上建置](building#linux)） |
 | `bluecaster_decode`（串流檢查工具） | ✅ | ✅ | ✅ |
-| 端對端測試 `tools/emu/run_test.py` | ✅ | ✅ | ✅（部分測試需要 Windows） |
-| 虛擬介面卡 `tools/emu/emu_vhci.py` | ❌ | ❌ | ✅ |
+| 端對端測試 `tools/bluecaster-emu-test` | ✅ | ✅ | ✅（部分測試需要 Windows） |
+| 虛擬介面卡 `bluecaster-emu --controller vhci` | ❌ | ❌ | ✅ |
 | [測量用接收器](#receiver) `tools/linux_sink` | ❌ | ❌ | ✅ |
 
-- Linux 工具需要 Python 3.11 以上（已在 Ubuntu 26.04 驗證）。
+- 測量用接收器需要 Python 3.11 以上（已在 Ubuntu 26.04 驗證）。
 - `setup.sh` 適用於 Ubuntu / Debian。其他發行版需手動安裝套件。
 - macOS 版尚未發行。您可以從原始碼建置應用程式（請參閱[建置](building#macos)）。
 
@@ -784,7 +784,7 @@ LE 金鑰的來源：
 | 項目 | 配置 | 編解碼器 | 結果 |
 |:--|:--|:--|:--|
 | 測量用接收器 [`tools/linux_sink`](#receiver) | TP-Link UB500 → Ubuntu 26.04（Intel AX201），透過無線傳輸 | SBC、AAC、aptX、aptX HD、aptX LL、LDAC | ✅ 接收無遺失 |
-| 虛擬連結 `tools/emu`（Bumble） | 無無線電 | 所有編解碼器，以及 LE Audio | ✅ 端對端測試通過 |
+| 虛擬連結 `tools/bluecaster-emu` | 無無線電 | 所有編解碼器，以及 LE Audio | ✅ 端對端測試通過 |
 
 ## 所有選項 {#all-options}
 

@@ -610,7 +610,7 @@ type SharedRadioEmu = (Option<u16>, Option<std::path::PathBuf>);
 /// A controller the command line names in place of a USB adapter
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NamedController {
-    /// `--hci-tcp`: a virtual one, H4 over TCP to "host:port" (tools/emu)
+    /// `--hci-tcp`: a virtual one, H4 over TCP to "host:port" (bluecaster-emu)
     Tcp(String),
     /// `--hci-socket`: a real one of the system's own driver, "hci0" (Linux)
     System(String),
@@ -1391,7 +1391,7 @@ impl Inner {
         }
     }
 
-    /// The adapter is a virtual one (--hci-tcp, tools/emu)
+    /// The adapter is a virtual one (--hci-tcp, bluecaster-emu)
     pub(crate) fn emulated(&self) -> bool {
         self.opts.emulated()
     }
