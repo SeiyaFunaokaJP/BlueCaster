@@ -2296,6 +2296,11 @@ fn battery_low() -> u8 {
     20
 }
 
+/// The Auracast volume ceiling starts low, as a safety cap
+fn auracast_volume_limit() -> Option<u8> {
+    Some(20)
+}
+
 fn away_reconnect_repeat() -> String {
     "repeat".into()
 }
@@ -2500,6 +2505,12 @@ pub struct DevDebug {
     /// level put back; off: they set its own volume
     #[serde(default)]
     pub auracast_sync_master_volume: bool,
+    /// Auracast: a safety ceiling the broadcast's overall volume never
+    /// passes (a percentage, 0..=100), every Auracast mode; None: no
+    /// ceiling. Always in force; starts at 20 %.
+    #[ts(optional = nullable)]
+    #[serde(default = "auracast_volume_limit")]
+    pub auracast_volume_limit: Option<u8>,
     /// LE Audio jitter buffer: frames over the prefill base at the
     /// start (0..=7); None: the default (3)
     #[ts(optional = nullable)]

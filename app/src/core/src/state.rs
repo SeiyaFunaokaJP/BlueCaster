@@ -984,6 +984,7 @@ fn to_ipc_settings(s: &CoreSettings) -> Settings {
             auracast_wait_channels: s.dev_debug.auracast_wait_channels.clone(),
             auracast_set_volume_apart: s.dev_debug.auracast_set_volume_apart,
             auracast_sync_master_volume: s.dev_debug.auracast_sync_master_volume,
+            auracast_volume_limit: s.dev_debug.auracast_volume_limit,
             le_buffer_margin: s.dev_debug.le_buffer_margin,
             le_buffer_trim: s.dev_debug.le_buffer_trim,
             le_send_lead: s.dev_debug.le_send_lead,
@@ -1098,6 +1099,7 @@ fn stream_only_dev(base: &CoreSettings, mut m: CoreSettings) -> CoreSettings {
     d.auracast_wait_channels = b.auracast_wait_channels.clone();
     d.auracast_set_volume_apart = b.auracast_set_volume_apart;
     d.auracast_sync_master_volume = b.auracast_sync_master_volume;
+    d.auracast_volume_limit = b.auracast_volume_limit;
     d.le_buffer_margin = b.le_buffer_margin;
     d.le_buffer_trim = b.le_buffer_trim;
     d.le_send_lead = b.le_send_lead;
@@ -1308,6 +1310,7 @@ fn merge_settings(base: &CoreSettings, s: &Settings) -> CoreSettings {
         auracast_wait_channels: s.dev_debug.auracast_wait_channels.clone(),
         auracast_set_volume_apart: s.dev_debug.auracast_set_volume_apart,
         auracast_sync_master_volume: s.dev_debug.auracast_sync_master_volume,
+        auracast_volume_limit: s.dev_debug.auracast_volume_limit.map(|p| p.min(100)),
         le_buffer_margin: s.dev_debug.le_buffer_margin.map(|m| m.min(7)),
         le_buffer_trim: s.dev_debug.le_buffer_trim,
         le_send_lead: s.dev_debug.le_send_lead.min(bt_api::tuning::SEND_LEAD_MAX),

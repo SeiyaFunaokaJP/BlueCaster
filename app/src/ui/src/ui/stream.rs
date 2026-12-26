@@ -408,6 +408,22 @@ impl VolumeControl {
         self.preset
     }
 
+    /// Bounds the slider's travel to `pct` % (the Auracast volume ceiling),
+    /// so its thumb cannot move past it; 100 is the whole range. The core
+    /// holds the level under the ceiling too, so a drag that would pass it is
+    /// held back whatever the slider shows.
+    pub fn set_max_percent(&mut self, pct: u32, cx: &mut Context<Self>) {
+        let hi = pct.clamp(1, 100) as f32;
+        if self.slider.read(cx).max_value() == hi {
+            return;
+        }
+        self.slider.update(cx, |s, cx| {
+            *s = SliderState::new().min(0.).max(hi).step(1.);
+            cx.notify();
+        });
+        cx.notify();
+    }
+
     /// The card's device is (no longer) the one connected
     pub fn set_off(&mut self, off: bool, cx: &mut Context<Self>) {
         if self.off != off {
