@@ -934,6 +934,19 @@ impl Stack {
         status
     }
 
+    /// Asks for a poll interval of at most `latency_us` on the link (QoS
+    /// Setup, guaranteed, `token_rate` bytes/s); answered by a Command
+    /// Status, then a QoS Setup Complete
+    pub fn cmd_qos_setup(&self, con_handle: u16, token_rate: u32, latency_us: u32) -> u8 {
+        // SAFETY: on the BTstack thread.
+        let status = unsafe { ffi::bluecaster_cmd_qos_setup(con_handle, token_rate, latency_us) };
+        tracing::debug!(
+            target: "btstack",
+            "QoS setup 0x{con_handle:04X}, {token_rate} bytes/s, latency {latency_us} us: 0x{status:02X}"
+        );
+        status
+    }
+
     /// Lets the remote put the link into sniff mode or not (role switch
     /// stays allowed); answered by a Command Complete
     pub fn cmd_allow_sniff(&self, con_handle: u16, allow: bool) -> u8 {

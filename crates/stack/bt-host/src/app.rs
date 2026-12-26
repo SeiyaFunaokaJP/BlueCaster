@@ -2498,6 +2498,12 @@ impl HostApp {
                 self.sample_controller_backlog(stack);
                 self.stats.mark_stream_start();
                 self.link.stream_started(self.media_acl);
+                // Measured on RTL8761BU; not tried on other makers' controllers
+                if self.controller_company == Some(COMPANY_ID_REALTEK)
+                    && std::env::var("BLUECASTER_SHORT_POLL").map_or(true, |v| v.trim() != "0")
+                {
+                    self.link.short_poll(self.media_acl);
+                }
                 self.send_link_reads(stack);
                 self.publish_link();
                 self.set_streaming(true);
