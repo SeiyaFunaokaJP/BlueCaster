@@ -52,7 +52,7 @@ hotkeys: { [key in string]: string },
  */
 setup_done: boolean, check_updates_on_startup: boolean, include_prereleases: boolean, 
 /**
- * Developer > alphas too, in force while developer_mode is on (an
+ * Developer > Features > alphas too, in force while developer_mode is on (an
  * older core has none: off)
  */
 include_alphas: boolean, 
@@ -114,12 +114,12 @@ volume_indicator: boolean,
  */
 mute_output: boolean, 
 /**
- * Developer > Volume Mixer (off by default): the mixer screen, the
+ * Developer > Features > Volume Mixer (off by default): the mixer screen, the
  * flyout's app list and mute_output take effect only with it on
  */
 volume_mixer: boolean, 
 /**
- * Developer > Show every audio device (off by default): the Output and
+ * Developer > Features > Show every audio device (off by default): the Output and
  * Input Source lists offer every device, in force while developer_mode
  * is on
  */
@@ -144,6 +144,11 @@ shared_radio_adapter: string,
  */
 shared_radio_peers: Array<SharedRadioPeer>, 
 /**
+ * It may see and connect to all other LE devices nearby too: none has
+ * to be listed then
+ */
+shared_radio_all: boolean, 
+/**
  * Developer mode: overrides of the codec and media path, in force
  * while developer_mode is on (read when the next stream is set up)
  */
@@ -159,11 +164,11 @@ dev_vendors: { [key in string]: VendorOverride },
  */
 dev_log: DevLog, 
 /**
- * Developer > Debug: experiments for one adapter's transport
+ * Developer mode's experiments, mostly for LE Audio and MediaTek
  */
 dev_debug: DevDebug, 
 /**
- * Developer > Features: the experimental features developer mode shows
+ * The experimental features developer mode shows
  */
 dev_features: DevFeatures, 
 /**
@@ -171,7 +176,7 @@ dev_features: DevFeatures,
  */
 pc_link: PcLinkSettings, 
 /**
- * Developer > Tools > GAIA (DevFeatures::gaia)
+ * Tools > GAIA (DevFeatures::gaia)
  */
 gaia: GaiaSettings, 
 /**
@@ -189,6 +194,12 @@ realtek_custom_firmware: boolean,
  * A change restarts Bluetooth (at once when idle).
  */
 adapter_id: string, 
+/**
+ * How BlueCaster reaches adapters on a system with two ways (Linux):
+ * "auto", "direct" or "system" (through the system's driver). A change
+ * restarts Bluetooth, as one of `adapter_id` does.
+ */
+adapter_way: string, 
 /**
  * The adapter Auracast broadcasts go on (developer mode), an
  * AdapterInfo::instance_id: Bluetooth restarts on it for a broadcast,

@@ -8,8 +8,8 @@ build-dependencies):
 
 1. A crate depends on crates of its own layer and of the layers ALLOWED lists.
 2. Only the crates that own a part of the operating system (OS_LAYERS,
-   OS_CRATES) depend on win-sys, mac-sys, windows or wasapi. Any other crate takes what
-   it needs through a hook or a trait that such a crate fills in.
+   OS_CRATES) depend on win-sys, mac-sys, linux-sys, windows or wasapi. Any other
+   crate takes what it needs through a hook or a trait that such a crate fills in.
 3. No crate of the OS_FREE_LAYERS reaches one of those crates, also not
    through others. There are no exceptions to this rule.
 
@@ -50,7 +50,7 @@ ALLOWED = {
 
 # The crates and programs of the operating system's Rust APIs
 OS_APIS = {"win-sys", "mac-sys", "windows", "windows-core", "windows-sys", "wasapi", "oo7", "zbus", "ashpd",
-           "hci-socket-sys", "pipewire"}
+           "hci-socket-sys", "linux-sys", "pipewire"}
 # Who may use them: the platform layer, and of the other layers the crates
 # whose subject is a piece of the operating system: a device, memory shared
 # with another process, or a program and its own process. A crate that also
@@ -85,6 +85,8 @@ OS_FREE_LAYERS = {"stack"}
 EXCEPTIONS = {
     # --- Against the order of the layers
     ("auracast", "bt-api"): "reaches the stack only through its neutral API",
+    # --- The emulator is independent of what it tests
+    ("bluecaster-emu", "bt-hci"): "writes its captures in the core's format, with the same code",
     # --- The platform layer uses plain data of other layers
     ("win-sys", "driver-info"): "fills in what is known of a USB device and its driver",
     ("os-api", "driver-info"): "its USB devices and their drivers are that data",

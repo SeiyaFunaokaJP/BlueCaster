@@ -133,6 +133,17 @@ pub struct SharedPeer {
     pub name: String,
 }
 
+/// The shared radio in force ([`Settings::shared_radio`])
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sharing {
+    /// "VID:PID"
+    pub adapter: String,
+    /// The LE peripherals Windows may connect to
+    pub peers: Vec<String>,
+    /// It may see and connect to all others too
+    pub all: bool,
+}
+
 /// Both modes: a device's choices ([`Settings::device_modes`])
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -251,7 +262,7 @@ pub struct Settings {
     /// on by default in a pre-release build
     #[serde(default = "default_prereleases")]
     pub include_prereleases: bool,
-    /// Developer > also offer alphas (in force only while debug_mode is
+    /// Developer > Features > also offer alphas (in force only while debug_mode is
     /// on); on by default in an alpha build
     #[serde(default = "default_alphas")]
     pub include_alphas: bool,
@@ -323,11 +334,11 @@ pub struct Settings {
     /// earlier versions was on by default.
     #[serde(rename = "output_mute")]
     pub mute_output: bool,
-    /// Developer > "Volume Mixer" (off by default, issue #86): the mixer
+    /// Developer > Features > "Volume Mixer" (off by default, issue #86): the mixer
     /// screen, the flyout's app list and the output mute above are there
     /// only with this on as well as debug_mode
     pub volume_mixer: bool,
-    /// Developer > "Show every audio device" (off by default, issue #86):
+    /// Developer > Features > "Show every audio device" (off by default, issue #86):
     /// the Output and Input Source lists offer every output, the 16-channel
     /// cable and the other side's cable too (only with debug_mode on)
     pub all_audio_devices: bool,
@@ -335,11 +346,11 @@ pub struct Settings {
     /// once into each profile by [`crate::migrate::prepare`], not written
     #[serde(rename = "crossfeed", skip_serializing)]
     pub legacy_crossfeed: ipc::Crossfeed,
-    /// Developer > "Keyboard and mouse through BlueCaster" (experimental,
+    /// Tools > Peripherals: keyboard and mouse through BlueCaster (experimental,
     /// dangerous; issue #413): in force only with debug_mode on
     /// ([`Settings::hid_host`]). Only crate::hid's confirmation turns it on.
     pub hid_host: bool,
-    /// Developer > Adapters > BlueCaster's own driver (experimental,
+    /// Adapters > Developer > BlueCaster driver (experimental,
     /// dangerous): adapter.assign may bind by it, in force only with
     /// debug_mode on ([`Settings::own_driver`]). Only
     /// adapter.own_driver_enable turns it on.
@@ -354,6 +365,8 @@ pub struct Settings {
     pub shared_radio_adapter: String,
     /// The LE peripherals Windows may connect to on the shared adapter
     pub shared_radio_peers: Vec<SharedPeer>,
+    /// It may see and connect to all other LE devices nearby too
+    pub shared_radio_all: bool,
     /// Developer mode: overrides of the codec and media path (in force only
     /// while debug_mode is on)
     pub dev_overrides: codec::dev::DevOverrides,
@@ -364,18 +377,18 @@ pub struct Settings {
     /// Developer mode: how the core logs (in force only while debug_mode is
     /// on; otherwise [`DevLog::default`])
     pub dev_log: DevLog,
-    /// Developer > Debug: experiments for one adapter's transport (in force
+    /// Developer mode's experiments, mostly for LE Audio and MediaTek (in force
     /// only while debug_mode is on)
     #[serde(default, skip_serializing_if = "DevDebug::is_default")]
     pub dev_debug: DevDebug,
-    /// Developer > Features: the experimental features developer mode shows
+    /// The experimental features developer mode shows
     /// and runs (each only while debug_mode is on)
     pub dev_features: ipc::DevFeatures,
     /// PC audio link (in force only while debug_mode and
     /// dev_features.pc_link are on)
     #[serde(default)]
     pub pc_link: ipc::PcLinkSettings,
-    /// Developer > Tools > GAIA's choices
+    /// Tools > GAIA's choices
     #[serde(default)]
     pub gaia: ipc::GaiaSettings,
 
@@ -392,6 +405,10 @@ pub struct Settings {
     /// instance ID, opened first (adapter::configure); empty: automatic
     /// (the first one found)
     pub adapter_id: String,
+    /// How adapters are reached where there are two ways (Linux,
+    /// crate::adapter_way): "auto", "direct" or "system" (the system's
+    /// driver)
+    pub adapter_way: String,
     /// The adapter Auracast broadcasts go on (developer mode), its instance
     /// ID: Bluetooth restarts on it for a broadcast and back on
     /// `adapter_id` for the next scan or connection; empty: the same as
@@ -481,10 +498,10 @@ pub const LOG_KEEP_DAYS: u32 = 7;
 /// stop
 pub const LOG_DAY_CAP_MB: u32 = 100;
 
-/// Developer > Debug (issue #86): LE Audio on a MediaTek adapter kept on
+/// Experiments of developer mode (issue #86): LE Audio on a MediaTek adapter kept on
 /// the bulk pipe instead of its interrupt interface (hci_transport::
 /// iso_intr), another padding or queue, and one HCI command sent after
-/// init (bt_host::debug_command);
+/// init (bt_chips::mtk_command);
 /// the driver restore handing Windows the LE keys too
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -508,7 +525,7 @@ pub struct DevDebug {
     /// instead of after it
     pub mtk_command_before_reset: bool,
     /// "40 02 12345678 9ABCDEF0": request type, request, register, value in
-    /// hex, written once the firmware is loaded (bt_host::debug_command::
+    /// hex, written once the firmware is loaded (bt_chips::mtk_command::
     /// parse_register); empty: none
     pub mtk_register: String,
     /// Restore original driver writes BlueCaster's LE keys to Windows too
@@ -711,6 +728,7 @@ impl Default for Settings {
             shared_radio_enabled: false,
             shared_radio_adapter: String::new(),
             shared_radio_peers: Vec::new(),
+            shared_radio_all: false,
             dev_overrides: codec::dev::DevOverrides::default(),
             dev_vendors: Default::default(),
             dev_log: DevLog::default(),
@@ -722,6 +740,7 @@ impl Default for Settings {
             bt_chip_fw_stem: String::new(),
             realtek_custom_firmware: false,
             adapter_id: String::new(),
+            adapter_way: "auto".to_owned(),
             auracast_adapter_id: String::new(),
             auracast_assist_adapter_id: String::new(),
             afh: default_afh(),
@@ -895,13 +914,18 @@ impl Settings {
         if self.debug_mode { self.dev_debug.process_priority } else { ipc::ProcessPriority::Normal }
     }
 
-    /// The shared radio in force: its adapter and peripherals, only in
-    /// developer mode with sharing on (the list stays while it is off)
-    pub fn shared_radio(&self) -> Option<(String, Vec<String>)> {
-        let peers: Vec<String> = self.shared_radio_peers.iter().map(|p| p.address.clone()).collect();
+    /// The shared radio in force, only in developer mode with sharing on
+    /// (the list stays while it is off). Without a listed peripheral, only
+    /// while Windows may see all devices.
+    pub fn shared_radio(&self) -> Option<Sharing> {
         let on = self.debug_mode && self.dev_features.peripherals && self.shared_radio_enabled;
-        (on && !self.shared_radio_adapter.is_empty() && !peers.is_empty())
-            .then(|| (self.shared_radio_adapter.clone(), peers))
+        let peers: Vec<String> = self.shared_radio_peers.iter().map(|p| p.address.clone()).collect();
+        let all = self.shared_radio_all;
+        (on && !self.shared_radio_adapter.is_empty() && (all || !peers.is_empty())).then(|| Sharing {
+            adapter: self.shared_radio_adapter.clone(),
+            peers,
+            all,
+        })
     }
 
     /// A device's crossfeed in force: developer mode with Features >
@@ -911,37 +935,36 @@ impl Settings {
     }
 
     /// The codec of developer mode (Opus 05) offered and used: developer
-    /// mode with Features > Opus (PipeWire) codec on
+    /// mode with Developer > Stream > Opus (PipeWire) codec on
     pub fn developer_codecs(&self) -> bool {
         self.debug_mode && self.dev_features.developer_codecs
     }
 
-    /// More headphones (Developer > Tools): further headphones may be added
+    /// More headphones (Tools): further headphones may be added
     /// to a stream
     pub fn multi_output(&self) -> bool {
         self.debug_mode && self.dev_features.multi_output
     }
 
-    /// The A2DP sink tool (Developer > Tools) may run, and what it receives
-    /// may be a stream's source: developer mode with Features > A2DP sink on
+    /// The A2DP sink tool (Tools) may run, and what it receives
+    /// may be a stream's source: developer mode with Choose tools > A2DP sink on
     pub fn a2dp_sink(&self) -> bool {
         self.debug_mode && self.dev_features.a2dp_sink
     }
 
-    /// Developer > Tools > Bit rate test offered (issue #897)
+    /// Tools > Bit rate test offered (issue #897)
     pub fn rate_test(&self) -> bool {
         self.debug_mode && self.dev_features.rate_test
     }
 
-    /// The TWS mixer (Developer > Tools) in force for the streams to a
-    /// device: developer mode with Features > TWS on
+    /// The TWS mixer (Tools) in force for the streams to a
+    /// device: developer mode with Choose tools > TWS on
     pub fn tws_mixer(&self) -> bool {
         self.debug_mode && self.dev_features.tws
     }
 
-    /// Measurements (Developer > Tools) in force, the microphone's pre-gain,
-    /// monitor and recording with it: developer mode with Features >
-    /// Measurements on
+    /// Measurements (Tools) in force, the microphone's pre-gain,
+    /// monitor and recording with it: developer mode with that tool on
     pub fn measurements(&self) -> bool {
         self.debug_mode && self.dev_features.measure
     }
@@ -952,13 +975,13 @@ impl Settings {
         self.hid_host() && self.dev_features.virtual_keyboard
     }
 
-    /// Developer > Tools > GAIA is offered (developer mode and its feature
+    /// Tools > GAIA is offered (developer mode and its feature
     /// are on)
     pub fn gaia(&self) -> bool {
         self.debug_mode && self.dev_features.gaia
     }
 
-    /// The PC audio link's role in force (Developer > Tools): "send" or
+    /// The PC audio link's role in force (Tools): "send" or
     /// "receive"; None while it is off, or developer mode or its feature is
     pub fn pc_link(&self) -> Option<&str> {
         let role = self.pc_link.role.as_str();
@@ -972,7 +995,7 @@ impl Settings {
 
     /// A Realtek chip of BTstack's table other than the RTL8761B may take
     /// the patch of the adapter's own driver package without a config file
-    /// (Developer > Features); the RTL8761B always may
+    /// (Adapters > Developer); the RTL8761B always may
     /// (bt_chips::realtek_btnic::package_patch_proven)
     pub fn realtek_package_patch(&self, fw_stem: &str) -> bool {
         bt_chips::realtek_btnic::package_patch_proven(fw_stem)
@@ -1077,12 +1100,21 @@ mod tests {
         };
         assert_eq!(s.shared_radio(), None);
         s.debug_mode = true;
-        assert_eq!(s.shared_radio(), Some(("8087:0033".into(), vec!["AC:8E:BD:28:83:A3".to_owned()])));
+        let mut sharing =
+            Sharing { adapter: "8087:0033".into(), peers: vec!["AC:8E:BD:28:83:A3".to_owned()], all: false };
+        assert_eq!(s.shared_radio(), Some(sharing.clone()));
         // Off, or with no peripherals: none; the list stays
         s.shared_radio_enabled = false;
         assert_eq!(s.shared_radio(), None);
         s.shared_radio_enabled = true;
         s.shared_radio_peers.clear();
+        assert_eq!(s.shared_radio(), None);
+        // Windows sees all devices: none has to be listed
+        s.shared_radio_all = true;
+        sharing.peers.clear();
+        sharing.all = true;
+        assert_eq!(s.shared_radio(), Some(sharing));
+        s.shared_radio_adapter.clear();
         assert_eq!(s.shared_radio(), None);
     }
 

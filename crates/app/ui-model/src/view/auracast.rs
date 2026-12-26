@@ -1,4 +1,4 @@
-//! The decisions behind the Auracast tab (Developer screen) and its matrix
+//! The decisions behind the Auracast tab (Tools screen) and its matrix
 //! mixer: the broadcast's choices and the request they make, when the
 //! broadcast counts as live, the length checks, the adapter list, and the
 //! mixer's fields.
@@ -156,7 +156,7 @@ pub fn source_options(
         }
     };
     let mut options =
-        vec![plain(Source::Tone, "receiver.source_tone"), plain(Source::Loopback, "receiver.source_system")];
+        vec![plain(Source::Tone, "receiver.source_tone"), plain(Source::Loopback, "receiver.source_loopback")];
     if received || *chosen == Source::Received {
         options.push(plain(Source::Received, "capture.bluetooth"));
     }
@@ -1613,7 +1613,7 @@ mod tests {
         assert!(!can_save_preset("  ", &[]));
     }
 
-    // The Auracast tab of the Developer screen
+    // The Auracast tab of the Tools screen
     #[test]
     fn takes_a_matrix_rates_from_the_front_and_rear_rows_not_quality() {
         let c = Choices {
@@ -1771,7 +1771,7 @@ mod tests {
             source_options(chosen, &[], &[], &none, received).iter().any(|o| o.value == Source::Received)
         };
         assert!(offered(&Source::Tone, true));
-        // Without Features > A2DP sink only while it is the one chosen
+        // Without Choose tools > A2DP sink only while it is the one chosen
         assert!(!offered(&Source::Tone, false));
         assert!(offered(&Source::Received, false));
         assert!(!followable(&Source::Received));
@@ -1971,6 +1971,7 @@ mod tests {
             problem_code: None,
             health: None,
             driver_packages: None,
+            way: None,
             firmware_source: None,
         }
     }

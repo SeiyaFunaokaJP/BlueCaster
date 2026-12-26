@@ -8,7 +8,7 @@ english_only: true
 # Design principles
 {: .no_toc }
 
-This page explains how BlueCaster's code should be structured, and why. [Architecture](architecture) describes what exists today. This page is the reference for decisions: where new code goes, what a crate may depend on, and what the audio path may do.
+These principles decide where new code goes, what a crate may depend on, and what the audio path may do. [Architecture](architecture) describes what exists today.
 
 Each rule here is either checked by a tool or marked as a goal. "Planned later" in a heading or "Not built yet" in the text marks a design that is agreed on but is not in the code yet.
 
@@ -40,7 +40,7 @@ Two more layers sit beside that chain. The platform layer contains the operating
 
 | Layer | Knows about | Must not know about |
 |:--|:--|:--|
-| audio | Windows audio devices, PCM | Codecs, Bluetooth |
+| audio | The system's audio devices, PCM | Codecs, Bluetooth |
 | codecs | One codec per crate: negotiation and encoder | Other codecs, the stack, devices |
 | processing | PCM and encoded packets: conversion, pacing, queues, multiple outputs | The stack, connections, device addresses, settings, IPC |
 | profiles | One Bluetooth profile or protocol per crate, as logic and data | How the stack is implemented, the operating system |
@@ -68,9 +68,9 @@ A seam is a trait that one layer calls and another layer implements. BlueCaster 
 | Seam | Crate | Called by | Implemented by |
 |:--|:--|:--|:--|
 | The encoder and the codec negotiation | `codec-api`, `a2dp-caps` | `codec`, `pipeline`, the core | The `codec-*` crates |
-| A connected device (RFCOMM, L2CAP, GATT, SDP) | `link-api` | `vendor-control` and other profile code | `bt-host` |
-| The Bluetooth stack, by role | `bt-api` | The core | `bt-host` |
-| The transport to the adapter | `bt-hci` (`TransportSource`) | `bt-host` | `hci-transport` |
+| A connected device (RFCOMM, L2CAP, GATT, SDP) | `link-api` | `vendor-control` and other profile code | `bt-host`, `bt-stack-host` |
+| The Bluetooth stack, by role | `bt-api` | The core | `bt-host` (BTstack, Windows), `bt-stack-host` (BlueCaster's own stack, Linux and macOS) |
+| The transport to the adapter | `bt-hci` (`TransportSource`) | `bt-host`, `bt-stack` | `hci-transport` |
 | The operating system, by role | `os-api` | The core | `os-host` |
 
 Rules for a seam:
@@ -91,7 +91,7 @@ Only these owners may call the operating system: the platform layer, the audio d
 - Other crates get what they need through `os-api` or a hook.
 - Do not scatter `cfg` attributes through other code. Move that code to the crate that owns it instead.
 
-`unsafe` code is allowed only in the `*-sys` crates, `win-sys` included. Every other crate has `#![forbid(unsafe_code)]`, and CI checks this against an allow-list.
+`unsafe` code is allowed only in the `*-sys` crates, `win-sys` included, and in the third-party crates in `crates/vendored`. CI checks this against an allow-list. A new crate starts with `#![forbid(unsafe_code)]`.
 
 ## The audio path
 
@@ -107,7 +107,7 @@ While a stream is running, the audio path must not:
 
 Make every other decision before the stream starts. A trait object is fine at startup, at stop and on a user action. For the per-block and per-packet loops, resolve the trait object once and keep the direct call.
 
-Tests check the allocation rule (`pipeline/tests/a2dp_no_alloc.rs`, `le_no_alloc.rs`, `multi-output/tests/fanout_no_alloc.rs`). A new stage in the audio path needs the same kind of test.
+Tests check the allocation rule (`pipeline/tests/a2dp_no_alloc.rs`, `le_no_alloc.rs`, `multi-output/tests/fanout_no_alloc.rs`, `spatial-matrix/tests/mixer_no_alloc.rs`). A new stage in the audio path needs the same kind of test.
 
 Build an audio path's state, such as its buffers and filters, on the heap and never move that state by value. Build the path on a thread from `pipeline::path_thread`, never on a process's main thread. CI starts each kind of path on a thread with a small stack, and the build fails if a state type exceeds its size limit.
 
@@ -138,6 +138,13 @@ For an intended change, regenerate the pinned files with `UPDATE_GOLDEN=1` and r
 
 Every mode uses the same chain, whether the mode is a single pair of headphones, one output per ear, several speakers or a broadcast. The mode only decides which stages are active.
 
+```mermaid
+flowchart LR
+    cap["Capture"] --> spa["Spatial slot"] --> map["Output<br>mapping"] --> fan["Fan-out"]
+    fan --> o1["Output 1:<br>calibration, slot,<br>encoder, transport"]
+    fan --> o2["Output 2:<br>calibration, slot,<br>encoder, transport"]
+```
+
 1. **Capture**: the source PCM, in the source's channel layout.
 2. **Spatial slot**: runs once, before the fan-out. The matrix is the built-in module.
 3. **Output mapping**: which channels make up each output, with gain, alignment delay and polarity.
@@ -161,7 +168,7 @@ The shared part works on PCM, not on encoded frames. Outputs usually differ in c
 | Per-output slot | The trait is in `chain-api` | Trait only: no stream runs a module in this slot |
 | Stream description shared with LE Audio | `le-stream` | Built |
 
-Not built yet: the code differs from the design in three places.
+The code still differs from the design in three places:
 
 - **Several headphones over A2DP run the spatial slot once per output**, not once before the fan-out. In that mode the fan-out runs on the capture thread, so moving the slot needs a design decision first.
 - **The per-output calibration is not a separate stage.** The output equalizers, the crossover, the subwoofer limiter and the stereo width still run inside `spatial-matrix`, in their original order.

@@ -12,6 +12,8 @@
 > service downloaded the Realtek firmware through the driver, and six voice
 > links closed under Driver Verifier with every pending transfer cancelled.
 > The driver has not been tried on a high-speed adapter or a physical PC yet.
+> The changes of 2026-12-24 (the `driver-logic` crate, protocol 1.2) build, but
+> have not been loaded in the VM yet.
 
 BlueCasterUsb is a Windows kernel-mode driver (KMDF, written in Rust with
 Microsoft's [windows-drivers-rs](https://github.com/microsoft/windows-drivers-rs))
@@ -113,7 +115,8 @@ brings both entries up to date. A build without `--locked` does the same.
 ### CI
 
 The `driver` workflow (`.github/workflows/driver.yml`) builds the package for
-x64 and ARM64 on every pull request that touches the driver or `driver-proto`.
+x64 and ARM64 on every pull request that touches the driver, `driver-proto` or
+`driver-logic`.
 The workflow also runs clippy, checks the crates' licences and checks the INF
 with InfVerif: `/u` (part of `cargo wdk build`), `/w` (Windows Driver rules) and
 `/h` (what a signature from Microsoft requires). The unsigned packages are
@@ -122,8 +125,8 @@ attached to the run for 7 days.
 The runner image has no WDK, so the workflow takes WDK 10.0.26100 from
 Microsoft's NuGet packages. LLVM is 17.0.6, as in `setup-host.ps1`. Change the
 versions in both places. ARM64 is compiled on x64 and has never run on a
-device. `cargo fmt --check` only reports for now, because the sources have
-not been formatted yet.
+device. The workflow also fails if `cargo fmt --all --check` finds a
+difference.
 
 ### Tests
 
@@ -183,9 +186,9 @@ package agree on these, kept in `driver_proto` (`SERVICE_NAME`,
 
 The steps:
 
-1. Stage the package once: `DiInstallDriverW` (what `pnputil /add-driver`
-   does). Windows copies it into the driver store as `oemNN.inf`;
-   `SetupGetInfDriverStoreLocationW` gives its path.
+1. Find the package's INF in the `driver` folder beside
+   `bluecaster-driver.exe`. No separate staging is needed: Windows copies the
+   package into the driver store as `oemNN.inf` when step 3 installs it.
 2. Open the chosen device by instance ID, point its install parameters at
    that one INF (`DI_ENUMSINGLEINF` + `DriverPath`, plus
    `DI_FLAGSEX_ALLOWEXCLUDEDDRVS`), build the **class** driver list
@@ -408,15 +411,20 @@ rest need a high-speed adapter, a physical PC or the app.
     `DEVICE_NOT_CONNECTED` 20 to 240 ms later. Transfers pending at the
     cycle ended with `CANCELLED`, not `DEVICE_NOT_CONNECTED`. A caller has
     to wait for the device to disappear and come back before opening it
-    again.
+    again. The app now does this to recover an adapter that hangs (see
+    "Replug recovery" in the
+    [developer note](../../docs/driver-method-dev.md#replug-recovery)). The
+    app's side has unit tests only and has not run on the driver. In the VM,
+    a Realtek adapter kept its firmware through `CYCLE_PORT`, so the reset
+    may not help an adapter that needs to lose power.
 12. **Unplugging** with transfers pending has not been deliberately
     tested. VMware cannot disconnect a USB device that the VM connected on
     its own, and disabling the device with a handle open only asks for a
     restart. `CYCLE_PORT` covered the surprise-removal path instead. On
     2026-12-21, with Driver Verifier on, the host lost the adapter's hub
-    while the service held the adapter open. The pending reads failed with
-    Win32 57 and then 1167. The driver unloaded with no Verifier stop. No
-    voice link was up at the time. When the adapter came back, the core
+    while the service held the adapter open (see "Adapter lost with Driver
+    Verifier" under [Headphones](#headphones)). No voice link was up at the
+    time. When the adapter came back, the core
     found it only at its next 5-minute check, 79 s after Windows had
     registered it. Since then the core asks Windows to notify it when an
     adapter arrives or leaves, on both the driver and WinUSB

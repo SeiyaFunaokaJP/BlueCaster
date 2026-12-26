@@ -15,11 +15,12 @@
 //! - `macos_usb`: the USB devices, from nusb's list. Its tests run on every
 //!   system.
 //! - `macos_keystore`: the key of the secret files in the Keychain.
-//! - `linux`: `LinuxOs`, on std and the files in /proc. What is not there yet
-//!   says so, too.
+//! - `linux`: `LinuxOs`, on std, the files in /proc and linux-sys. What is
+//!   not there yet says so, too.
 //! - `linux_text`: reads those files and the language variables. Its tests
 //!   run on every system.
 //! - `linux_usb`: the USB devices from the files in /sys.
+//! - `linux_usb_events`: the kernel's messages on devices that come and go.
 //! - `linux_hci`: the Bluetooth controllers of the kernel's driver, from the
 //!   files in /sys.
 //! - `linux_keystore`: the key of the secret files in the desktop's keyring.
@@ -33,7 +34,7 @@
 //!
 //! Never add here: a decision (that is the core's), a log line (except
 //! what `secret_store` says of its files, as win-sys does on Windows), a
-//! system call of its own (win-sys' and mac-sys'), or unsafe code.
+//! system call of its own (win-sys', mac-sys' and linux-sys'), or unsafe code.
 
 #![forbid(unsafe_code)]
 
@@ -47,6 +48,8 @@ mod linux_keystore;
 mod linux_text;
 #[cfg(target_os = "linux")]
 mod linux_usb;
+#[cfg(target_os = "linux")]
+mod linux_usb_events;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]

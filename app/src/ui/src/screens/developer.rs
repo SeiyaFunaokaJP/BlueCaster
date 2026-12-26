@@ -48,6 +48,7 @@ use ui_model::view::developer::{
 use crate::app;
 use crate::core::Core;
 use crate::host;
+use crate::offers::Offers;
 use crate::screens::auracast::Auracast;
 use crate::screens::chip_tools::ChipTools;
 use crate::screens::gaia::Gaia;
@@ -269,15 +270,22 @@ fn num(n: Num, label: &'static str, hint: Option<&'static str>) -> Row {
 }
 
 impl Row {
+    fn offered(&self, offers: &Offers) -> bool {
+        match self {
+            Row::Switch(f, _) => offers.developer_switch(f.id),
+            Row::ProcessPriority => offers.windows_tools,
+            Row::KeysCompare => offers.adapter_drivers,
+            _ => true,
+        }
+    }
+
     /// What the search reads: the label and hint, as shown and in English
     fn texts(&self) -> Vec<String> {
         let keys: Vec<String> = match self {
             Row::Switch(f, _) => [Some(f.label), f.hint].into_iter().flatten().map(str::to_owned).collect(),
             Row::Num(_, label, hint, _) => [Some(*label), *hint].into_iter().flatten().map(str::to_owned).collect(),
             Row::LogAlways => {
-                ["ui.dev.log_always", "ui.dev.log_always_hint", "ui.dev.log_always_debug", "ui.dev.log_always_trace"]
-                    .map(str::to_owned)
-                    .into()
+                ["ui.dev.log_always", "ui.dev.log_always_debug", "ui.dev.log_always_trace"].map(str::to_owned).into()
             }
             Row::Mark => ["ui.dev.mark_note", "ui.dev.mark_hint", "ui.dev.mark_add"].map(str::to_owned).into(),
             Row::AssumeSupported => vec!["ui.dev.assume_supported".to_owned()],
@@ -548,7 +556,7 @@ impl Developer {
     /// one; None: the switches, chosen or while no tool is offered
     fn shown_tool(&self, cx: &App) -> Option<Tool> {
         let chosen = self.tool?;
-        let offered = self.settings(cx).map(|s| tools(&s)).unwrap_or_default();
+        let offered = self.settings(cx).map(|s| offered_tools(&s, cx)).unwrap_or_default();
         if offered.contains(&chosen) { Some(chosen) } else { offered.first().copied() }
     }
 
@@ -590,8 +598,9 @@ impl Developer {
 
     // ---- Sections, lines and the search ----
 
-    /// Every section of the tabs, in their order
-    fn sections(snap: &Snapshot) -> Vec<Section> {
+    /// Every section of the tabs, in their order, with the lines this system
+    /// has a use for
+    fn sections(snap: &Snapshot, offers: Offers) -> Vec<Section> {
         let mut all = feature_sections();
         all.extend(override_sections(snap));
         all.push(le_section());
@@ -600,12 +609,21 @@ impl Developer {
         all.extend(logging_sections());
         all.extend(debug_sections());
         all.push(tool_section());
+        for sec in &mut all {
+            sec.rows.retain(|r| r.offered(&offers));
+            // Its heading names Windows
+            if sec.id == "keys" && !offers.adapter_drivers {
+                sec.title = None;
+                sec.title_texts.clear();
+            }
+        }
+        all.retain(|sec| !sec.rows.is_empty());
         all
     }
 
     /// The cards of the sections at `place`; `heading`: with their headings
     fn cards(&self, place: Place, heading: bool, snap: &Snapshot, cx: &mut Context<Self>) -> Vec<Div> {
-        Self::sections(snap)
+        Self::sections(snap, host::offers(cx))
             .iter()
             .filter(|sec| sec.place == place)
             .map(|sec| self.card(sec, &sec.rows.iter().collect::<Vec<_>>(), heading, snap, cx))
@@ -660,7 +678,7 @@ impl Developer {
     fn results(&self, words: &[String], snap: &Snapshot, cx: &mut Context<Self>) -> Div {
         let mut panel = tab_panel();
         let mut tab = None;
-        for sec in Self::sections(snap) {
+        for sec in Self::sections(snap, host::offers(cx)) {
             let rows: Vec<&Row> = sec
                 .rows
                 .iter()
@@ -704,16 +722,7 @@ impl Developer {
             });
         let groups: Vec<Div> =
             feature_groups().iter().flat_map(|g| self.cards(Place::Features(g.title), true, snap, cx)).collect();
-        tab_panel()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(theme::S4)
-                    .child(div().flex_1().min_w_0().child(ui::hint(t("ui.dev.features_hint"), cx)))
-                    .child(div().flex_none().child(reset)),
-            )
-            .children(groups)
+        tab_panel().child(div().flex().justify_end().child(reset)).children(groups)
     }
 
     // ---- Tools ----
@@ -735,7 +744,7 @@ impl Developer {
         };
         // The tools offered, then the switches that offer them
         let mut choices: Vec<Choice<Option<Tool>>> =
-            tools(&snap.settings).into_iter().map(|tool| Choice::new(Some(tool), label(tool))).collect();
+            offered_tools(&snap.settings, cx).into_iter().map(|tool| Choice::new(Some(tool), label(tool))).collect();
         choices.push(Choice::new(None, t("ui.dev.tools_choose")).icon(IconName::Settings));
         let pick = ui::segmented(
             "dev-tool",
@@ -744,10 +753,7 @@ impl Developer {
             cx.listener(|this, tool: &Option<Tool>, window, cx| this.select_tool(*tool, window, cx)),
         );
         let Some(shown) = shown else {
-            return tab_panel()
-                .child(div().flex().child(pick))
-                .child(ui::hint(t("ui.dev.features_hint"), cx))
-                .children(self.cards(Place::Tools, false, snap, cx));
+            return tab_panel().child(div().flex().child(pick)).children(self.cards(Place::Tools, false, snap, cx));
         };
         let part: AnyElement = match shown {
             // Peripherals: BlueCaster's own keyboards and mice, then Windows'
@@ -1003,7 +1009,7 @@ impl Developer {
             .gap(theme::S3)
             .child(ui::field(
                 t("ui.dev.log_always"),
-                Some(t("ui.dev.log_always_hint").into()),
+                None,
                 None,
                 ui::select("dev-log-always", &l.always_verbose, levels, false, |v, _, cx| {
                     let v = *v;
@@ -1168,6 +1174,12 @@ impl Developer {
         }
         out
     }
+}
+
+/// The tools turned on that this system has
+fn offered_tools(s: &CoreSettings, cx: &App) -> Vec<Tool> {
+    let peripherals = host::offers(cx).peripherals;
+    tools(s).into_iter().filter(|t| *t != Tool::Hid || peripherals).collect()
 }
 
 /// The tab's content, its sections one below the other

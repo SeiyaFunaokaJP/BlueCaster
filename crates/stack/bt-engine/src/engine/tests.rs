@@ -9,6 +9,10 @@ use bt_proto::l2cap::{CID_SIGNALING, Parsed, Signal, frame, parse_frame, parse_s
 use bt_proto::rtp;
 use bt_proto::sdp::{Element, Pdu, uuid};
 
+mod hid;
+mod le;
+
+use self::hid::hid_record;
 use super::*;
 use crate::avdtp::{Failure, Step};
 use crate::hci::tests::answer;
@@ -73,6 +77,9 @@ struct Sim {
     signals: Vec<u8>,
     /// AVRCP messages, which the test answers itself
     avrcp: Vec<avctp::Message>,
+    /// Results of refused channels, and HID messages by PSM
+    refused: Vec<u16>,
+    hid: Vec<(u16, Vec<u8>)>,
 }
 
 impl Sim {
@@ -85,6 +92,11 @@ impl Sim {
                 pair_incoming: false,
                 media_flush: Some(100 * MS),
                 endpoints: vec![LocalEndpoint { codec_type: 0, info: vec![0xFF, 0xFF, 2, 53] }],
+                le: true,
+                battery: false,
+                voice: false,
+                hid: true,
+                random: |b| b.fill(0x5A),
             }),
             now: Time::ZERO,
             t: Traits { seps: t.seps.max(1), ..t },
@@ -103,6 +115,8 @@ impl Sim {
             answered: 0,
             signals: Vec::new(),
             avrcp: Vec::new(),
+            refused: Vec::new(),
+            hid: Vec::new(),
         };
         s.e.start();
         s.run();
@@ -279,6 +293,8 @@ impl Sim {
             self.on_sdp(&payload);
         } else if self.channels.iter().any(|c| c.own == cid && c.psm == 0x17) {
             self.on_avctp(&payload);
+        } else if let Some(c) = self.channels.iter().find(|c| c.own == cid && matches!(c.psm, 0x11 | 0x13)) {
+            self.hid.push((c.psm, payload));
         } else {
             self.on_avdtp(&payload);
         }
@@ -324,6 +340,10 @@ impl Sim {
                 self.channels.iter_mut().find(|c| c.own == scid).unwrap().engine = dcid;
                 self.signal(1, Signal::ConfigureRequest { dcid, flags: 0, options: vec![1, 2, 0x7F, 3] });
             }
+            Signal::ConnectionResponse { scid, result, .. } if result != 1 => {
+                self.channels.retain(|c| c.own != scid);
+                self.refused.push(result);
+            }
             Signal::ConfigureRequest { dcid, .. } => {
                 let c = self.channels.iter().find(|c| c.own == dcid).unwrap();
                 if !(self.t.never_configures && c.psm == 0x19) {
@@ -342,8 +362,12 @@ impl Sim {
     fn on_sdp(&mut self, payload: &[u8]) {
         let (t, pdu) = Pdu::parse(payload).unwrap();
         let Pdu::ServiceSearchAttributeRequest { uuids, continuation, .. } = pdu else { panic!() };
-        assert_eq!(uuids, [uuid::AUDIO_SINK]);
-        let record = sdp::a2dp_source_record(1).select(&[(4, 9)]);
+        let record = if uuids == [uuid::HUMAN_INTERFACE_DEVICE] {
+            hid_record()
+        } else {
+            assert_eq!(uuids, [uuid::AUDIO_SINK]);
+            sdp::a2dp_source_record(1).select(&[(4, 9)])
+        };
         let all = Element::Sequence(if self.t.no_sink { vec![] } else { vec![record] }).to_bytes();
         // In two parts
         let half = all.len() / 2;
@@ -504,7 +528,7 @@ fn the_link_is_told_of_step_by_step() {
     let mut s = Sim::connected(Traits::default());
     let up = Event::LinkUp { addr: A, handle: H, by_device: false };
     let first = Event::Note { addr: A, note: Note::SecuresFirst };
-    let encrypted = Event::Encrypted { addr: A, key_size: Some(16) };
+    let encrypted = Event::Encrypted { addr: A, key_size: Some(16), aes_ccm: false };
     assert_eq!(s.links[..3], [up, first, encrypted]);
     assert!(matches!(s.links[3], Event::Signaling { handle: H, .. }));
     let completed = s.e.controller_packets(A);
@@ -526,6 +550,31 @@ fn the_link_is_told_of_step_by_step() {
     s.run();
     assert_eq!(s.take(), [Event::Probed]);
     assert_eq!(s.commands.last(), Some(&0x0C3F));
+}
+
+#[test]
+fn a_chip_makers_command_is_sent_and_its_end_told() {
+    let ended = |status| Event::CommandAnswered { opcode: 0xFD98, status };
+    let mut s = Sim::new(Traits::default());
+    s.e.send_command(0xFD98, vec![0x56, 1]);
+    s.run();
+    assert_eq!((s.take(), s.commands.last()), (vec![ended(Some(0))], Some(&0xFD98)));
+    // Refused, then left unanswered, more often than a dead controller's
+    // commands are
+    s.e.send_command(0xFD98, vec![0x56, 1]);
+    assert_eq!(s.e.next_command(s.now), Some(vec![0x98, 0xFD, 2, 0x56, 1]));
+    s.status(0xFD98, status::UNKNOWN_COMMAND);
+    s.run();
+    assert_eq!(s.take(), [ended(Some(1))]);
+    for _ in 0..4 {
+        s.e.send_command(0xFD98, vec![0x56, 1]);
+        assert!(s.e.next_command(s.now).is_some());
+        s.wait();
+        assert_eq!(s.take(), [ended(None)]);
+    }
+    s.e.probe();
+    s.run();
+    assert_eq!(s.take(), [Event::Probed]);
 }
 
 #[test]

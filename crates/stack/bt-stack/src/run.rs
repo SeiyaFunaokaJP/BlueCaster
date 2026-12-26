@@ -11,18 +11,26 @@ use bt_chips::quirks;
 use bt_engine::avdtp::{Failure, SessionEvent, Step};
 use bt_engine::avrcp::AvrcpEvent;
 use bt_engine::hci::{ControllerInfo, Fault};
+use bt_engine::hfp::{HfpEvent, NO_SCO_PATH, ScoPath};
 use bt_engine::{Engine, Event, Time};
 use bt_hci::capture::{HciCapture, LOG_MESSAGE_PACKET};
-use bt_hci::consts::{HCI_ACL_DATA_PACKET, HCI_COMMAND_DATA_PACKET, HCI_EVENT_PACKET};
+use bt_hci::consts::{
+    HCI_ACL_DATA_PACKET, HCI_COMMAND_DATA_PACKET, HCI_EVENT_PACKET, HCI_ISO_DATA_PACKET, HCI_SCO_DATA_PACKET,
+};
 use bt_hci::{ControlRequest, HciBackend, Upstream};
 use bt_proto::BdAddr;
 use media_queue::LinkStats;
 use media_queue::media::RTP_HEADER_SIZE;
 
 use crate::channels::Channels;
+use crate::esco_watch::AfterVoice;
+use crate::iso;
+use crate::le::Le;
 use crate::loader::{LoadFailure, LoaderSetup, Loading, Need, Next};
 use crate::media::Media;
 use crate::playback::Playback;
+use crate::sco::Sco;
+use crate::voice::Voice;
 use crate::{Answer, Error, Inbox, KeyStore, Message, Observer, Reply, Request, Setup, StartError, Tuning};
 
 /// Beyond every limit of the engine's own for the same: only so that no
@@ -51,6 +59,14 @@ const SENT_TIMEOUT: Duration = Duration::from_secs(5);
 /// A transport without room for one kind of packet does not say when it has
 /// room again
 const ROOM_RETRY: Duration = Duration::from_millis(5);
+/// Messages of the voice link taken in one turn: more than its packets on
+/// the way make
+const MAX_TOGETHER: usize = 128;
+/// Voice packets sent in one turn. On a PC that is too slow for them the
+/// transport has room for the next as soon as one is handed over, and all
+/// else would never have its turn. The word that they are out makes the next
+/// turn.
+const VOICE_IN_A_TURN: usize = 4;
 
 struct Waiter {
     addr: BdAddr,
@@ -84,7 +100,7 @@ impl fmt::Display for End {
 type Ready = Sender<Result<ControllerInfo, StartError>>;
 
 /// What an asynchronous transport is waited for. It has one packet at a
-/// time, of whatever kind.
+/// time, of whatever kind but the voice link's ([`Sco`]).
 #[derive(Default)]
 struct Outgoing {
     /// It has a packet and has not said that it is out: until when it may
@@ -132,6 +148,12 @@ pub struct Runner {
     stats: Arc<LinkStats>,
     playback: Playback,
     channels: Channels,
+    le: Le,
+    voice: Voice,
+    sco: Sco,
+    /// Of [`VOICE_IN_A_TURN`]
+    voice_left: usize,
+    after_voice: AfterVoice,
     /// Buttons reach the player
     media_keys: bool,
     send_failures: u32,
@@ -165,6 +187,11 @@ impl Runner {
             stats: setup.stats,
             playback: Playback::default(),
             channels: Channels::default(),
+            le: Le::default(),
+            voice: Voice::default(),
+            sco: Sco::default(),
+            voice_left: 0,
+            after_voice: AfterVoice::default(),
             media_keys: true,
             send_failures: 0,
             unclaimed: 0,
@@ -218,6 +245,9 @@ impl Runner {
         host.running.store(false, Ordering::Release);
         self.all_media().for_each(Media::end);
         self.channels.stop();
+        self.le.stop();
+        self.voice.end();
+        self.sco.close(&mut *self.backend);
         self.backend.close();
         let end = self.ended.take().unwrap_or(End::Asked);
         let why = end.to_string();
@@ -251,6 +281,8 @@ impl Runner {
             self.engine.set_broken_commands(broken);
         }
         self.engine.set_max_acl_payload(self.backend.max_acl_payload());
+        self.sco = Sco::new(&*self.backend);
+        self.engine.set_sco_path(self.sco.path());
         self.engine.start();
     }
 
@@ -262,6 +294,7 @@ impl Runner {
             }
             let now = self.now();
             let closed = self.links.is_empty() && !self.connecting(|_| true);
+            let closed = closed && self.engine.le_links().is_empty() && !self.le.is_connecting();
             if self.stopping.is_some_and(|t| closed || t <= now) {
                 return;
             }
@@ -273,11 +306,12 @@ impl Runner {
                 self.outgoing.next_timeout(now),
                 self.loading.as_ref().map(Loading::next_timeout),
                 self.playback.next_tick(),
+                self.after_voice.next_tick(),
             ];
             let next = waiters.chain(others.into_iter().flatten()).min();
             let wait = next.map_or(IDLE_WAIT, |t| t.saturating_sub(now));
             match inbox.recv_timeout(wait) {
-                Ok(m) => self.on_message(m),
+                Ok(m) => self.on_messages(m, inbox),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -294,15 +328,40 @@ impl Runner {
             if let Some(status) = self.playback.on_timeout(now, self.captured()) {
                 self.engine.set_playback_status(now, status);
             }
+            self.watch_voice(now);
             self.log_unclaimed();
             self.expire_waiters(now);
             self.watch_stream(now);
         }
     }
 
+    /// A packet of the voice link makes several messages. With a turn for
+    /// each they would pile up on a busy PC, and with them all else that
+    /// comes: those that wait are taken together.
+    fn on_messages(&mut self, first: Message, inbox: &Receiver<Message>) {
+        let mut next = Some(first);
+        for _ in 0..MAX_TOGETHER {
+            let Some(message) = next.take() else { return };
+            let more = match &message {
+                Message::Sent => self.voice.is_up(),
+                Message::Packet(HCI_SCO_DATA_PACKET, _) => true,
+                Message::Packet(packet_type, packet) => self.sco.is_room_event(*packet_type, packet),
+                _ => false,
+            };
+            self.on_message(message);
+            if more {
+                next = inbox.try_recv().ok();
+            }
+        }
+        if let Some(message) = next {
+            self.on_message(message);
+        }
+    }
+
     fn on_message(&mut self, message: Message) {
         let now = self.now();
         match message {
+            Message::Packet(packet_type, packet) if self.sco.is_room_event(packet_type, &packet) => {}
             Message::Packet(packet_type, packet) => {
                 self.capture.log_packet(packet_type, true, &packet);
                 if let Some(l) = &mut self.loading {
@@ -319,10 +378,16 @@ impl Runner {
                         self.look_at_controller();
                     }
                     HCI_ACL_DATA_PACKET => self.engine.handle_acl(now, &packet),
+                    HCI_SCO_DATA_PACKET => self.voice.on_received(&mut self.engine, &packet),
+                    HCI_ISO_DATA_PACKET => self.engine.handle_iso(now, &packet),
                     _ => {}
                 }
             }
-            Message::Sent => self.outgoing.busy = None,
+            Message::Sent => {
+                if !self.sco.on_sent() {
+                    self.outgoing.busy = None;
+                }
+            }
             Message::TransportFailed(why) => self.fail(End::Transport(why)),
             Message::Media => self.all_media().for_each(Media::on_queued),
             Message::AddOutput(addr, control, mut media) => {
@@ -341,6 +406,7 @@ impl Runner {
                 self.probes.push(reply);
                 self.engine.probe();
             }
+            Message::Command(opcode, params) => self.engine.send_command(opcode, params),
             Message::AfhChannels(map) => self.engine.set_afh_channels(map),
             Message::FollowClock(addr) => {
                 if self.engine.follow_clock(now, addr) {
@@ -352,16 +418,42 @@ impl Runner {
             Message::AskName(addr, hint, within) => self.engine.ask_name(now, addr, hint, within),
             Message::CancelName => self.engine.cancel_name(now),
             Message::Channel(request) => self.channels.on_request(now, &mut self.engine, request),
-            Message::Volume(addr, volume) => self.engine.set_volume(now, addr, volume),
-            Message::RestoreVolume(volume) => self.engine.set_restore_volume(volume),
+            Message::Le(request) => self.le.on_request(now, &mut self.engine, request),
+            Message::Hid(request) => crate::hid::on_request(now, &mut self.engine, request),
+            Message::Iso(iso::Request::Do(f)) => self.engine.iso(now, |iso| f(now, iso)),
+            Message::Iso(iso::Request::Sdu { handle, sequence, data }) => {
+                self.engine.iso(now, |iso| iso.send_sdu(handle, sequence, &data));
+            }
+            Message::Sink(Some((endpoints, class, visible))) => self.engine.sink_on(now, endpoints, class, visible),
+            Message::Sink(None) => self.engine.sink_off(now),
+            Message::Voice(request) => self.voice.on_request(now, &mut self.engine, request),
+            Message::Volume(addr, volume) => {
+                if !self.is_output(addr) {
+                    self.voice.on_volume(now, &mut self.engine, volume);
+                }
+                self.engine.set_volume(now, addr, volume);
+            }
+            Message::RestoreVolume(volume) => {
+                if let Some(volume) = volume {
+                    self.voice.on_volume(now, &mut self.engine, volume);
+                }
+                self.engine.set_restore_volume(volume);
+            }
             Message::MediaKeys(on) => self.media_keys = on,
             Message::Stop { lost: true } => self.ended = Some(End::Asked),
             Message::Stop { lost: false } => {
                 self.stopping = Some(now + STOP_TIMEOUT);
+                self.engine.hid_set_devices(now, Vec::new());
+                self.engine.le_background_scan(now, None);
                 let connecting = self.waiters.iter().filter(|w| w.request == Request::Connect).map(|w| w.addr.0);
                 for a in self.links.iter().copied().chain(connecting).collect::<BTreeSet<_>>() {
                     self.flush_media(now, BdAddr(a));
                     self.engine.disconnect(now, BdAddr(a));
+                }
+                self.engine.le_stop_scan(now);
+                self.engine.le_cancel_connect(now);
+                for handle in self.engine.le_links() {
+                    self.engine.le_disconnect(now, handle);
                 }
             }
         }
@@ -372,6 +464,9 @@ impl Runner {
             Request::Connect => self.engine.connect(now, addr),
             Request::Configure(config) => {
                 self.flush_media(now, addr);
+                if !self.is_output(addr) {
+                    self.after_voice.configured(&self.stats);
+                }
                 self.engine.configure(now, addr, config);
             }
             Request::Start => self.engine.start_stream(now, addr),
@@ -402,6 +497,7 @@ impl Runner {
         for addr in connects {
             self.engine.disconnect(now, addr);
         }
+        self.engine.le_cancel_connect(now);
         self.waiters.retain(|w| {
             let ends = matches!(w.request, Request::Configure(_) | Request::Start);
             if ends {
@@ -447,6 +543,9 @@ impl Runner {
             AvrcpEvent::Connected { .. } | AvrcpEvent::Disconnected { .. } if self.is_output(addr) => {}
             AvrcpEvent::Connected { .. } => self.playback.start(now, frames),
             AvrcpEvent::Disconnected { .. } => self.playback.stop(),
+            AvrcpEvent::Volume(volume) | AvrcpEvent::VolumeConfirmed(volume) if !self.is_output(addr) => {
+                self.voice.on_volume(now, &mut self.engine, volume);
+            }
             AvrcpEvent::Button { operation, pressed: true } if self.media_keys => {
                 if let Some(status) = self.playback.on_button(now, operation, frames) {
                     self.engine.set_playback_status(now, status);
@@ -534,6 +633,7 @@ impl Runner {
         if self.loading.is_some() {
             return;
         }
+        self.voice_left = VOICE_IN_A_TURN;
         loop {
             while let Some(e) = self.engine.next_event() {
                 self.on_event(&e);
@@ -593,6 +693,45 @@ impl Runner {
         }
     }
 
+    /// The voice link's way through the transport, and how the stream does
+    /// after one
+    fn watch_voice(&mut self, now: Time) {
+        if self.voice.is_up() && self.sco.is_broken(&*self.backend) {
+            tracing::warn!("HFP: the adapter carries no more SCO audio, closing the audio connection");
+            self.sco.close(&mut *self.backend);
+            self.engine.give_up_audio(now, NO_SCO_PATH);
+        }
+        if let Some(addr) = self.after_voice.due(now) {
+            let plays = self.media.playing() == Some(addr);
+            let completed = plays.then(|| self.engine.controller_packets(addr).1);
+            let keep = (self.tuning)().keep_bitrate_on_slow_link;
+            self.after_voice.on_tick(now, completed, keep, &self.stats);
+        }
+    }
+
+    /// False: the application is not told of `event`, another one follows
+    fn on_hfp(&mut self, now: Time, addr: BdAddr, event: &HfpEvent) -> bool {
+        match event {
+            HfpEvent::AudioUp { voice_setting, .. } => {
+                if !self.sco.open(&mut *self.backend, *voice_setting) {
+                    tracing::warn!("HFP: the adapter cannot carry SCO audio, closing the audio connection");
+                    self.sco.close(&mut *self.backend);
+                    self.engine.give_up_audio(now, NO_SCO_PATH);
+                    return false;
+                }
+            }
+            HfpEvent::AudioReleased | HfpEvent::AudioFailed(_) => {
+                self.sco.close(&mut *self.backend);
+                if self.voice.is_up() {
+                    self.after_voice.voice_ended(now, addr, &self.stats);
+                }
+            }
+            _ => {}
+        }
+        self.voice.on_event(now, &mut self.engine, event);
+        true
+    }
+
     fn can_send(&mut self, packet_type: u8) -> bool {
         !self.backend.is_async() || (self.outgoing.busy.is_none() && self.backend.can_send(packet_type))
     }
@@ -622,7 +761,29 @@ impl Runner {
             self.send(HCI_COMMAND_DATA_PACKET, &p);
             return true;
         }
-        let waits = self.engine.has_acl() || self.every_media().any(Media::waits);
+        // It has a deadline, and a pace of its own: it waits for no other
+        // packet to be out
+        if self.voice.is_up()
+            && (self.voice_left > 0 || self.sco.path() != ScoPath::Isochronous)
+            && self.sco.has_room(&mut *self.backend)
+            && let Some(p) = self.voice.packet(&mut self.engine)
+        {
+            self.voice_left = self.voice_left.saturating_sub(1);
+            let failures = self.send_failures;
+            self.send(HCI_SCO_DATA_PACKET, &p);
+            self.voice.on_sent(self.send_failures <= failures);
+            return true;
+        }
+        // Before the rest: it is of use only in its interval
+        let waits = self.engine.has_iso();
+        if waits
+            && self.room(HCI_ISO_DATA_PACKET, waits)
+            && let Some(p) = self.engine.next_iso()
+        {
+            self.send(HCI_ISO_DATA_PACKET, &p);
+            return true;
+        }
+        let waits = waits || self.engine.has_acl() || self.every_media().any(Media::waits);
         if self.room(HCI_ACL_DATA_PACKET, waits)
             && let Some(p) = self.engine.next_acl()
         {
@@ -640,7 +801,9 @@ impl Runner {
 
     fn hand_over(&mut self, packet_type: u8, packet: &[u8]) -> bool {
         let taken = self.backend.send(packet_type, packet);
-        if taken && self.backend.is_async() {
+        if taken && packet_type == HCI_SCO_DATA_PACKET {
+            self.sco.on_taken();
+        } else if taken && self.backend.is_async() {
             self.outgoing.busy = Some(self.now() + SENT_TIMEOUT);
         }
         taken
@@ -713,6 +876,11 @@ impl Runner {
             // Their owners' alone
             Event::Channel(event) => return self.channels.on_event(now, &mut self.engine, event),
             Event::Records { id, result } => return self.channels.on_records(*id, result),
+            Event::Hfp { addr, event: HfpEvent::SpeakerGain(gain) } => {
+                let Some(volume) = self.voice.on_gain(*gain) else { return };
+                self.engine.set_volume(now, *addr, volume);
+            }
+            Event::Hfp { addr, event } if !self.on_hfp(now, *addr, event) => return,
             _ => {}
         }
         // A stream one device starts while another one's plays is not fed
@@ -738,6 +906,7 @@ impl Runner {
             Event::LinkDown { addr, .. } => {
                 self.links.remove(&addr.0);
                 self.media_to(*addr).closed(*addr);
+                self.after_voice.link_down(*addr, &self.stats);
                 self.channels.on_disconnected(&mut self.engine, *addr);
             }
             Event::Connected { addr, endpoints, .. } => {
@@ -754,6 +923,12 @@ impl Runner {
                 let ends = |r: &Request| !matches!(r, Request::Connect | Request::Disconnect);
                 self.answer(*addr, ends, || Err(Error::Disconnected));
             }
+            Event::Le(e) => self.le.on_event(e),
+            Event::Encrypted { addr, aes_ccm: true, .. } => {
+                if self.observer.asks_le_keys(*addr) {
+                    self.engine.ask_cross_keys(now, *addr);
+                }
+            }
             Event::Stream { addr, event } if !ignored => self.on_stream(*addr, event),
             Event::Avrcp { addr, event } => self.on_avrcp(*addr, *event),
             _ => {}
@@ -762,8 +937,12 @@ impl Runner {
 
     fn on_stream(&mut self, addr: BdAddr, event: &SessionEvent) {
         let done = || Ok(Answer::default());
+        if matches!(event, SessionEvent::Suspended { .. } | SessionEvent::Closed { .. }) && !self.is_output(addr) {
+            let completed = self.engine.controller_packets(addr).1;
+            self.after_voice.stopped(self.now(), completed);
+        }
         match event {
-            SessionEvent::Discovered(_) | SessionEvent::Stray { .. } => {}
+            SessionEvent::Discovered(_) | SessionEvent::Configured(_) | SessionEvent::Stray { .. } => {}
             SessionEvent::Opened { mtu, .. } => {
                 let payload = usize::from(*mtu).saturating_sub(RTP_HEADER_SIZE);
                 let answer = || Ok(Answer { endpoints: Vec::new(), payload });
@@ -772,6 +951,9 @@ impl Runner {
             SessionEvent::Started { .. } => {
                 let (now, completed) = (self.now(), self.engine.controller_packets(addr).1);
                 let stale = self.media_to(addr).start(addr, now, completed);
+                if !self.is_output(addr) {
+                    self.after_voice.started(now, completed);
+                }
                 if stale > 0 {
                     tracing::debug!("dropped {stale} media packet(s) queued before the stream started");
                 }

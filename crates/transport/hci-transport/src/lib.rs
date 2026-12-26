@@ -8,7 +8,7 @@
 //!   driver runs (Linux), over an HCI socket
 //! - [`shared::SharedRadio`]: a USB controller shared with Windows' BLE
 //!   peripherals (experimental), wrapping [`usb::UsbTransport`] on the
-//!   adapter's link
+//!   adapter's link. Elsewhere only the emulator's opens.
 //!
 //! [`source::Transport`] makes the one a [`TransportConfig`] names, for a
 //! stack that knows them only as [`bt_hci::TransportSource`].
@@ -21,20 +21,7 @@
 pub mod hci_socket;
 pub mod iso_intr;
 pub mod reassembly;
-#[cfg(windows)]
 pub mod shared;
-/// The shared radio is Windows only: elsewhere its status types stay, and
-/// [`shared::SharedRadio`] refuses to open.
-#[cfg(not(windows))]
-pub mod shared {
-    mod status;
-    mod unsupported;
-
-    pub use status::{
-        SharedPeerLink, SharedRadioHook, SharedRadioState, SharedRadioStatus, Transit, VIRTUAL_CONTROLLER_USB_ID,
-    };
-    pub use unsupported::SharedRadio;
-}
 pub mod source;
 pub mod tcp;
 pub mod usb;
@@ -60,6 +47,10 @@ static THREAD_PRIORITY_HOOK: std::sync::OnceLock<ThreadPriorityHook> = std::sync
 
 pub fn set_thread_priority_hook(hook: ThreadPriorityHook) {
     let _ = THREAD_PRIORITY_HOOK.set(hook);
+    // Every completion comes through this one thread. On Windows, that is
+    // usb_link::winusb::set_completion_pool.
+    #[cfg(target_os = "linux")]
+    nusb::event_thread::on_start(|| thread_priority("USB completion thread"));
 }
 
 fn thread_priority(thread: &'static str) -> Option<Box<dyn std::any::Any>> {

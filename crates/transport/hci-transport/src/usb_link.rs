@@ -10,10 +10,9 @@
 //!   win-sys (isochronous pipes, raw control transfers)
 //! - [`driver::DriverLink`]: the adapter on BlueCaster's own driver
 //!   (`BlueCasterUsb`), through the IOCTLs of the driver-proto crate
-//! - `iokit::IoKitLink`: the adapter on macOS, through `nusb`; no
-//!   isochronous pipes, so no SCO
-//! - `usbfs::UsbFsLink`: the adapter on Linux, through `nusb`; the same
-//!   limits
+//! - `iokit::IoKitLink`: the adapter on macOS, through `nusb`, whose copy
+//!   here has isochronous transfers for it
+//! - `usbfs::UsbFsLink`: the adapter on Linux, in the same way
 //!
 //! The first two are Windows only. [`OsLink`] is the one through nusb on
 //! the OS this is built for; an OS without one gets `absent`'s, which
@@ -42,18 +41,21 @@ use crate::usb::{OpenRefusal, UsbCandidate};
 
 #[cfg(not(windows))]
 pub mod absent;
+pub mod cycle;
 #[cfg(windows)]
 pub mod driver;
-// The scenarios run on the driver link too, so they and their fakes stay on
-// Windows
-#[cfg(all(test, windows))]
-pub(crate) mod fake;
+#[cfg(any(test, feature = "test-util"))]
+pub mod fake;
+// The scenarios run on the driver link too, so they stay on Windows, and its
+// fake with them
 #[cfg(all(test, windows))]
 mod fake_driver;
 #[cfg(target_os = "macos")]
 pub mod iokit;
 #[cfg(any(target_os = "macos", test))]
 mod iokit_parts;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod nusb_isoch;
 mod nusb_pipe;
 mod os;
 #[cfg(windows)]
@@ -224,6 +226,21 @@ pub trait LinkDevice: Send + 'static {
     fn active_configuration(&self) -> Result<ConfigurationDescriptor<'_>, String>;
     fn configurations(&self) -> Vec<ConfigurationDescriptor<'_>>;
     fn claim_interface(&self, number: u8) -> Result<Self::Interface, LinkError>;
+
+    /// Whether the link's isochronous streams work on an endpoint with this
+    /// bInterval; without them the transport offers no SCO audio
+    fn isoch_interval(&self, _high_speed: bool, _interval: u8) -> bool {
+        true
+    }
+
+    /// Has the adapter's USB port reset: the adapter leaves and comes back
+    /// as if it were replugged. Ok: the hub took the request. This device is
+    /// of no use from then on; close it, and open the adapter again once it
+    /// is back ([`cycle`]). Only a link whose driver does this without
+    /// administrator rights has it.
+    fn cycle_port(&self) -> Result<(), LinkError> {
+        Err(LinkError::new(OpenRefusal::Other, None, "this link cannot reset the adapter's USB port"))
+    }
 }
 
 /// A claimed interface; clones share it. Released when the last clone

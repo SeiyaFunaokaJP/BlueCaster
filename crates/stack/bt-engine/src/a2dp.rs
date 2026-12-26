@@ -179,6 +179,11 @@ impl A2dp {
         self.out.is_empty()
     }
 
+    /// It connects to the device, or is connected
+    pub fn has(&self, addr: BdAddr) -> bool {
+        self.by_addr(addr).is_some()
+    }
+
     fn by_addr(&self, addr: BdAddr) -> Option<usize> {
         self.peers.iter().position(|p| p.addr == addr)
     }
@@ -328,6 +333,11 @@ impl A2dp {
     /// Whether audio handed over now would go to the controller at once
     pub fn media_ready(&self, core: &Core, addr: BdAddr) -> bool {
         self.sending(addr).is_some_and(|(handle, _)| core.tx.media_ready(handle))
+    }
+
+    /// There is a stream to the device, playing or not
+    pub fn has_stream(&self, addr: BdAddr) -> bool {
+        self.peers.iter().any(|p| p.addr == addr && p.media.is_some())
     }
 
     /// The link and the media channel of a stream that plays

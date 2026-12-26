@@ -8,6 +8,9 @@
 //! Link keys are secrets of the layer above: [`Output::KeyNeeded`] asks for
 //! one, [`Links::link_key_reply`] gives it, [`Output::KeyCreated`] hands a
 //! new one over to be stored.
+//!
+//! One device at a time may pair with a number that the user reads here and
+//! types there ([`Links::set_display`]): a keyboard being added.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -17,6 +20,7 @@ use bt_proto::hci::{Command, Event, LinkType, Role, status};
 
 use crate::Time;
 use crate::note::Note;
+use crate::smp::{Passkey, Random};
 
 /// Beyond the controller's own page timeout: it lost the page
 const PAGE_GRACE: Duration = Duration::from_secs(3);
@@ -38,12 +42,13 @@ const KEY_REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(25);
 
 /// All packet types with 1, 3 and 5 slots, EDR included (its bits forbid)
-const PACKET_TYPES: u16 = 0xCC18;
+pub(crate) const PACKET_TYPES: u16 = 0xCC18;
 /// A shorter encryption key can be guessed: a device in between may have
 /// talked both ends into it (KNOB). The least the Security Manager accepts
 /// as well.
 const MIN_KEY_SIZE: u8 = 7;
 const IO_NO_INPUT_NO_OUTPUT: u8 = 0x03;
+const IO_DISPLAY_ONLY: u8 = 0x00;
 /// General bonding, no protection against a man in the middle: "Just Works"
 const AUTH_GENERAL_BONDING: u8 = 0x04;
 /// The PIN of headphones from before Secure Simple Pairing
@@ -79,6 +84,7 @@ pub enum Output {
     Encrypted {
         handle: u16,
         key_size: Option<u8>,
+        aes_ccm: bool,
     },
     RoleChanged {
         addr: BdAddr,
@@ -91,6 +97,17 @@ pub enum Output {
         addr: BdAddr,
         key: [u8; 16],
         key_type: u8,
+    },
+    /// The user is to type this number on the device; `legacy`: as its PIN
+    Passkey {
+        addr: BdAddr,
+        passkey: Passkey,
+        legacy: bool,
+    },
+    /// The pairing with the device of [`Links::set_display`] ended, well or
+    /// not: it shows no number any more
+    DisplayEnded {
+        addr: BdAddr,
     },
     Note(BdAddr, Note),
 }
@@ -111,7 +128,6 @@ enum Security {
     },
 }
 
-#[derive(Debug)]
 struct Link {
     handle: u16,
     addr: BdAddr,
@@ -120,11 +136,22 @@ struct Link {
     role: Role,
     /// Encryption is on and its key is long enough
     encrypted: bool,
+    /// ... with AES-CCM, the cipher of Secure Connections
+    aes_ccm: bool,
+    /// The link key in use
+    key: Option<[u8; 16]>,
     /// Encryption is on, the size of its key was asked for
     checking: bool,
     security: Security,
     /// Disconnect was sent; until when its end is waited for
     closing: Option<Time>,
+}
+
+/// Without its key
+impl std::fmt::Debug for Link {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Link(0x{:04X}, encrypted {}, {:?})", self.handle, self.encrypted, self.security)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,6 +184,8 @@ pub struct Links {
     /// A role change told before its link: a device takes the central's role
     /// while the link is being made
     early_role: Option<(BdAddr, Role)>,
+    /// [`Links::set_display`]
+    display: Option<(BdAddr, Random)>,
     out: VecDeque<Output>,
 }
 
@@ -171,13 +200,37 @@ impl Links {
             wanted: VecDeque::new(),
             key_requests: Vec::new(),
             early_role: None,
+            display: None,
             out: VecDeque::new(),
+        }
+    }
+
+    /// The one device that may pair with a number shown to the user, with
+    /// the random bytes for a PIN; it pairs without one if it can. Ends with
+    /// the pairing.
+    pub fn set_display(&mut self, display: Option<(BdAddr, Random)>) {
+        self.display = display;
+    }
+
+    fn is_displayed(&self, addr: BdAddr) -> bool {
+        self.display.is_some_and(|d| d.0 == addr)
+    }
+
+    fn pairing_ended(&mut self, addr: BdAddr) {
+        if self.is_displayed(addr) {
+            self.display = None;
+            self.out.push_back(Output::DisplayEnded { addr });
         }
     }
 
     /// Whether the controller has Read Encryption Key Size
     pub fn set_key_sizes(&mut self, known: bool) {
         self.key_sizes = known;
+    }
+
+    /// Whether devices may pair that are not asked to
+    pub fn set_pair_incoming(&mut self, may: bool) {
+        self.pair_incoming = may;
     }
 
     pub fn next_output(&mut self) -> Option<Output> {
@@ -315,10 +368,23 @@ impl Links {
     pub fn link_key_reply(&mut self, addr: BdAddr, key: Option<[u8; 16]>) {
         let Some(i) = self.key_requests.iter().position(|r| r.0 == addr) else { return };
         self.key_requests.remove(i);
+        self.use_key(addr, key);
         self.command(match key {
             Some(key) => Command::LinkKeyRequestReply { addr, key },
             None => Command::LinkKeyRequestNegativeReply { addr },
         });
+    }
+
+    fn use_key(&mut self, addr: BdAddr, key: Option<[u8; 16]>) {
+        if let Some(l) = self.links.iter_mut().find(|l| l.addr == addr) {
+            l.key = key;
+        }
+    }
+
+    /// The link key, if the link is encrypted with Secure Connections: LE
+    /// keys may be made from it
+    pub fn secure_key(&self, handle: u16) -> Option<[u8; 16]> {
+        self.links.iter().find(|l| l.handle == handle && l.encrypted && l.aes_ccm)?.key
     }
 
     /// Asks to become the central of a link the device opened
@@ -364,7 +430,8 @@ impl Links {
         l.checking = false;
         if key_size.map_or(!known, |size| size >= MIN_KEY_SIZE) {
             l.encrypted = true;
-            self.out.push_back(Output::Encrypted { handle, key_size });
+            let aes_ccm = l.aes_ccm;
+            self.out.push_back(Output::Encrypted { handle, key_size, aes_ccm });
             self.security_ended(handle, Ok(()));
         } else {
             self.security_ended(handle, Err(failure));
@@ -411,10 +478,10 @@ impl Links {
             Event::ConnectionComplete { status, handle, addr, link_type: LinkType::Acl } => {
                 self.on_connection_complete(now, status, handle, addr);
             }
-            Event::ConnectionRequest { addr, link_type, .. } => {
-                // Voice links are for a module of their own
+            // Voice links are hfp's
+            Event::ConnectionRequest { addr, link_type: LinkType::Acl, .. } => {
                 let known = self.links.iter().any(|l| l.addr == addr);
-                self.command(if link_type == LinkType::Acl && !known {
+                self.command(if !known {
                     Command::AcceptConnectionRequest { addr, role: Role::Peripheral }
                 } else {
                     Command::RejectConnectionRequest { addr, reason: status::REJECTED_LIMITED_RESOURCES }
@@ -432,7 +499,10 @@ impl Links {
                 }
             }
             Event::AuthenticationComplete { status, handle } => self.security_refused(now, handle, status, false),
-            Event::EncryptionChange { status: status::SUCCESS, handle, on: true, key_size } => {
+            Event::EncryptionChange { status: status::SUCCESS, handle, on: true, aes_ccm, key_size } => {
+                if let Some(l) = self.link(handle) {
+                    l.aes_ccm = aes_ccm;
+                }
                 self.encryption_on(now, handle, key_size);
             }
             Event::EncryptionChange { status: status::SUCCESS, handle, .. } => {
@@ -457,13 +527,19 @@ impl Links {
                 self.out.push_back(Output::KeyNeeded { addr });
             }
             Event::LinkKeyNotification { addr, key, key_type } => {
+                self.use_key(addr, Some(key));
                 self.out.push_back(Output::KeyCreated { addr, key, key_type });
+                self.pairing_ended(addr);
+            }
+            Event::SimplePairingComplete { addr, .. } => self.pairing_ended(addr),
+            Event::UserPasskeyNotification { addr, passkey } => {
+                self.out.push_back(Output::Passkey { addr, passkey: Passkey(passkey), legacy: false });
             }
             Event::IoCapabilityRequest { addr } => {
                 self.command(if self.may_pair(addr) {
                     Command::IoCapabilityRequestReply {
                         addr,
-                        io_capability: IO_NO_INPUT_NO_OUTPUT,
+                        io_capability: if self.is_displayed(addr) { IO_DISPLAY_ONLY } else { IO_NO_INPUT_NO_OUTPUT },
                         oob_present: 0,
                         auth_requirements: AUTH_GENERAL_BONDING,
                     }
@@ -479,11 +555,20 @@ impl Links {
             // Nobody to type or to carry them
             Event::UserPasskeyRequest { addr } => self.command(Command::UserPasskeyRequestNegativeReply { addr }),
             Event::RemoteOobDataRequest { addr } => self.command(Command::RemoteOobDataRequestNegativeReply { addr }),
-            Event::PinCodeRequest { addr } => self.command(if self.may_pair(addr) {
-                Command::PinCodeRequestReply { addr, pin: LEGACY_PIN.to_vec() }
-            } else {
-                Command::PinCodeRequestNegativeReply { addr }
-            }),
+            Event::PinCodeRequest { addr } if !self.may_pair(addr) => {
+                self.command(Command::PinCodeRequestNegativeReply { addr });
+            }
+            Event::PinCodeRequest { addr } => {
+                let pin = match self.display.filter(|d| d.0 == addr) {
+                    Some((_, random)) => {
+                        let passkey = Passkey::random(random);
+                        self.out.push_back(Output::Passkey { addr, passkey, legacy: true });
+                        passkey.digits().into_bytes()
+                    }
+                    None => LEGACY_PIN.to_vec(),
+                };
+                self.command(Command::PinCodeRequestReply { addr, pin });
+            }
             _ => {}
         }
     }
@@ -512,6 +597,8 @@ impl Links {
             by_device: incoming,
             role,
             encrypted: false,
+            aes_ccm: false,
+            key: None,
             checking: false,
             security: Security::None,
             closing: None,
@@ -777,7 +864,7 @@ mod tests {
             ]
         );
         l.on_event(T0, &encrypted());
-        let on = Output::Encrypted { handle: 1, key_size: None };
+        let on = Output::Encrypted { handle: 1, aes_ccm: false, key_size: None };
         assert_eq!(out(&mut l), [on, Output::Security { handle: 1, result: Ok(()) }]);
         assert!(l.is_encrypted(1));
         l.secure(T0, 1);
@@ -820,6 +907,40 @@ mod tests {
     }
 
     #[test]
+    fn a_number_is_shown_for_one_device_only() {
+        let io = |l: &mut Links| {
+            l.on_event(T0, &Event::IoCapabilityRequest { addr: A });
+            let Some(Output::Command(Command::IoCapabilityRequestReply { io_capability, .. })) = out(l).pop() else {
+                panic!()
+            };
+            io_capability
+        };
+        let mut l = connected();
+        l.secure(T0, 1);
+        l.set_display(Some((BdAddr([9; 6]), |b| b.fill(7))));
+        assert_eq!(io(&mut l), 3);
+        l.set_display(Some((A, |b| b.fill(7))));
+        assert_eq!(io(&mut l), 0);
+        l.on_event(T0, &Event::UserPasskeyNotification { addr: A, passkey: 42 });
+        let shown = |passkey, legacy| Output::Passkey { addr: A, passkey: Passkey(passkey), legacy };
+        assert_eq!(out(&mut l), [shown(42, false)]);
+        l.on_event(T0, &Event::LinkKeyNotification { addr: A, key: [7; 16], key_type: 5 });
+        assert!(out(&mut l).contains(&Output::DisplayEnded { addr: A }));
+        assert_eq!(io(&mut l), 3);
+        // An old keyboard: the number is its PIN
+        l.set_display(Some((A, |b| b.fill(7))));
+        l.on_event(T0, &Event::PinCodeRequest { addr: A });
+        let told = out(&mut l);
+        let pins = told.iter().filter_map(|o| match o {
+            Output::Command(Command::PinCodeRequestReply { pin, .. }) => Some(pin.clone()),
+            Output::Passkey { passkey, legacy: true, .. } => Some(passkey.digits().into_bytes()),
+            _ => None,
+        });
+        let pins: Vec<_> = pins.collect();
+        assert!(pins.len() == 2 && pins[0] == pins[1] && pins[0].len() == 6, "{}", pins.len());
+    }
+
+    #[test]
     fn a_refused_key_fails_and_a_collision_waits_for_the_device() {
         let mut l = connected();
         l.secure(T0, 1);
@@ -828,7 +949,7 @@ mod tests {
         assert_eq!(out(&mut l), [Output::Security { handle: 1, result: Err(5) }]);
         for collision in [
             Event::AuthenticationComplete { status: 0x2A, handle: 1 },
-            Event::EncryptionChange { status: 0x23, handle: 1, on: false, key_size: None },
+            Event::EncryptionChange { status: 0x23, handle: 1, on: false, aes_ccm: false, key_size: None },
         ] {
             l.secure(T0, 1);
             l.on_event(T0, &collision);
@@ -853,12 +974,18 @@ mod tests {
         assert_eq!(notes(&mut l), [Note::CrossedPage, Note::CrossedLink]);
         for device_goes_on in [true, false] {
             l.secure(T0, 1);
-            l.on_event(T0, &Event::EncryptionChange { status: 0x2A, handle: 1, on: false, key_size: None });
+            l.on_event(
+                T0,
+                &Event::EncryptionChange { status: 0x2A, handle: 1, on: false, aes_ccm: false, key_size: None },
+            );
             assert_eq!(notes(&mut l), [Note::Collision { encryption: true, status: 0x2A }]);
             if device_goes_on {
                 l.on_event(T0, &encrypted());
                 assert_eq!(notes(&mut l), [Note::DeviceSecured]);
-                l.on_event(T0, &Event::EncryptionChange { status: 0, handle: 1, on: false, key_size: None });
+                l.on_event(
+                    T0,
+                    &Event::EncryptionChange { status: 0, handle: 1, on: false, aes_ccm: false, key_size: None },
+                );
             } else {
                 l.on_timeout(DEVICE_SECURITY_TIMEOUT);
                 assert_eq!(notes(&mut l), [Note::DeviceDidNotSecure { encryption: true }]);
@@ -868,7 +995,7 @@ mod tests {
 
     /// Encryption came on; what the controller tells of its key
     fn encrypted() -> Event {
-        Event::EncryptionChange { status: 0, handle: 1, on: true, key_size: None }
+        Event::EncryptionChange { status: 0, handle: 1, on: true, aes_ccm: false, key_size: None }
     }
 
     #[test]
@@ -898,7 +1025,7 @@ mod tests {
                 let status = answer.err().unwrap_or(status::INSUFFICIENT_SECURITY);
                 let expected = if good {
                     [
-                        Output::Encrypted { handle: 1, key_size: answer.ok() },
+                        Output::Encrypted { handle: 1, aes_ccm: false, key_size: answer.ok() },
                         Output::Security { handle: 1, result: Ok(()) },
                     ]
                 } else {
@@ -913,7 +1040,7 @@ mod tests {
         // Version 2 of the event tells it at once
         let mut l = connected();
         l.set_key_sizes(true);
-        l.on_event(T0, &Event::EncryptionChange { status: 0, handle: 1, on: true, key_size: Some(1) });
+        l.on_event(T0, &Event::EncryptionChange { status: 0, handle: 1, on: true, aes_ccm: false, key_size: Some(1) });
         assert!(!l.is_encrypted(1) && !l.is_up(1));
     }
 
@@ -946,12 +1073,10 @@ mod tests {
     }
 
     #[test]
-    fn voice_and_second_links_are_refused() {
+    fn a_second_link_is_refused() {
         let mut l = connected();
-        for (addr, link_type) in [(A, LinkType::Acl), (B, LinkType::Esco)] {
-            l.on_event(T0, &Event::ConnectionRequest { addr, class: 0, link_type });
-            let reject = Command::RejectConnectionRequest { addr, reason: status::REJECTED_LIMITED_RESOURCES };
-            assert_eq!(out(&mut l), [Output::Command(reject)]);
-        }
+        l.on_event(T0, &Event::ConnectionRequest { addr: A, class: 0, link_type: LinkType::Acl });
+        let reject = Command::RejectConnectionRequest { addr: A, reason: status::REJECTED_LIMITED_RESOURCES };
+        assert_eq!(out(&mut l), [Output::Command(reject)]);
     }
 }

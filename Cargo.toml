@@ -21,6 +21,7 @@ members = [
     "crates/transport/bt-chips",
     "crates/platform/win-sys",
     "crates/platform/mac-sys",
+    "crates/platform/linux-sys",
     "crates/platform/os-api",
     "crates/platform/os-host",
     "crates/transport/hci-transport",
@@ -64,6 +65,7 @@ members = [
     "crates/profiles/voice-link",
     "crates/processing/dsp",
     "crates/audio/test-signal",
+    "crates/audio/resample",
     "crates/profiles/link-api",
     "crates/profiles/hid-types",
     "crates/profiles/hid-input",
@@ -80,6 +82,14 @@ members = [
     "crates/app/ui-model",
     "crates/app/ui-host",
     "tools/sign-update",
+    "tools/bt-virtual-controller",
+    "tools/bluecaster-emu",
+    "tools/bluecaster-emu-headset",
+    "tools/bluecaster-emu-hearing-aid",
+    "tools/bluecaster-emu-le-headset",
+    "tools/bluecaster-emu-host",
+    "tools/bluecaster-emu-peer",
+    "tools/bluecaster-emu-test",
 ]
 # Vendored aptX Adaptive encoder: a path dependency of codec-aptx-adaptive,
 # kept out of the workspace (its unit tests read upstream's reference vectors, not vendored).
@@ -141,6 +151,7 @@ spatial-matrix = { path = "crates/processing/spatial-matrix" }
 bluecaster-core = { path = "crates/app/core", default-features = false }
 win-sys = { path = "crates/platform/win-sys" }
 mac-sys = { path = "crates/platform/mac-sys" }
+linux-sys = { path = "crates/platform/linux-sys" }
 os-api = { path = "crates/platform/os-api" }
 os-host = { path = "crates/platform/os-host" }
 hci-open-proto = { path = "crates/transport/hci-open-proto" }
@@ -162,6 +173,7 @@ aptx-adaptive = { path = "crates/codecs/aptx-adaptive" }
 voice-link = { path = "crates/profiles/voice-link" }
 dsp = { path = "crates/processing/dsp" }
 test-signal = { path = "crates/audio/test-signal" }
+resample = { path = "crates/audio/resample" }
 hid-types = { path = "crates/profiles/hid-types" }
 hid-input = { path = "crates/profiles/hid-input" }
 input-helper = { path = "crates/profiles/input-helper" }
@@ -171,6 +183,9 @@ speaker-layout = { path = "crates/processing/speaker-layout" }
 session-host = { path = "crates/platform/session-host" }
 ui-model = { path = "crates/app/ui-model" }
 ui-host = { path = "crates/app/ui-host" }
+bt-virtual-controller = { path = "tools/bt-virtual-controller" }
+bluecaster-emu-headset = { path = "tools/bluecaster-emu-headset" }
+bluecaster-emu-host = { path = "tools/bluecaster-emu-host" }
 
 cc = "1.2"
 tracing = "0.1"
@@ -186,6 +201,14 @@ socket2 = "0.6"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The patterns of tools/bluecaster-emu-test
+regex = "1"
+# Pairing over Bluetooth LE in our own stack (bt-engine): AES-128, AES-CMAC
+# and P-256 (RustCrypto), and random numbers from the system
+aes = "0.8"
+cmac = "0.7"
+p256 = { version = "0.14", default-features = false, features = ["ecdh"] }
+getrandom = "0.3"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
