@@ -16,7 +16,7 @@ and will replace `tools/emu/run_test.py` suite by suite. Until then, both exist.
 Build BlueCaster, the virtual adapters and the runner:
 
 ```
-cargo build --release -p bluecaster-core-exe -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-peer -p bluecaster-emu-test
+cargo build --release -p bluecaster-core-exe -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-le-headset -p bluecaster-emu-hearing-aid -p bluecaster-emu-peer -p bluecaster-emu-test
 ```
 
 Then run some cases:
@@ -38,6 +38,9 @@ target/release/bluecaster-emu-test "peer/*" --bluecaster target/debug/bluecaster
 | `codecs` | `bluecaster-emu`, `bluecaster-emu-headset` and `bluecaster_decode` (see [Building](building.md)) |
 | `peer` | `bluecaster-emu`, `bluecaster-emu-peer`, and a debug build of `bluecaster-core` for most cases. The cases that stream audio, such as `share-audio`, also need `bluecaster-emu-headset`. |
 | `hid` | `bluecaster-emu`, `bluecaster-emu-peer` and Windows. The two `-helper` cases need a debug build. |
+| `le-audio` | `bluecaster-emu`, `bluecaster-emu-le-headset` and `bluecaster_decode`. `stereo-agent` needs Windows. |
+| `le-pairing` | `bluecaster-emu` and `bluecaster-emu-headset` |
+| `asha` | `bluecaster-emu`, `bluecaster-emu-hearing-aid` and `bluecaster-emu-headset` |
 
 None of the suites needs Python. The runner looks for the other programs in its
 own folder first, then in `target/release`.
@@ -84,6 +87,19 @@ The headphones do not decode audio. They record the Bluetooth traffic for
 case fails if the count differs from the recording. It also fails if packets are
 lost or out of order.
 
+## The emulated LE Audio headphones
+
+`bluecaster-emu-le-headset` emulates a headset, one earbud or a mono headset.
+Its options set what the device supports and which problems it simulates. To list
+them, use `--help`. In the runner, `src/le_audio/devices.rs` translates the
+arguments of `emu_le_audio_sink.py` into these options. Adapter problems, such as
+a refused stream, are [faults](virtual-controller-dev.md#control-channel) that the runner installs
+in the virtual controller.
+
+A case fails if BlueCaster sends audio data too late for its interval. Heavy
+load on the PC can cause this. If a case fails only for this reason and
+`--jobs` is 1, the runner retries it once.
+
 ## Adding a case
 
 Until `run_test.py` is gone, add codec cases to both programs: to its tables, and
@@ -111,20 +127,35 @@ BLUECASTER_EMU_TEST_ARGS="--bluecaster PATH --controllers PATH --decoder PATH" \
 | `--sink b2b-*` | 3 | 3, suite `b2b` | `bluecaster-emu` and a second BlueCaster, no Python |
 | Other `--sink` cases | 32 | – | |
 | `--peer` | 21 | 20, suite `peer` | `bluecaster-emu-peer` and `bluecaster-emu-headset`, no Python |
-| `--le-audio` | 73 | – | |
+| `--le-audio` | 73 | 26, suite `le-audio` | `bluecaster-emu-le-headset`, no Python |
 | `--link` | 40 | – | |
 | `--hid` | 25 | 25, suite `hid` | `bluecaster-emu-peer`, no Python |
 | `--auracast` | 16 | – | |
 | `--voice` | 13 | – | |
 | `--multi` | 13 | – | |
-| `--asha` | 7 | – | |
-| `--le-pairing` | 6 | – | |
+| `--asha` | 7 | 7, suite `asha` | `bluecaster-emu-hearing-aid`, no Python |
+| `--le-pairing` | 6 | 6, suite `le-pairing` | `bluecaster-emu-headset`, no Python |
 | `--scan` | 3 | – | |
 
 The remaining case of `--peer`, `peer-unit`, runs the unit tests of the Python
 peer. For the Rust peer, run
 `cargo test -p bluecaster-emu-peer -p bluecaster-emu-host`. `peer-gamepad` exists
 only in the runner.
+
+The other 47 cases of `--le-audio` need features that
+`bluecaster-emu-le-headset` does not have yet:
+
+| Cases | Missing feature |
+|---|---|
+| `mic-*` (9) | Microphone streams |
+| `csip-*` (8) | Sets of two earbuds |
+| `mcp-*` (8) and `ccp-*` (4) | Reading and controlling media and calls on the PC |
+| `tmap-*` and `gmap-*` (7) | The roles for telephony, media and gaming |
+| `vcp-*` (6) | Volume control |
+| `gatt-*` (5) | Services that change, and a device that does not respond |
+
+`--auracast` needs broadcast support in the virtual controller and an emulated
+device that receives broadcasts.
 
 ### Python files to remove
 
@@ -145,6 +176,16 @@ You can remove these now:
 When you remove `--hid` and `--peer`, also remove them from `building.md` and its
 translations, `hid-host-dev.md`, `virtual-controller-dev.md` and `debug-peer.md`.
 
+The suites `le-pairing` and `asha` replace the following code, so you can
+remove it too:
+
+- `asha_tests.py` and `g722.py`, with the option `--asha` in `run_test.py`
+- `emu_asha.py`, with `--asha` and `--asha-out` in `emu_sink.py`
+- The code behind `--le-pairing` in `run_test.py`
+
+When you remove them, also remove `tests/python_le_tables.rs` in
+`bluecaster-emu-test`, except for its LE Audio part.
+
 Keep these for now:
 
 - `debug_peer.py` and all of `peer/*.py`. `share_linux_test.py` starts the Python peer
@@ -162,11 +203,11 @@ In the suite `codecs`, `sbc-system-sound` and `sbc-own-device` still need
 `run_test.py`.
 
 The suites that are not ported still need `emu_sink.py`, `emu_headset2.py`, the
-rest of `run_test.py` and the Bumble environment. These features of
+rest of `run_test.py` and the Bumble environment. LE Audio and Auracast still need
+`emu_le_audio_sink.py`, `le_audio/` and `le_audio_tests/`. These features of
 `emu_sink.py` are not ported to Rust yet:
 
 - Calls and the microphone (`--hfp`, `--phone`), for `--voice`
-- LE Audio and hearing aids (`--le-audio-adv`, `--asha`)
 - Links that fail or connect at a bad moment, such as `--opens-a2dp`,
   `--pages-first` and `--hangs-after-suspend`, for `--link`
 - Noise control and equalizer settings (`--sony-nc`, `--sony-eq`,

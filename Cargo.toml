@@ -85,6 +85,8 @@ members = [
     "tools/bt-virtual-controller",
     "tools/bluecaster-emu",
     "tools/bluecaster-emu-headset",
+    "tools/bluecaster-emu-hearing-aid",
+    "tools/bluecaster-emu-le-headset",
     "tools/bluecaster-emu-host",
     "tools/bluecaster-emu-peer",
     "tools/bluecaster-emu-test",

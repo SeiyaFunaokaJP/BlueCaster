@@ -2,7 +2,7 @@
 //! that know what to do with them. What happens is told in lines, which the
 //! tests look for.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::mpsc::Sender;
 
 use bluecaster_emu_host::runtime::Application;
@@ -12,7 +12,7 @@ use bluecaster_emu_host::{
 
 use crate::avdtp::{Endpoint, Session, State, Step};
 use crate::codecs::{self, Codec};
-use crate::description::{Description, LeKeyAnswer};
+use crate::description::{Description, LeKeyAnswer, LowEnergy};
 use crate::earbuds::{self, Act, Earbuds, Out, Place};
 use crate::jobs::Job;
 use crate::media::Counts;
@@ -26,6 +26,8 @@ const CONTROL_CHANNEL: u8 = 1;
 const AUDIO_SINK_RECORD: u32 = 0x0001_0001;
 const DEVICE_ID_RECORD: u32 = 0x0001_0010;
 const USER_ENDED: u8 = 0x13;
+/// The reasons of a link whose two sides have different keys
+const WRONG_KEY: [u8; 2] = [0x05, 0x06];
 /// The signal of a pairing request
 const PAIRING_REQUEST: u8 = 0x01;
 
@@ -71,6 +73,10 @@ pub struct Headset {
     early: Vec<(ChannelId, Vec<u8>)>,
     advertising: Option<Advertising>,
     le_links_to_drop: Option<u8>,
+    /// The link key the pairing under way made over LE
+    made_link_key: Option<[u8; 16]>,
+    /// Classic links whose key comes from a pairing on them
+    paired: BTreeSet<u16>,
 }
 
 /// How the host of these headphones is set up
@@ -106,6 +112,8 @@ impl Headset {
             control: None,
             early: Vec::new(),
             advertising: None,
+            made_link_key: None,
+            paired: BTreeSet::new(),
         }
     }
 
@@ -128,16 +136,25 @@ impl Headset {
             let protocols = !self.description.device_id_without_protocols;
             host.add_record(DEVICE_ID_RECORD, records::device_id(id, protocols));
         }
+        if let Some(pairing) = &self.description.le_pairing {
+            host.set_link_keys_over_le(pairing.link_key, pairing.h7);
+        }
         if let Some(kind) = self.description.low_energy {
             for service in low_energy::services(kind) {
                 host.add_service(service);
             }
-            say(match kind {
-                crate::description::LowEnergy::LeAudio => "LE GATT: PACS, ASCS and CAS",
-                crate::description::LowEnergy::Battery => "LE GATT: Battery Service only",
-            });
-            self.advertise(host, low_energy::plain(&self.description.name));
-            say("LE GATT: advertising without LE Audio");
+            match kind {
+                LowEnergy::LeAudio => say("LE GATT: PACS, ASCS and CAS"),
+                LowEnergy::Battery => say("LE GATT: Battery Service only"),
+                LowEnergy::Announced => {}
+            }
+            if kind == LowEnergy::Announced {
+                self.advertise(host, low_energy::le_audio(&self.description.name));
+                say("advertising LE Audio (CAS)");
+            } else {
+                self.advertise(host, low_energy::plain(&self.description.name));
+                say("LE GATT: advertising without LE Audio");
+            }
         }
         host.set_visible(true);
     }
@@ -351,6 +368,10 @@ impl Headset {
 
     fn disconnected(&mut self, host: &mut Host, link: Link, reason: u8) {
         say(&format!("link down (0x{reason:02X})"));
+        self.paired.remove(&link.handle);
+        if !link.le && WRONG_KEY.contains(&reason) {
+            say("link key: authentication failed");
+        }
         self.signalling.remove(&link.handle);
         // The host closes the channels first; this is for what it did not know
         self.media.retain(|_, m| m.link != link.handle);
@@ -361,6 +382,32 @@ impl Headset {
             }
         } else {
             self.tell_earbuds(host, |e, out| e.unlinked(out));
+        }
+    }
+
+    /// The new key of a pairing: over LE that may be one for BR/EDR, too
+    fn paired(&mut self, host: &mut Host, link: Link) {
+        let Some(rules) = &self.description.le_pairing else { return };
+        if !link.le {
+            self.paired.insert(link.handle);
+            return say("classic pairing");
+        }
+        let made = self.made_link_key.take().map_or("-".into(), |key| hex(key.into_iter()));
+        say(&format!("LE pairing: link key {made}"));
+        if let Some(text) = &rules.keeps_link_key {
+            match u128::from_str_radix(text, 16) {
+                Ok(key) if text.len() == 32 => {
+                    let device = host.identity_of(link.handle).unwrap_or(link.address);
+                    host.set_link_key(device, Some(key.to_be_bytes()));
+                }
+                _ => say("problem: keeps_link_key is not 32 hex digits"),
+            }
+        }
+    }
+
+    fn encrypted(&self, link: Link) {
+        if self.description.le_pairing.is_some() && !link.le && link.encrypted && !self.paired.contains(&link.handle) {
+            say("link key: authenticated with the key the sink has");
         }
     }
 
@@ -428,6 +475,9 @@ impl Application for Headset {
                 }
             }
             Event::StreamClosed { stream } => _ = self.control_closed(host, Channel::Stream(stream)),
+            Event::LinkKeyMade { key, .. } => self.made_link_key = Some(key),
+            Event::Paired(link) => self.paired(host, link),
+            Event::EncryptionChanged(link) => self.encrypted(link),
             Event::LeKeysAsked(_) => self.le_keys_asked(),
             Event::LeKeysMade { device, .. } => Headset::le_keys_made(host, device),
             Event::LeKeysFailed { reason, .. } => say(&format!("CTKD: pairing failed 0x{reason:02X}")),

@@ -7,9 +7,11 @@ use crate::classic::Classic;
 use crate::classic_smp::Deriving;
 use crate::gatt_server::Database;
 use crate::hci::{COMMAND_BITS, command as cmd, event as ev, h4};
+use crate::iso::Iso;
 use crate::keys::{KeyStore, PeerKeys};
 use crate::l2cap::{Channel, ChannelId};
-use crate::le::Le;
+use crate::le::{Le, LeParameters};
+use crate::le_channels::LeChannel;
 use crate::rfcomm::Multiplexer;
 use crate::sdp::{Records, Search};
 use crate::smp::{Pairing, PairingRules};
@@ -79,6 +81,14 @@ pub enum Event {
         /// Of SMP (Core Vol 3 Part H, 3.5.5)
         reason: u8,
     },
+    /// A pairing over LE left a link key for BR/EDR
+    /// ([`Host::set_link_keys_over_le`]). It is stored already.
+    LinkKeyMade {
+        link: Link,
+        device: Address,
+        /// In the order of HCI
+        key: [u8; 16],
+    },
     /// The user is to type the passkey the other device shows
     /// ([`Host::enter_passkey`])
     PasskeyWanted(Link),
@@ -145,6 +155,29 @@ pub enum Event {
         handle: u16,
         value: Vec<u8>,
     },
+    /// The other side wants to open a stream: [`Host::accept_stream`] or
+    /// [`Host::reject_stream`]
+    IsoAsked {
+        link: Link,
+        stream: u16,
+        /// What both sides know it by
+        group: u8,
+        id: u8,
+    },
+    IsoUp {
+        stream: u16,
+    },
+    /// It ended or never came up
+    IsoDown {
+        stream: u16,
+        reason: u8,
+    },
+    /// An SDU, empty if it was lost on air
+    IsoData {
+        stream: u16,
+        sequence: u16,
+        data: Vec<u8>,
+    },
     /// Something went wrong that nobody waits for
     Problem(String),
 }
@@ -170,12 +203,14 @@ pub struct Host {
     pub(crate) classic: Classic,
     pub(crate) psms: BTreeSet<u16>,
     pub(crate) channels: BTreeMap<ChannelId, Channel>,
+    pub(crate) le_channels: BTreeMap<ChannelId, LeChannel>,
     pub(crate) records: Records,
     pub(crate) searches: BTreeMap<ChannelId, Search>,
     pub(crate) rfcomm_channels: BTreeSet<u8>,
     pub(crate) multiplexers: BTreeMap<ChannelId, Multiplexer>,
 
     pub(crate) le: Le,
+    pub(crate) iso: Iso,
     pub(crate) database: Database,
     pub(crate) key_pair: crypto::KeyPair,
 }
@@ -232,6 +267,7 @@ pub(crate) struct LinkState {
     /// LE keys are being made from the link key
     pub deriving: Option<Deriving>,
     pub att: AttState,
+    pub le_parameters: Option<LeParameters>,
 }
 
 pub(crate) struct AttState {
@@ -263,6 +299,7 @@ impl LinkState {
             aes: false,
             deriving: None,
             att: AttState { mtu: ATT_MTU, open: None, waiting: VecDeque::new() },
+            le_parameters: None,
         }
     }
 }
@@ -289,11 +326,13 @@ impl Host {
             classic: Classic::default(),
             psms: BTreeSet::new(),
             channels: BTreeMap::new(),
+            le_channels: BTreeMap::new(),
             records: Records::default(),
             searches: BTreeMap::new(),
             rfcomm_channels: BTreeSet::new(),
             multiplexers: BTreeMap::new(),
             le: Le::default(),
+            iso: Iso::default(),
             database: Database::default(),
             key_pair: crypto::KeyPair::generate(),
         };
@@ -345,6 +384,16 @@ impl Host {
         self.keys.get(device)
     }
 
+    /// Changes the link key kept for a device; None: there is none any more
+    pub fn set_link_key(&mut self, device: Address, key: Option<[u8; 16]>) {
+        self.store_keys(device, |k| k.link_key = key);
+    }
+
+    /// The parameters of an LE link as they are now
+    pub fn le_parameters(&self, handle: u16) -> Option<LeParameters> {
+        self.links.get(&handle)?.le_parameters
+    }
+
     // --- What the owner of the host moves
 
     /// Takes a packet of the controller, H4 type first
@@ -354,9 +403,16 @@ impl Host {
             Some((&h4::ACL, rest)) => {
                 self.on_acl(rest);
             }
+            Some((&h4::ISO, rest)) => {
+                self.on_iso(rest);
+            }
             _ => {}
         }
         self.send_data();
+    }
+
+    pub(crate) fn send_packet(&mut self, packet: Vec<u8>) {
+        self.to_controller.push_back(packet);
     }
 
     /// The next packet for the controller, H4 type first
@@ -591,8 +647,12 @@ impl Host {
             }
             return Some(());
         }
+        if self.iso_ended(handle, reason) {
+            return Some(());
+        }
         let state = self.links.remove(&handle)?;
         self.channels_lost(handle);
+        self.le_channels_lost(handle);
         self.database.forget_link(handle);
         let waiting = state.att.waiting.into_iter().map(|(ticket, _)| ticket);
         let tickets = [state.authenticating, state.encrypting, state.att.open, state.pairing.and_then(|p| p.ticket)];

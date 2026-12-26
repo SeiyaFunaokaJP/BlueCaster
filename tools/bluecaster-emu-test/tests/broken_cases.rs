@@ -67,7 +67,9 @@ fn find(options: &Options, name: &str) -> Case {
 fn plan(case: &mut Case) -> &mut Plan {
     match &mut case.steps {
         Steps::Plan(plan) => plan,
-        Steps::Peer(_) | Steps::Hid(_) => panic!("{}: has no plan", case.name),
+        Steps::Peer(_) | Steps::Hid(_) | Steps::LePairing(_) | Steps::LeAudio(_) | Steps::HearingAid(_) => {
+            panic!("{}: has no plan", case.name)
+        }
     }
 }
 

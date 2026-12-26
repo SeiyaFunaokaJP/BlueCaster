@@ -35,6 +35,9 @@ pub struct Description {
     /// None: they do not list the channel LE keys are made on
     pub le_keys: Option<LeKeys>,
     pub low_energy: Option<LowEnergy>,
+    /// What a pairing over LE leaves for BR/EDR. None: nothing, and nothing
+    /// is said about it
+    pub le_pairing: Option<LePairing>,
     /// The PC's first LE link ends with this reason while it is being
     /// encrypted
     pub drops_first_le_link: Option<u8>,
@@ -60,6 +63,7 @@ impl Default for Description {
             maker: None,
             le_keys: None,
             low_energy: None,
+            le_pairing: None,
             drops_first_le_link: None,
             pages_first: None,
         }
@@ -136,6 +140,19 @@ pub enum LeKeyAnswer {
     Ignore,
 }
 
+/// Pairing over LE by headphones that also have BR/EDR
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LePairing {
+    /// Both sides make a link key from the LE one
+    pub link_key: bool,
+    /// With the function h7 (CT2)
+    pub h7: bool,
+    /// The link key they go on using all the same, 32 hex digits in the order
+    /// of HCI
+    pub keeps_link_key: Option<String>,
+}
+
 /// The GATT services at the classic address
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -144,6 +161,8 @@ pub enum LowEnergy {
     LeAudio,
     /// Only the battery
     Battery,
+    /// None: they only advertise LE Audio
+    Announced,
 }
 
 /// The service of a maker's app, with its state at the start
