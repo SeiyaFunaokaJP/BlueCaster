@@ -567,7 +567,7 @@ impl Application for Peer {
                 self.central.on_inquiry_result(address, class_of_device, rssi, &data);
             }
             Event::InquiryEnded => {}
-            Event::Advertisement { address, connectable, rssi, data } => {
+            Event::Advertisement { address, connectable, rssi, data, .. } => {
                 self.central.on_advertisement(address, connectable, rssi, &data);
             }
             Event::Written { link, handle, value } => {
@@ -603,6 +603,14 @@ impl Application for Peer {
             | Event::IsoSent { .. }
             | Event::WriteAsked { .. }
             | Event::Read { .. } => {}
+            // Nor broadcasts
+            Event::TrainFound { .. }
+            | Event::TrainNotFound { .. }
+            | Event::TrainData { .. }
+            | Event::GroupTold { .. }
+            | Event::TrainLost { .. }
+            | Event::GroupUp { .. }
+            | Event::GroupDown { .. } => {}
             Event::Problem(problem) => self.event("problem", json!({"error": problem})),
             // Not asked for here
             Event::ChannelRequested(_) | Event::CloseHeld(_) | Event::Searched(_) | Event::EarlySent { .. } => {}

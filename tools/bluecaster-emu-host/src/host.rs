@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use crate::broadcast::{Broadcasts, GroupInfo};
 use crate::classic::Classic;
 use crate::classic_smp::Deriving;
 use crate::gatt_server::Database;
@@ -150,6 +151,43 @@ pub enum Event {
         connectable: bool,
         rssi: i8,
         data: Vec<u8>,
+        /// None: with the packets of Bluetooth 4
+        extended: Option<Extended>,
+    },
+    /// What [`Host::find_train`] looked for: periodic advertising, under the
+    /// number `train`
+    TrainFound {
+        train: u16,
+        advertiser: Address,
+        sid: u8,
+    },
+    /// The host gave up, or the controller did
+    TrainNotFound {
+        reason: u8,
+    },
+    /// Whole, once in each interval
+    TrainData {
+        train: u16,
+        data: Vec<u8>,
+    },
+    /// The train tells of a broadcast isochronous group, once in each interval
+    GroupTold {
+        train: u16,
+        info: GroupInfo,
+    },
+    TrainLost {
+        train: u16,
+    },
+    /// The host hears the streams it asked for in [`Host::join_group`], in
+    /// that order; their data is [`Event::IsoData`]
+    GroupUp {
+        group: u8,
+        streams: Vec<u16>,
+    },
+    /// It ended, or could not be heard
+    GroupDown {
+        group: u8,
+        reason: u8,
     },
     /// A GATT client of this host's server wrote a value
     Written {
@@ -215,6 +253,14 @@ pub enum Event {
     Problem(String),
 }
 
+/// What only an extended advertisement has
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Extended {
+    /// Which of the advertising sets of the device
+    pub sid: u8,
+    pub scannable: bool,
+}
+
 pub struct Host {
     pub(crate) config: Config,
     pub(crate) keys: KeyStore,
@@ -247,6 +293,7 @@ pub struct Host {
 
     pub(crate) le: Le,
     pub(crate) iso: Iso,
+    pub(crate) broadcasts: Broadcasts,
     pub(crate) database: Database,
     pub(crate) key_pair: crypto::KeyPair,
 }
@@ -374,6 +421,7 @@ impl Host {
             multiplexers: BTreeMap::new(),
             le: Le::default(),
             iso: Iso::default(),
+            broadcasts: Broadcasts::default(),
             database: Database::default(),
             key_pair: crypto::KeyPair::generate(),
         };
