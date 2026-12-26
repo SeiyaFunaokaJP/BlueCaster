@@ -18,6 +18,8 @@ pub(crate) struct Le {
     refusal: Option<KeyRefusal>,
     /// Who may open channels to which PSM
     pub(crate) psms: BTreeMap<u16, LeChannelLimits>,
+    /// The controller recognizes paired devices by their private addresses
+    pub(crate) resolving: bool,
 }
 
 /// How often the devices of an LE link meet
@@ -48,6 +50,8 @@ pub enum OwnAddress {
     Identity,
     /// A new private address, made with the identity key
     Private,
+    /// This random one, for a caller that has to know it before
+    Chosen(Address),
 }
 
 #[derive(Debug, Clone)]
@@ -72,6 +76,7 @@ impl Host {
             OwnAddress::Public => self.address,
             OwnAddress::Identity => self.config.identity.address.unwrap_or(self.address),
             OwnAddress::Private => crypto::private_address(&self.config.identity.key),
+            OwnAddress::Chosen(address) => address,
         };
         if own.random {
             self.command(cmd::LE_SET_RANDOM_ADDRESS, &own.to_wire(), Then::Nothing);
@@ -103,6 +108,42 @@ impl Host {
     /// Nothing happens if it does not advertise
     pub fn stop_advertising(&mut self) {
         self.command(cmd::LE_SET_ADVERTISING_ENABLE, &[0], Then::Nothing);
+    }
+
+    /// Advertises once more as what [`Host::start_advertising`] set up, but
+    /// with this random address. Fails while it still advertises.
+    pub fn advertise_once(&mut self, address: Address) -> Ticket {
+        let ticket = self.tickets.new_ticket();
+        self.le.own = Some(address);
+        self.command(cmd::LE_SET_RANDOM_ADDRESS, &address.to_wire(), Then::Nothing);
+        self.command(cmd::LE_SET_ADVERTISING_ENABLE, &[1], Then::Nothing);
+        self.command(cmd::LE_SET_ADVERTISING_ENABLE, &[0], Then::Finish(ticket));
+        ticket
+    }
+
+    /// Whether the controller itself recognizes paired devices by their
+    /// private addresses, and tells their identities instead
+    pub fn set_resolving(&mut self, on: bool) -> Ticket {
+        let ticket = self.tickets.new_ticket();
+        self.le.resolving = on;
+        self.command(cmd::LE_SET_ADDRESS_RESOLUTION_ENABLE, &[on.into()], Then::Finish(ticket));
+        self.update_resolving_list();
+        ticket
+    }
+
+    /// Gives the controller the keys of all paired devices, if it is to
+    /// recognize them
+    pub(crate) fn update_resolving_list(&mut self) {
+        if !self.le.resolving {
+            return;
+        }
+        self.command(cmd::LE_CLEAR_RESOLVING_LIST, &[], Then::Nothing);
+        let own = self.config.identity.key;
+        let entries: Vec<_> = self.keys.identities().collect();
+        for (device, key) in entries {
+            let entry = [&device.with_type()[..], &reversed(key), &reversed(own)].concat();
+            self.command(cmd::LE_ADD_TO_RESOLVING_LIST, &entry, Then::Nothing);
+        }
     }
 
     /// Looks for devices, which come as events. `legacy`: with the commands

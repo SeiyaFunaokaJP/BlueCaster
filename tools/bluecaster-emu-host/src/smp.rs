@@ -479,6 +479,7 @@ impl Host {
             k.identity_key = pairing.identity_key.filter(|key| *key != [0; 16]);
             k.link_key = link_key.or(k.link_key);
         });
+        self.update_resolving_list();
         if let Some(key) = link_key {
             self.tell(Event::LinkKeyMade { link, device: identity, key });
         }

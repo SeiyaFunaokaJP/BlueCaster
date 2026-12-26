@@ -41,6 +41,8 @@ pub struct Description {
     /// The PC's first LE link ends with this reason while it is being
     /// encrypted
     pub drops_first_le_link: Option<u8>,
+    /// They connect to this PC by themselves
+    pub pages_first: Option<PagesFirst>,
 }
 
 impl Default for Description {
@@ -63,8 +65,19 @@ impl Default for Description {
             low_energy: None,
             le_pairing: None,
             drops_first_le_link: None,
+            pages_first: None,
         }
     }
+}
+
+/// Headphones that are turned on after the PC, and connect until it answers
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PagesFirst {
+    /// The PC's address
+    pub pc: String,
+    /// In seconds
+    pub after: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

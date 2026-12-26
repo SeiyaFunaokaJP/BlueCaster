@@ -17,7 +17,7 @@ use crate::sdp::{Records, Search};
 use crate::smp::{Pairing, PairingRules};
 use crate::ticket::Tickets;
 use crate::wire::Reader;
-use crate::{Address, Failure, Reply, Ticket, crypto, data};
+use crate::{Address, Failure, Reply, Ticket, crypto};
 
 /// Names a stream over RFCOMM for as long as the host lives
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -498,11 +498,7 @@ impl Host {
         name.resize(248, 0);
         self.command(cmd::WRITE_LOCAL_NAME, &name, Then::Nothing);
         self.set_class_of_device(self.config.class_of_device);
-        let mut response = data::field(data::NAME, self.config.name.as_bytes());
-        response.resize(240, 0);
-        // The first byte: no error correction needed
-        response.insert(0, 0);
-        self.command(cmd::WRITE_EXTENDED_INQUIRY_RESPONSE, &response, Then::Nothing);
+        self.set_inquiry_response(&[]);
         if self.supports(cmd::WRITE_INQUIRY_SCAN_TYPE) {
             // Interlaced: found sooner
             self.command(cmd::WRITE_INQUIRY_SCAN_TYPE, &[1], Then::Nothing);

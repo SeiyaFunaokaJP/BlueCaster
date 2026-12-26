@@ -41,7 +41,7 @@ Build the programs. `--shared-radio-emu` works only in debug builds, so build
 BlueCaster without `--release`:
 
 ```
-cargo build -p bluecaster-core-exe -p bluecaster-emu -p bluecaster-emu-peer -p bluecaster-emu-test
+cargo build -p bluecaster-core-exe -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-peer -p bluecaster-emu-test
 ```
 
 Then run the tests:
@@ -49,10 +49,6 @@ Then run the tests:
 ```
 target/debug/bluecaster-emu-test "share-*" --bluecaster target/debug/bluecaster-core.exe
 ```
-
-`share-audio` and `share-classic-audio` also need the Python environment
-(`python tools/emu/setup_env.py`), because the emulated headset is still a
-Python program.
 
 To try things by hand, run the programs in `target/debug`:
 
@@ -245,10 +241,10 @@ send `drop` while the peer is typing a long text.
 | `start_role` | `role`, `le_address` | Starts a role: `hid` (classic keyboard and mouse), `hogp` (LE keyboard and
 mouse) or `gamepad` (classic). The LE address is `public`, `static` or `private` (changes each time). |
 | `stop_role` | `role` | Stops that role |
-| `crowd` | `devices`, `seconds` | Advertises as many LE devices in turn, as fast as possible (Python peer only). The event `crowd_done` marks the end. |
+| `crowd` | `devices`, `seconds` | Advertises `devices` LE devices in turn, as fast as possible. The event `crowd_done` marks the end. |
 | `connect` | `address`, `encrypt`, `connect_timeout` | Connects the classic device to a PC. An LE keyboard waits for the PC instead. The peer encrypts the link first if possible. With `encrypt` set to `true`, the
 command fails if the link is not encrypted. |
-| `disconnect` | `address`, `transport`, `may_be_gone` | Closes the channels, then the link. With `may_be_gone` (Python peer only), it is not an error if no link is left. |
+| `disconnect` | `address`, `transport`, `may_be_gone` | Closes the channels, then the link. With `may_be_gone`, it is not an error if no link is left. |
 | `drop` | `address`, `transport`, `stay_away` | Ends the link immediately, even with keys held. With `stay_away`, the peer cannot be reached until the next `start_role`. |
 | `type` | `text` or `keys`, `gap` | Presses and releases each key |
 | `key_down`, `key_up` | `key` | Holds or releases a key. `key_up` without a key releases all of them. |
@@ -261,16 +257,16 @@ command fails if the link is not encrypted. |
 | `report` | `hex` | Sends any input report, starting with the report ID |
 | `serve` | `dir`, `max_size`, `max_packet` | Starts receiving files |
 | `stop_serve` | | Stops receiving files |
-| `set_scan` | `connectable`, `discoverable` | (Python peer only) Whether the peer takes classic connections and can be found. Without arguments, both follow the roles and `serve`. |
+| `set_scan` | `connectable`, `discoverable` | Sets whether the peer accepts classic connections and can be found. Without arguments, both follow the roles and `serve`. |
 | `push` | `address`, `name`, `type`, and one of `path`, `text`, `base64`, `size`; `abort_after` | Sends a file. `size` sends generated data of that many bytes. `abort_after` cancels the transfer after that many bytes. |
 | `files` | | Lists the received files with size and SHA-256 |
-| `state` | | Shows the roles, the links and the keys held |
+| `state` | | Shows the roles, the links, the keys held and the next private LE address (`private_address`) |
 | `log` | `since`, `dir`, `kind`, `limit` | Returns everything the peer sent, received and noticed |
 | `received` | `since` | Returns only what the peer received |
 | `scan` | `seconds`, `legacy` | Lists the LE devices nearby |
-| `set_resolving` | `on` | (Python peer only) Gives the virtual controller the keys of paired LE devices, so that it recognizes them when their address changes. Off by default: the stand-in then recognizes them itself |
+| `set_resolving` | `on` | Gives the virtual controller the keys of paired LE devices, so that it recognizes them when their address changes. Off by default: the stand-in then recognizes the devices itself |
 | `inquire` | `seconds` | Lists the classic devices nearby, with their class and services |
-| `open_classic_hid` | `address`, `connect_timeout` | Connects to a classic keyboard or mouse, pairs with it and receives its input |
+| `open_classic_hid` | `address`, `connect_timeout` | Connects to a classic keyboard or mouse, pairs with it and receives its input. From then on, a keyboard or mouse can also start the connection. |
 | `le_connect` | `address`, `address_type`, `accept_list`, `connect_timeout` | Connects to an LE device. With `accept_list`, waits for the device as Windows waits for a paired one. |
 | `pair`, `encrypt` | `address` | Pairs with an LE device, or encrypts the link with the keys of an earlier pairing |
 | `open_hid` | `address` | Reads the description of an LE keyboard or mouse and turns on its reports |
@@ -413,7 +409,7 @@ connection is not encrypted, so use the peer only on a network you trust.
 ## The Python peer
 
 `bluecaster-emu-peer` replaces `tools/emu/debug_peer.py`. The Python peer remains for comparison and for real adapters. It takes the same commands and
-runs the same scenarios, except `gamepad.json`. It also has the commands `crowd`, `set_scan` and `set_resolving`, which the Rust peer does not have yet. Set up the Python environment once with `python tools/emu/setup_env.py`. Then
+runs the same scenarios, except `gamepad.json`. Set up the Python environment once with `python tools/emu/setup_env.py`. Then
 run the tests with the Python peer:
 
 ```
@@ -421,8 +417,7 @@ target/debug/bluecaster-emu-test "peer/*" --python-peer --bluecaster target/debu
 ```
 
 `python tools/emu/run_test.py --peer` runs the same cases, except
-`peer-gamepad`, without the Rust programs. Some of the `share-` cases run only
-this way. `bluecaster-emu-test` skips them and shows the reason.
+`peer-gamepad`, without the Rust programs.
 
 ## Tests
 
@@ -443,18 +438,18 @@ The suite `peer` has these cases:
 | `peer-lights` | The keyboard lights arrive (test values from `--hid-leds`) | BlueCaster |
 | `share-typing` | A keyboard and mouse reach the stand-in for Windows, report by report | a debug build |
 | `share-reconnect` | A device is switched off and reconnects | a debug build |
-| `share-private` | A device that changes its address pairs, and reconnects by its identity | a debug build, `run_test.py --peer` |
-| `share-audio` | `share-typing` while BlueCaster streams to a headset | a debug build, the Python environment |
+| `share-private` | A device that changes its address pairs, and reconnects by its identity | a debug build |
+| `share-audio` | `share-typing` while BlueCaster streams to a headset | a debug build |
 | `share-classic-keyboard` | The stand-in finds, pairs and uses a classic keyboard and mouse, report by report | a debug build |
 | `share-classic-push` | Files from the stand-in arrive unchanged, in reasonable time and within Windows' share of the buffers | a debug build |
-| `share-classic-audio` | Both classic tests while BlueCaster streams to a headset. The stand-in cannot connect to the headset. | a debug build, the Python environment |
-| `share-incoming` | A classic device that connects by itself reaches BlueCaster at first, and the stand-in once they are paired | a debug build, `run_test.py --peer` |
-| `share-incoming-push` | A classic device finds the PC and sends files to the stand-in | a debug build, `run_test.py --peer` |
-| `share-incoming-audio` | Both while BlueCaster streams to a headset | a debug build, `run_test.py --peer` |
-| `share-incoming-headset` | BlueCaster's headset connects by itself and plays, while the stand-in can be found | a debug build, `run_test.py --peer` |
-| `share-unlisted` | The stand-in neither finds nor connects to an LE device that is not on the list | a debug build, `run_test.py --peer` |
-| `share-discover` | With all peripherals visible, the stand-in finds, pairs and uses an unlisted LE device | a debug build, `run_test.py --peer` |
-| `share-discover-audio` | The same after 200 LE devices advertise at once, while BlueCaster streams to a headset | a debug build, `run_test.py --peer` |
+| `share-classic-audio` | Both classic tests while BlueCaster streams to a headset. The stand-in cannot connect to the headset. | a debug build |
+| `share-incoming` | A classic device that connects by itself reaches BlueCaster at first, and the stand-in once they are paired | a debug build |
+| `share-incoming-push` | A classic device finds the PC and sends files to the stand-in | a debug build |
+| `share-incoming-audio` | `share-incoming` and `share-incoming-push` while BlueCaster streams to a headset | a debug build |
+| `share-incoming-headset` | BlueCaster's headset connects by itself and plays, while the stand-in can be found | a debug build |
+| `share-unlisted` | The stand-in neither finds nor connects to an LE device that is not on the list | a debug build |
+| `share-discover` | With all peripherals visible, the stand-in finds, pairs and uses an unlisted LE device | a debug build |
+| `share-discover-audio` | `share-discover` after 200 LE devices advertise at once, while BlueCaster streams to a headset | a debug build |
 | `share-gaps` | Commands that the virtual controller does not support get an answer | a debug build |
 | `peer-dry-run` | With `--hci-tcp`, the settings cannot send input to Windows | BlueCaster |
 

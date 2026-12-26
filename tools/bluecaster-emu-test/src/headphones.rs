@@ -5,8 +5,10 @@
 use bluecaster_emu_headset::codecs::Codec;
 use bluecaster_emu_headset::description::{
     Airpods, AirpodsModel, Description, DeviceId, Earfun, Huawei, LeKeyAnswer, LeKeys, LePairing, LowEnergy, Maker,
-    Nothing, Oppo, Sony, Soundcore, SoundcoreModel, Vivo,
+    Nothing, Oppo, PagesFirst, Sony, Soundcore, SoundcoreModel, Vivo,
 };
+
+use crate::BLUECASTER_ADDRESS;
 
 /// The options with their values, which follow until the next option
 fn options(args: &[String]) -> Result<Vec<(&str, Vec<&str>)>, String> {
@@ -236,6 +238,10 @@ pub fn describe(args: &[String]) -> Result<Description, String> {
             // They always look at the link key here
             ("--check-link-key", [], _) => {}
             ("--le-drop-first", [reason], _) => d.drops_first_le_link = Some(small(hex(reason)?)?),
+            ("--pages-first", [seconds], _) => {
+                let after = seconds.parse().map_err(|_| format!("{seconds}: no number"))?;
+                d.pages_first = Some(PagesFirst { pc: BLUECASTER_ADDRESS.into(), after });
+            }
             (option, values, _) => {
                 let known = pairing_option(&mut d, option, values)?
                     || match &mut d.maker {
@@ -281,6 +287,7 @@ mod tests {
         assert_eq!(keys.le_keys.unwrap().from_connection, 2);
         assert_eq!(keys.device_id, Some(DeviceId { source: 1, vendor: 10, product: 1 }));
         assert_eq!(keys.drops_first_le_link, Some(0x3E));
+        assert_eq!(of("--pages-first 2.5").unwrap().pages_first.map(|p| p.after), Some(2.5));
     }
 
     #[test]
