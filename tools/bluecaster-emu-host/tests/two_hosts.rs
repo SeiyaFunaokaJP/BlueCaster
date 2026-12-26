@@ -858,6 +858,7 @@ fn a_stream_is_asked_for_and_carries_data() {
     two.sleep(1);
     let data = Event::IsoData { stream: theirs, sequence: 0, data: vec![7; 100] };
     assert!(two.has(1, |e| *e == data), "{:?}", two.events[1]);
+    assert!(two.has(0, |e| *e == Event::IsoSent { stream, count: 1 }));
     // It ends with its link
     two.ask(0, |h| h.disconnect(link, 0x13)).unwrap();
     assert!(two.has(1, |e| matches!(e, Event::IsoDown { stream, .. } if *stream == theirs)));

@@ -56,6 +56,8 @@ pub fn setup(layout: Layout, args: &[&str]) -> Result<Setup, String> {
     let mut faults = Vec::new();
     let (mut length, mut buffers) = (LENGTH, Some(BUFFERS));
     let mut delay = None;
+    // Which devices have a microphone, and its frequencies
+    let (mut microphones, mut rates) = (Vec::new(), "16000,32000");
     let mut fault = |kind: &str, more: Value| {
         let mut command = json!({"cmd": "install", "controller": 0, "kind": kind});
         for (name, value) in more.as_object().into_iter().flatten() {
@@ -63,13 +65,27 @@ pub fn setup(layout: Layout, args: &[&str]) -> Result<Setup, String> {
         }
         faults.push(command);
     };
-    let mut args = args.iter();
+    let mut args = args.iter().peekable();
     while let Some(&arg) = args.next() {
         let mut value = || args.next().copied().ok_or_else(|| format!("{arg}: a value is missing"));
         let number = |text: &str| text.parse::<f64>().map_err(|_| format!("{arg} {text}: not a number"));
         let mut every =
             |more: &[&str]| devices.iter_mut().for_each(|d| d.args.extend(more.iter().map(|a| a.to_string())));
         match arg {
+            // All of them, unless their numbers follow
+            "--mic" => {
+                microphones = match args.next_if(|next| !next.starts_with("--")) {
+                    None => (0..devices.len()).collect(),
+                    Some(numbers) => {
+                        numbers.split(',').filter_map(|n| n.parse::<usize>().ok()?.checked_sub(1)).collect()
+                    }
+                }
+            }
+            "--mic-rates" => rates = value()?,
+            "--tmap-read-peer" => every(&["--read-roles"]),
+            "--gmap-role" => every(&["--gmap-role", value()?]),
+            "--gmap-ugt-features" => every(&["--game-features", value()?]),
+            "--gmap-available-contexts" => every(&["--contexts", value()?]),
             "--no-iso-buffers" => buffers = None,
             "--iso-buffers" => buffers = Some(value()?),
             "--iso-packet-length" => length = value()?,
@@ -116,6 +132,10 @@ pub fn setup(layout: Layout, args: &[&str]) -> Result<Setup, String> {
             _ => return Err(format!("{arg}: the headphones have no such option yet")),
         }
     }
+    for i in microphones {
+        let device = devices.get_mut(i).ok_or(format!("--mic {}: there is no such device", i + 1))?;
+        device.args.extend(["--microphone".to_string(), rates.into()]);
+    }
     let mut adapter = "--le".to_string();
     if let Some(buffers) = buffers {
         adapter.push_str(&format!(" --le-iso-buffers {length} {buffers}"));
@@ -140,6 +160,12 @@ mod tests {
         assert_eq!(devices[0].args[8..], ["--battery", "90", "--drop-link-after", "3"]);
         assert_eq!(devices[1].args[8..], ["--battery", "40"]);
         assert_eq!(setup(Layout::Mono, &["--no-iso-buffers"]).unwrap().adapter, "--le");
+        let args =
+            |sink: &[&str]| setup(Layout::Earbuds, sink).unwrap().devices.into_iter().map(|d| d.args[8..].to_vec());
+        let microphone = ["--microphone", "16000,32000"];
+        assert_eq!(args(&["--mic", "1"]).collect::<Vec<_>>(), [&microphone[..], &[]]);
+        assert_eq!(args(&["--mic", "--mic-rates", "16000"]).collect::<Vec<_>>(), [["--microphone", "16000"]; 2]);
+        assert!(setup(Layout::Mono, &["--mic", "2"]).is_err());
         assert!(setup(Layout::Mono, &["--csip-set", "plaintext"]).is_err());
         assert!(setup(Layout::Mono, &["--bas"]).is_err());
     }
