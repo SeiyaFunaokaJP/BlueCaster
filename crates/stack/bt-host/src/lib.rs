@@ -39,6 +39,7 @@ pub use bt_store::{le_bond_file, le_gatt_cache, link_keys};
 pub mod le_import;
 pub mod le_survey;
 pub mod link_details;
+mod map_hold;
 pub use media_queue::media;
 pub mod outputs;
 pub mod rfcomm;
@@ -58,7 +59,7 @@ use std::time::{Duration, Instant};
 use chip_setup::Controller;
 
 pub use bt_api::a2dp::{self, A2dpSetup, CapsObserver, EndpointDef, RawSep, RemoteSeps, SepHint, SetConfiguration};
-pub use bt_api::a2dp::{ConfigureError, ConnectFailure, ReconnectError, Reconnected};
+pub use bt_api::a2dp::{BusyStart, ConfigureError, ConnectFailure, ReconnectError, Reconnected};
 pub use bt_api::adapter::{Canceller, FirmwareFailure, InitFailure};
 pub use bt_api::avrcp::VolumeWatch;
 pub use bt_api::discovery::DiscoveredDevice;
@@ -228,6 +229,14 @@ pub(crate) struct Controls {
     pub media_keys: AtomicBool,
     afh_policy: Mutex<String>,
     pub afh_version: AtomicU32,
+    /// [`BtHost::set_busy_start`]
+    busy_start: Mutex<Option<BusyStart>>,
+    /// The stream on the link keeps its channel map ([`map_hold::MapHold`])
+    pub hold_map: AtomicBool,
+    /// The stream on the link needs the radio time page scan takes
+    pub quiet_scan: AtomicBool,
+    /// The stream was just set up: its first Start is still to come
+    first_start: AtomicBool,
     /// Upper limit of the media payload, for streams established afterwards
     pub media_payload_limit: AtomicU32,
 }
@@ -235,6 +244,10 @@ pub(crate) struct Controls {
 impl Controls {
     pub fn afh_policy(&self) -> String {
         self.afh_policy.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn busy_start(&self) -> Option<BusyStart> {
+        *self.busy_start.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -472,6 +485,10 @@ impl BtHost {
             media_keys: AtomicBool::new(true),
             afh_policy: Mutex::new("auto".into()),
             afh_version: AtomicU32::new(0),
+            busy_start: Mutex::new(None),
+            hold_map: AtomicBool::new(false),
+            quiet_scan: AtomicBool::new(false),
+            first_start: AtomicBool::new(false),
             media_payload_limit: AtomicU32::new(
                 media::clamp_media_payload_limit(config.media_payload_limit as u32) as u32
             ),
@@ -1978,6 +1995,7 @@ impl BtHost {
         let caps = s.remote_caps.clone();
         drop(s);
         tracing::debug!("configure: stream established, media payload {mtu}");
+        self.controls.first_start.store(true, Ordering::Release);
         self.remember_stream(config, caps);
         Ok(mtu)
     }
@@ -1989,11 +2007,68 @@ impl BtHost {
         }
     }
 
-    /// AVDTP Start; waits until it is acknowledged
+    /// How the streams set up from now on start ([`BusyStart`]), reconnects
+    /// included
+    pub fn set_busy_start(&self, busy: Option<BusyStart>) {
+        *self.controls.busy_start.lock().unwrap_or_else(|e| e.into_inner()) = busy;
+    }
+
+    /// Waits until the link hops over a channel map as asked for, `timeout`
+    /// at most: a busy stream leaves a Realtek controller no air time to
+    /// assess the channels, and AFH may then never come on. The stream starts
+    /// either way; false only when the link went down or the user cancelled.
+    /// Other makers' controllers were not tried: they start at once.
+    fn wait_for_afh(&self, timeout: Duration) -> bool {
+        if self.controller_company() != Some(btstack_sys::consts::COMPANY_ID_REALTEK) {
+            return true;
+        }
+        let Some(handle) = self.shared.update(|s| {
+            s.afh_in_force = false;
+            s.a2dp_con_handle
+        }) else {
+            return true;
+        };
+        let started = Instant::now();
+        tracing::debug!("start stream: waiting for AFH on 0x{handle:04X}");
+        loop {
+            let left = timeout.saturating_sub(started.elapsed());
+            if left.is_zero() {
+                tracing::warn!("start stream: AFH not on after {} ms, starting without", started.elapsed().as_millis());
+                return true;
+            }
+            self.post(move |app, stack| app.read_afh_map(stack, handle));
+            let there = |s: &shared::State| s.connected && s.a2dp_con_handle == Some(handle);
+            let w = self.shared.wait(left.min(Duration::from_millis(250)), true, |s| s.afh_in_force || !there(s));
+            let s = self.shared.lock();
+            if w == Wait::Cancelled || s.cancel || !there(&s) {
+                return false;
+            }
+            if s.afh_in_force {
+                tracing::info!("start stream: AFH on after {} ms", started.elapsed().as_millis());
+                return true;
+            }
+        }
+    }
+
+    /// AVDTP Start; waits until it is acknowledged. The first one of a busy
+    /// stream ([`BtHost::set_busy_start`]) waits for AFH before.
     pub fn start_stream(&self) -> bool {
         if !self.shared.lock().connected {
             tracing::debug!("start stream: not connected");
             return false;
+        }
+        if self.controls.first_start.swap(false, Ordering::AcqRel) {
+            let busy = self.controls.busy_start();
+            // BLUECASTER_AFH_HOLD=0 leaves the map to the controller,
+            // BLUECASTER_QUIET_SCAN=0 keeps page scan on
+            let on = |name| std::env::var(name).map_or(true, |v| v.trim() != "0");
+            let hold = busy.is_some_and(|b| b.hold_map) && on("BLUECASTER_AFH_HOLD");
+            self.controls.hold_map.store(hold, Ordering::Release);
+            self.controls.quiet_scan.store(busy.is_some() && on("BLUECASTER_QUIET_SCAN"), Ordering::Release);
+            if busy.is_some_and(|b| !self.wait_for_afh(b.afh_wait)) {
+                tracing::debug!("start stream: link lost or cancelled while waiting for AFH");
+                return false;
+            }
         }
         self.shared.update(|s| s.start_done = None);
         match self.call(JOB_TIMEOUT, |app, s| app.start_stream(s)) {
@@ -2233,6 +2308,8 @@ impl BtHost {
     }
 
     pub fn disconnect(&self) {
+        self.controls.hold_map.store(false, Ordering::Release);
+        self.controls.quiet_scan.store(false, Ordering::Release);
         self.stop_stream();
         // The Suspend is answered before its channels close: they used to
         // close 1 ms after it (issue #602)
@@ -2726,6 +2803,7 @@ impl BtHost {
             s.last_connect_failure = None;
         });
         let mtu = self.media_mtu();
+        self.controls.first_start.store(true, Ordering::Release);
         self.remember_stream(&config, remote.clone());
         // Set up during our capability discovery: BTstack would take the
         // START accept for the answer it still waits for, and never stream

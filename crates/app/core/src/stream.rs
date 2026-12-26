@@ -10,7 +10,8 @@ pub use audio_capture::request::{SourceInfo, SourceRequest};
 use audio_capture::supervise::{AppHost, AppSource, DeviceSource, open_or_recording_side};
 use audio_capture::{Capture, CaptureError, CaptureOptions, Format, Running, SampleFormat, Sink, Source};
 use bt_api::{
-    A2dpSource, Adapter, ConfigureError, ConnectFailure, HeadsetMic, Host, Links, ReconnectError, Sdp, SdpRecord,
+    A2dpSource, Adapter, BusyStart, ConfigureError, ConnectFailure, HeadsetMic, Host, Links, ReconnectError, Sdp,
+    SdpRecord,
 };
 use codec::caps::{self, ConfigError, Configuration, RemoteCaps, Unavailable};
 use codec::{CodecKind, Encoder, EncoderConfig, PeerParams, Quality};
@@ -1753,6 +1754,32 @@ fn connect_error(f: Option<ConnectFailure>) -> Msg {
     })
 }
 
+/// How a stream that takes much of the radio time starts: it waits until the
+/// link hops around the channels left out (AFH). None: at once.
+///
+/// Measured on RTL8761BU adapters (TP-Link UB500 and UB500 Plus) with Realme
+/// Buds Air 8 Pro. At a fixed 900 or 1000 kbps a link could stay on all 79
+/// channels for good, and on the worst day lost 14 to 16 % of the audio
+/// there, about 0.5 % with AFH on. The wait took about 2.5 s. Low latency
+/// starts at 500 kbps, where AFH often came on after 14 to 33 s or not at
+/// all, so it waits too, but not as long. It leaves the channel map to the
+/// adapter: keeping 56 channels lost no less there than the 20 the adapter
+/// picked.
+fn busy_start(kind: CodecKind, config: &EncoderConfig, kbps: u32) -> Option<BusyStart> {
+    match codec::descriptor(kind)?.radio_load(config, kbps) {
+        codec::RadioLoad::Light => None,
+        codec::RadioLoad::LowLatency => Some(BusyStart { afh_wait: Duration::from_secs(4), hold_map: false }),
+        codec::RadioLoad::Full => Some(BusyStart { afh_wait: Duration::from_secs(12), hold_map: true }),
+    }
+}
+
+/// The bit rate to show in place of `shown`: LHDC V5's queue guard moves it
+/// (500, 900 or 1000 kbps) while ABR reads off, and the stream starts at its
+/// lowest. Not on a slow link, whose lowered rate shows on its own.
+fn guard_rate(guarded: bool, slow_link: bool, shown: u32, live: Option<u32>) -> Option<u32> {
+    live.filter(|&kbps| guarded && !slow_link && kbps != shown)
+}
+
 /// How long a source-timed stream waits for its piconet clock reading
 const PICONET_CLOCK_WAIT: Duration = Duration::from_millis(1500);
 
@@ -1871,6 +1898,8 @@ pub(crate) fn extra_codec(
         abr: abr_capable(kind),
         peer: peer_params(host, &remote, kind, channels, &req),
     };
+    // Read from the first headphones' link, not from this one's
+    encoder.peer.radio_packet = 0;
     if let Some(b) = budget {
         apply_budget(kind, b, &mut encoder);
     }
@@ -1904,6 +1933,9 @@ fn peer_params(
     let mut peer = peer_inputs(remote, kind, channels, req);
     if timed_by_link_clock(kind, &peer) {
         peer.link_clock = piconet_clock(host);
+    }
+    if codec::descriptor(kind).is_some_and(|c| c.fits_radio_packet()) {
+        peer.radio_packet = crate::link::frame_radio_packet(host.stats().link().remote_features.as_ref());
     }
     peer
 }
@@ -3263,8 +3295,11 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     // ABR as the encoder runs it (LDAC keeps a fixed quality when its ABR
     // module fails to start)
     let abr = encoder.abr_active() || vbr;
+    let mut guarded = encoder.queue_guard_active();
     tracing::info!("encoder ready: {} {bitrate} kbps, mtu {mtu}, {bits}-bit, ABR {abr}", kind.name());
 
+    let busy = busy_start(kind, &encoder_config, bitrate);
+    host.set_busy_start(busy);
     if !host.start_stream() {
         tracing::debug!("stream: start failed (stop requested {})", stopped());
         host.disconnect();
@@ -3836,6 +3871,12 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             }
             if !headset.active() {
                 let stats = host.stats();
+                let slow = stats.slow_link.load(std::sync::atomic::Ordering::Acquire);
+                let live = stats.live_codec().map(|l| l.bitrate_kbps);
+                if let Some(kbps) = guard_rate(guarded, slow, info.bitrate_kbps, live) {
+                    info.bitrate_kbps = kbps;
+                    inner.stream_info(info.clone());
+                }
                 let drops = stats.queue_drops.load(std::sync::atomic::Ordering::Relaxed);
                 let lost = drops + stats.controller_flushes.load(std::sync::atomic::Ordering::Relaxed);
                 let made = drops + stats.packets_sent.load(std::sync::atomic::Ordering::Relaxed);
@@ -4084,6 +4125,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                 }
                 host.set_restore_volume(inner.saved_volume(&addr));
                 host.set_media_keys(inner.media_keys());
+                host.set_busy_start(busy);
                 if stopped() {
                     break;
                 }
@@ -4232,6 +4274,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                     encoder.abr_active()
                 );
             }
+            guarded = encoder.queue_guard_active();
             info.bitrate_kbps = encoder.bitrate_kbps();
             info.bitrate_capped = encoder.bitrate_capped();
             info.abr = encoder.abr_active() || vbr;
@@ -4310,6 +4353,18 @@ mod golden;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shown_bit_rate_follows_the_queue_guard() {
+        assert_eq!(guard_rate(true, false, 500, Some(1000)), Some(1000));
+        assert_eq!(guard_rate(true, false, 1000, Some(500)), Some(500));
+        // Nothing new, nothing known
+        assert_eq!(guard_rate(true, false, 900, Some(900)), None);
+        assert_eq!(guard_rate(true, false, 900, None), None);
+        // The slow link's own rate, and codecs without the guard
+        assert_eq!(guard_rate(true, true, 900, Some(400)), None);
+        assert_eq!(guard_rate(false, false, 1000, Some(400)), None);
+    }
 
     #[test]
     fn airpods_only_for_sbc_and_aac_devices() {

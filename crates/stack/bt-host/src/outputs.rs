@@ -218,6 +218,11 @@ impl Outputs {
         }
     }
 
+    /// Further headphones are connected, or connecting
+    pub fn in_use(&self) -> bool {
+        self.slots.iter().any(Option::is_some)
+    }
+
     /// The A2DP / AVDTP connection `cid` is a further headphone's
     pub fn owns(&self, cid: u16) -> bool {
         self.index_of_cid(cid).is_some()

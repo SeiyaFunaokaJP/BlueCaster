@@ -73,6 +73,7 @@ unsafe extern "C" {
     pub fn bluecaster_sink_endpoint_listed(slot: c_int, listed: c_int);
     pub fn bluecaster_sdp_a2dp_sink_record(on: c_int);
     pub fn bluecaster_gap_discoverable(on: c_int);
+    pub fn bluecaster_gap_connectable(on: c_int);
     pub fn bluecaster_gap_class_of_device(class_of_device: u32);
     pub fn bluecaster_avdtp_disconnect(avdtp_cid: u16) -> u8;
     pub fn bluecaster_avrcp_target_volume_changed(avrcp_cid: u16, volume: u8) -> u8;
@@ -136,6 +137,7 @@ unsafe extern "C" {
     pub fn bluecaster_usable_acl_packet_types() -> u16;
     pub fn bluecaster_cmd_change_connection_packet_type(con_handle: u16, packet_types: u16) -> u8;
     pub fn bluecaster_cmd_write_link_policy(con_handle: u16, allow_sniff: c_int) -> u8;
+    pub fn bluecaster_cmd_qos_setup(con_handle: u16, token_rate: u32, latency: u32) -> u8;
     pub fn bluecaster_acl_packets_in_controller(con_handle: u16) -> c_int;
     pub fn bluecaster_acl_role(con_handle: u16) -> c_int;
     pub fn bluecaster_request_central(con_handle: u16) -> u8;

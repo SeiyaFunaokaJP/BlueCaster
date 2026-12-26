@@ -1138,6 +1138,12 @@ void bluecaster_gap_discoverable(int on) {
     gap_discoverable_control(on ? 1 : 0);
 }
 
+/* Page scan on or off: whether other devices can connect to the PC. L2CAP
+ * turns it on when its first service is registered */
+void bluecaster_gap_connectable(int on) {
+    gap_connectable_control(on ? 1 : 0);
+}
+
 void bluecaster_gap_class_of_device(uint32_t class_of_device) {
     gap_set_class_of_device(class_of_device);
 }
@@ -1323,6 +1329,13 @@ uint8_t bluecaster_request_central(uint16_t con_handle) {
     hci_connection_t *c = hci_connection_for_handle(con_handle);
     if (c == NULL) return ERROR_CODE_UNKNOWN_CONNECTION_IDENTIFIER;
     return gap_request_role(c->address, HCI_ROLE_MASTER);
+}
+
+/* QoS Setup, guaranteed: the controller takes the link's poll interval from
+   the latency (microseconds) and refuses a token rate (bytes/s) it cannot
+   serve with it */
+uint8_t bluecaster_cmd_qos_setup(uint16_t con_handle, uint32_t token_rate, uint32_t latency) {
+    return hci_send_cmd(&hci_qos_setup, con_handle, 0, 2, token_rate, token_rate, latency, 0xFFFFFFFFu);
 }
 
 /* What BTstack holds of a link; -1 when it has no such connection */

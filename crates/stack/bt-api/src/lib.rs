@@ -72,7 +72,7 @@ pub mod voice;
 pub use link_api::{addr_str, l2cap, le, parse_addr, rfcomm, sdp};
 
 pub use a2dp::{
-    A2dpSetup, A2dpSource, CapsObserver, ConfigureError, ConnectFailure, EndpointDef, NoObserver, RawSep,
+    A2dpSetup, A2dpSource, BusyStart, CapsObserver, ConfigureError, ConnectFailure, EndpointDef, NoObserver, RawSep,
     ReconnectError, Reconnected, RemoteSeps, SepHint, SetConfiguration,
 };
 pub use adapter::{Adapter, Canceller, FirmwareFailure, InitFailure};
