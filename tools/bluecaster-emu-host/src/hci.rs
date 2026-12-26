@@ -24,6 +24,7 @@ pub mod command {
     pub const CONFIRMATION_REPLY: u16 = 0x042C;
     pub const PASSKEY_REPLY: u16 = 0x042E;
     pub const PASSKEY_NEGATIVE_REPLY: u16 = 0x042F;
+    pub const WRITE_DEFAULT_LINK_POLICY: u16 = 0x080F;
     pub const SET_EVENT_MASK: u16 = 0x0C01;
     pub const RESET: u16 = 0x0C03;
     pub const WRITE_LOCAL_NAME: u16 = 0x0C13;
@@ -57,6 +58,9 @@ pub mod command {
     pub const LE_LONG_TERM_KEY_REPLY: u16 = 0x201A;
     pub const LE_LONG_TERM_KEY_NEGATIVE_REPLY: u16 = 0x201B;
     pub const LE_CONNECTION_PARAMETER_REPLY: u16 = 0x2020;
+    pub const LE_ADD_TO_RESOLVING_LIST: u16 = 0x2027;
+    pub const LE_CLEAR_RESOLVING_LIST: u16 = 0x2029;
+    pub const LE_SET_ADDRESS_RESOLUTION_ENABLE: u16 = 0x202D;
     pub const LE_SET_EXTENDED_SCAN_PARAMETERS: u16 = 0x2041;
     pub const LE_SET_EXTENDED_SCAN_ENABLE: u16 = 0x2042;
     pub const LE_EXTENDED_CREATE_CONNECTION: u16 = 0x2043;

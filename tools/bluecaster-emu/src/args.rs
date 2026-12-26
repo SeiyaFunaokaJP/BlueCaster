@@ -5,8 +5,8 @@ use bt_virtual_controller::{BdAddr, LeConfig};
 
 pub const USAGE: &str = "\
 bluecaster-emu --controller PORT ADDRESS [--capture FILE] [--secure-connections]
-               [--le | --le-legacy] [--le-buffers BYTES PACKETS] [--controller ...]
-               [--control [HOST:]PORT] [--token TOKEN]
+               [--le | --le-legacy] [--le-buffers BYTES PACKETS]
+               [--le-iso-buffers BYTES PACKETS] [--controller ...] [--control [HOST:]PORT] [--token TOKEN]
 
   --controller PORT ADDRESS   a virtual adapter with this Bluetooth address, served on 127.0.0.1:PORT (0: any free port)
   --capture FILE              writes the preceding adapter's HCI traffic to a .pklg file, including addresses and keys
@@ -14,6 +14,8 @@ bluecaster-emu --controller PORT ADDRESS [--capture FILE] [--secure-connections]
   --le                        the preceding adapter also supports Bluetooth LE, including extended advertising
   --le-legacy                 like --le, but without extended advertising
   --le-buffers BYTES PACKETS  the preceding adapter's buffers for LE data (0 0: shared with BR/EDR; default: 251 8)
+  --le-iso-buffers BYTES PACKETS
+                              buffers for LE Audio data the preceding adapter reports; it carries no such data
   --control [HOST:]PORT       serves the control channel at this address (0: any free port)
   --token TOKEN               the token control clients must send (or set BLUECASTER_EMU_TOKEN); required unless HOST is
                               this PC
@@ -61,7 +63,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
             }
             "--control" => parsed.control = Some(control_address(&value()?)?),
             "--token" => parsed.token = Some(value()?),
-            "--capture" | "--secure-connections" | "--le" | "--le-legacy" | "--le-buffers" => {
+            "--capture" | "--secure-connections" | "--le" | "--le-legacy" | "--le-buffers" | "--le-iso-buffers" => {
                 let last =
                     parsed.controllers.last_mut().ok_or_else(|| format!("{arg} belongs after a --controller"))?;
                 match arg.as_str() {
@@ -69,6 +71,14 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
                     "--secure-connections" => last.secure_connections = true,
                     "--le" => _ = last.le.get_or_insert_default(),
                     "--le-legacy" => last.le.get_or_insert_default().extended_advertising = false,
+                    "--le-iso-buffers" => {
+                        let (bytes, packets) = (value()?, value()?);
+                        let numbers = (bytes.parse().ok(), packets.parse().ok());
+                        let (Some(length @ 1..), Some(count @ 1..)) = numbers else {
+                            return Err(format!("--le-iso-buffers {bytes} {packets}: two numbers above 0"));
+                        };
+                        last.le.get_or_insert_default().iso_buffers = Some((length, count));
+                    }
                     _ => {
                         let (bytes, packets) = (value()?, value()?);
                         last.le.get_or_insert_default().buffers = le_buffers(&bytes, &packets)?;
@@ -142,6 +152,8 @@ mod tests {
         let legacy = LeConfig { extended_advertising: false, buffers: Some((27, 4)), ..LeConfig::default() };
         assert_eq!(le("--le-legacy --le-buffers 27 4"), Ok(Some(legacy)));
         assert_eq!(le("--le --le-buffers 0 0").unwrap().unwrap().buffers, None);
+        assert_eq!(le("--le --le-iso-buffers 960 24").unwrap().unwrap().iso_buffers, Some((960, 24)));
+        assert!(le("--le-iso-buffers 0 24").is_err());
         assert!(le("--le-buffers 26 1").is_err());
         assert!(le("--le-buffers 27").is_err());
     }

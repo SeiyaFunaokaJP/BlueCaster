@@ -13,7 +13,7 @@
 //!
 //! - `host.rs`: HCI commands and events, links, data and its buffers; its
 //!   parts for one transport are `classic.rs` and `le.rs`
-//! - `l2cap.rs`, `sdp.rs`, `rfcomm.rs`: BR/EDR, `smp.rs`, `gatt_server.rs`: LE
+//! - `l2cap.rs`, `sdp.rs`, `rfcomm.rs`, `classic_smp.rs`: BR/EDR, `smp.rs`, `gatt_server.rs`: LE
 //! - [`client`]: requests to the other side that take several steps (SDP, GATT)
 //! - [`transport`], [`usbip`]: the way to a controller
 
@@ -22,6 +22,7 @@
 pub mod address;
 pub mod capture;
 mod classic;
+mod classic_smp;
 pub mod client;
 mod crypto;
 pub mod data;
@@ -41,6 +42,8 @@ pub mod usbip;
 mod wire;
 
 pub use address::Address;
+pub use classic_smp::LeKeys;
+pub use crypto::private_address;
 pub use host::{Config, Event, Host, Identity, Link, StreamId};
 pub use l2cap::ChannelId;
 pub use le::{Advertising, OwnAddress};

@@ -15,7 +15,9 @@ any text (\"huawei-*\"). SUITE/CASE selects from one suite only (\"b2b/*\").
   --bluecaster FILE    the bluecaster-core to test (default: this program's folder, then target/release)
   --controllers FILE   bluecaster-emu, the virtual adapters (default: this program's folder, then target/release)
   --peer FILE          bluecaster-emu-peer, the debug peer (default: this program's folder, then target/release)
+  --headset FILE       bluecaster-emu-headset, the emulated headphones (default: like the others)
   --python-peer        the peer cases with the debug peer written in Python
+  --python-headset     the cases with headphones use those written in Python
   --decoder FILE       bluecaster_decode (default: build/a2dp_decode, as CMake builds it)
   --python FILE        Python with Bumble, for the devices still written in Python
                        (default: tools/emu/.venv, or the environment in BLUECASTER_EMU_VENV)
@@ -34,6 +36,9 @@ pub struct Options {
     pub peer: PathBuf,
     /// `tools/emu/debug_peer.py` instead of `peer`
     pub python_peer: bool,
+    pub headset: PathBuf,
+    /// `tools/emu/emu_sink.py` instead of `headset`
+    pub python_headset: bool,
     pub decoder: PathBuf,
     pub python: PathBuf,
     /// `tools/emu`
@@ -92,6 +97,8 @@ impl Default for Options {
             controllers: workspace_program(&repository, "bluecaster-emu"),
             peer: workspace_program(&repository, "bluecaster-emu-peer"),
             python_peer: false,
+            headset: workspace_program(&repository, "bluecaster-emu-headset"),
+            python_headset: false,
             decoder: decoder(&repository),
             python: python(&emu),
             out: emu.join("out"),
@@ -122,6 +129,8 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Request, String> {
             "--bluecaster" => options.bluecaster = path(&value()?)?,
             "--controllers" => options.controllers = path(&value()?)?,
             "--peer" => options.peer = path(&value()?)?,
+            "--headset" => options.headset = path(&value()?)?,
+            "--python-headset" => options.python_headset = true,
             "--python-peer" => options.python_peer = true,
             "--decoder" => options.decoder = path(&value()?)?,
             "--python" => options.python = path(&value()?)?,

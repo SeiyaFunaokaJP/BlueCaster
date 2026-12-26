@@ -4,11 +4,13 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use bluecaster_emu_headset::description::Description;
+
 use crate::args::Options;
 use crate::case::{After, AgentKill, Case, Core, Counterpart, ExitCheck, Plan, Steps, Until};
 use crate::process::{Command, Exit, Programs, Running, kill, wait_for};
 use crate::runner::Console;
-use crate::{checks, hid, peer, read_text, regex};
+use crate::{BLUECASTER_ADDRESS, SINK_ADDRESS, checks, hid, peer, read_text, regex};
 
 /// How long an emulated device may take to start. A cold start of the Python
 /// ones takes seconds
@@ -94,14 +96,39 @@ impl<'a> Stage<'a> {
     /// Starts virtual adapters, each an address and its options; returns their
     /// ports
     pub fn controllers(&self, addresses: &[&str]) -> Result<(Running, Vec<u16>), String> {
+        self.start_controllers(addresses, &[]).map(|(running, ports, _)| (running, ports))
+    }
+
+    /// The same with a control channel; returns its address, too
+    pub fn controlled(&self, addresses: &[&str]) -> Result<(Running, Vec<u16>, String), String> {
+        self.start_controllers(addresses, &["--control", "0"])
+    }
+
+    fn start_controllers(&self, addresses: &[&str], more: &[&str]) -> Result<(Running, Vec<u16>, String), String> {
         let each = addresses.iter().flat_map(|a| ["--controller", "0"].into_iter().chain(a.split(' ')));
-        let command = Command::new(&self.options.controllers).args(each);
+        let command = Command::new(&self.options.controllers).args(each).args(more);
         let (running, ready) = self.programs.start_ready(&command, &self.out.join("controllers.log"), DEVICE_START)?;
-        let ports: Vec<u16> = ready.split(' ').skip(1).filter_map(|a| a.rsplit(':').next()?.parse().ok()).collect();
+        let (controls, ports): (Vec<&str>, Vec<&str>) =
+            ready.split(' ').skip(1).partition(|word| word.starts_with("control="));
+        let control = controls.first().and_then(|c| c.strip_prefix("control=")).unwrap_or_default().to_string();
+        let ports: Vec<u16> = ports.iter().filter_map(|a| a.rsplit(':').next()?.parse().ok()).collect();
         if ports.len() != addresses.len() {
             return Err(format!("the virtual adapters said \"{ready}\", expected {} ports", addresses.len()));
         }
-        Ok((running, ports))
+        Ok((running, ports, control))
+    }
+
+    /// Starts emulated headphones on one of the virtual adapters
+    pub fn headset(&self, name: &str, link: &str, control: &str, what: &Description) -> Result<Running, String> {
+        let file = self.out.join(format!("{name}.json"));
+        let text = serde_json::to_string_pretty(what).map_err(|e| e.to_string())?;
+        std::fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
+        let command = Command::new(&self.options.headset)
+            .args(["--transport", link, "--control", control, "--description"])
+            .args([file])
+            .args(["--capture"])
+            .args([self.out.join(format!("{name}.pklg"))]);
+        Ok(self.programs.start_ready(&command, &self.out.join(format!("{name}.log")), DEVICE_START)?.0)
     }
 
     /// Starts a core. Its log is `<name>.log`
@@ -169,11 +196,25 @@ fn run_plan(stage: &Stage, port: u16, plan: &Plan) -> Result<Outcome, String> {
             .and_then(|()| std::fs::write(&path, content))
             .map_err(|e| format!("{}: {e}", path.display()))?;
     }
-    let (mut device, ports) = match &plan.counterpart {
-        Counterpart::Controllers(addresses) => stage.controllers(addresses)?,
+    let (mut devices, ports) = match &plan.counterpart {
+        Counterpart::Controllers(addresses) => {
+            let (controllers, ports) = stage.controllers(addresses)?;
+            (vec![controllers], ports)
+        }
+        Counterpart::Headset(what) => {
+            // Bluetooth LE as in any adapter of today. LE keys come from a
+            // pairing with Secure Connections only, and BlueCaster looks at an
+            // LE side only with an adapter for LE Audio
+            let le = "--le --le-iso-buffers 960 24";
+            let options = if what.le_keys.is_some() { format!("{le} --secure-connections") } else { le.into() };
+            let adapters = [BLUECASTER_ADDRESS, SINK_ADDRESS].map(|address| format!("{address} {options}"));
+            let (controllers, ports, control) = stage.controlled(&adapters.each_ref().map(String::as_str))?;
+            let headset = stage.headset("sink", &format!("tcp:127.0.0.1:{}", ports[1]), &control, what)?;
+            (vec![headset, controllers], ports)
+        }
         Counterpart::PythonSink(args) => {
             let port = stage.free_port(port)?;
-            (stage.python("emu_sink.py", "sink", port, args)?.0, vec![port])
+            (vec![stage.python("emu_sink.py", "sink", port, args)?.0], vec![port])
         }
     };
     let mut cores = Vec::new();
@@ -185,7 +226,7 @@ fn run_plan(stage: &Stage, port: u16, plan: &Plan) -> Result<Outcome, String> {
     for started in &mut cores {
         settle(stage, started, &mut outcome);
     }
-    device.stop();
+    devices.iter_mut().for_each(Running::stop);
     checks::run(stage, &plan.checks, last, &mut outcome);
     Ok(outcome)
 }

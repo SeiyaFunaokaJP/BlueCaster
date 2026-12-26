@@ -25,7 +25,7 @@ pub struct PairingRules {
     pub bonding: bool,
 }
 
-mod code {
+pub(crate) mod code {
     pub const REQUEST: u8 = 0x01;
     pub const RESPONSE: u8 = 0x02;
     pub const CONFIRM: u8 = 0x03;
@@ -38,14 +38,16 @@ mod code {
     pub const CHECK: u8 = 0x0D;
 }
 
-mod reason {
+pub(crate) mod reason {
     pub const PASSKEY_ENTRY_FAILED: u8 = 0x01;
     pub const AUTHENTICATION_REQUIREMENTS: u8 = 0x03;
     pub const CONFIRM_VALUE_FAILED: u8 = 0x04;
+    pub const PAIRING_NOT_SUPPORTED: u8 = 0x05;
     pub const COMMAND_NOT_SUPPORTED: u8 = 0x07;
     pub const UNSPECIFIED: u8 = 0x08;
     pub const INVALID_PARAMETERS: u8 = 0x0A;
     pub const CHECK_FAILED: u8 = 0x0B;
+    pub const KEY_DERIVATION_NOT_ALLOWED: u8 = 0x0E;
 }
 
 const BONDING: u8 = 0x01;
@@ -53,7 +55,7 @@ const MITM: u8 = 0x04;
 const SECURE_CONNECTIONS: u8 = 0x08;
 /// Key distribution: identity key and address. The encryption key is not
 /// sent with Secure Connections.
-const IDENTITY: u8 = 0x02;
+pub(crate) const IDENTITY: u8 = 0x02;
 /// One round for each bit of a passkey
 const PASSKEY_BITS: u8 = 20;
 
@@ -68,22 +70,22 @@ enum Method {
 
 /// The feature exchange as one side sent it
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Features {
-    io: u8,
-    oob: u8,
-    requirements: u8,
-    key_size: u8,
-    initiator_keys: u8,
-    responder_keys: u8,
+pub(crate) struct Features {
+    pub io: u8,
+    pub oob: u8,
+    pub requirements: u8,
+    pub key_size: u8,
+    pub initiator_keys: u8,
+    pub responder_keys: u8,
 }
 
 impl Features {
-    fn read(data: &[u8]) -> Option<Features> {
+    pub fn read(data: &[u8]) -> Option<Features> {
         let &[io, oob, requirements, key_size, initiator_keys, responder_keys] = data else { return None };
         Some(Features { io, oob, requirements, key_size, initiator_keys, responder_keys })
     }
 
-    fn write(self, code: u8) -> [u8; 7] {
+    pub fn write(self, code: u8) -> [u8; 7] {
         [code, self.io, self.oob, self.requirements, self.key_size, self.initiator_keys, self.responder_keys]
     }
 
@@ -308,7 +310,7 @@ impl Host {
         self.send_value(handle, code::CONFIRM, value);
     }
 
-    fn send_value(&mut self, handle: u16, code: u8, value: [u8; 16]) {
+    pub(crate) fn send_value(&mut self, handle: u16, code: u8, value: [u8; 16]) {
         self.send_smp(handle, &[&[code], &reversed(value)[..]].concat());
     }
 
@@ -430,6 +432,10 @@ impl Host {
         if theirs & ours & IDENTITY == 0 {
             return;
         }
+        self.send_own_identity(handle);
+    }
+
+    pub(crate) fn send_own_identity(&mut self, handle: u16) {
         let key = self.config.identity.key;
         self.send_value(handle, code::IDENTITY_KEY, key);
         let identity = self.config.identity.address.unwrap_or(self.address);
@@ -456,6 +462,7 @@ impl Host {
             k.long_term_key = pairing.long_term_key;
             k.identity_key = pairing.identity_key.filter(|key| *key != [0; 16]);
         });
+        self.update_resolving_list();
         self.tell(Event::Paired(link));
         self.done(pairing.ticket);
     }
