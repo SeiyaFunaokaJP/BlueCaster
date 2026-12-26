@@ -238,6 +238,7 @@ pub(crate) struct LinkState {
     in_controller: usize,
     /// The start of an L2CAP frame whose rest is still to come
     partial: Vec<u8>,
+    deaf: bool,
     pub next_identifier: u8,
     pub next_cid: u16,
     pub disconnecting: Option<Ticket>,
@@ -271,6 +272,7 @@ impl LinkState {
             waiting: VecDeque::new(),
             in_controller: 0,
             partial: Vec::new(),
+            deaf: false,
             next_identifier: 1,
             next_cid: FIRST_DYNAMIC_CID,
             disconnecting: None,
@@ -748,12 +750,19 @@ impl Host {
         self.links.get(&handle).is_none_or(|l| l.waiting.is_empty() && l.in_controller == 0)
     }
 
+    /// From now on, what arrives on a link gets no answer
+    pub fn ignore_data(&mut self, handle: u16) {
+        if let Some(link) = self.links.get_mut(&handle) {
+            link.deaf = true;
+        }
+    }
+
     fn on_acl(&mut self, packet: &[u8]) -> Option<()> {
         let mut r = Reader(packet);
         let (head, length) = (r.u16()?, r.u16()?);
         let (handle, continues) = (head & 0x0FFF, head >> 12 & 3 == 1);
         let part = r.bytes(length.into())?;
-        let link = self.links.get_mut(&handle)?;
+        let link = self.links.get_mut(&handle).filter(|link| !link.deaf)?;
         if !continues {
             link.partial.clear();
         } else if link.partial.is_empty() {

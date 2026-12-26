@@ -62,6 +62,15 @@ impl Command {
     }
 }
 
+/// What a program is to the operating system
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Priority {
+    Normal,
+    /// It stands for a device, which a busy PC does not slow down: on Windows
+    /// it goes before other programs
+    Device,
+}
+
 /// How a program ended
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exit {
@@ -107,18 +116,19 @@ impl Programs {
         let log = File::create(log).map_err(|e| format!("{}: {e}", log.display()))?;
         let copy = log.try_clone().map_err(|e| command.failed(e))?;
         let mut std = command.std();
-        let child = self.group.spawn(std.stdout(log).stderr(copy)).map_err(|e| command.failed(e))?;
+        let child = self.group.spawn(std.stdout(log).stderr(copy), Priority::Normal).map_err(|e| command.failed(e))?;
         Ok(Running { child })
     }
 
-    /// Starts a program with its output in a file, and waits for the line
-    /// with which it says that it can be used
+    /// Starts an emulated device with its output in a file, and waits for the
+    /// line with which it says that it can be used
     pub fn start_ready(&self, command: &Command, log: &Path, limit: Duration) -> Result<(Running, String), String> {
         let mut file = File::create(log).map_err(|e| format!("{}: {e}", log.display()))?;
         let (reader, writer) = io::pipe().map_err(|e| command.failed(e))?;
         let copy = writer.try_clone().map_err(|e| command.failed(e))?;
         let mut std = command.std();
-        let child = self.group.spawn(std.stdout(writer).stderr(copy)).map_err(|e| command.failed(e))?;
+        let child =
+            self.group.spawn(std.stdout(writer).stderr(copy), Priority::Device).map_err(|e| command.failed(e))?;
         // Its copies of the pipe's end go, or the pipe would never end
         drop(std);
         let mut running = Running { child };
@@ -148,7 +158,7 @@ impl Programs {
     /// only, as the reports of `bluecaster_decode`)
     pub fn output(&self, command: &Command) -> Result<String, String> {
         let mut std = command.std();
-        let child = self.group.spawn(std.stdout(Stdio::piped()).stderr(Stdio::piped()));
+        let child = self.group.spawn(std.stdout(Stdio::piped()).stderr(Stdio::piped()), Priority::Normal);
         let output = child.and_then(Child::wait_with_output).map_err(|e| command.failed(e))?;
         Ok(crate::text_of(&output.stdout))
     }

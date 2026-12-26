@@ -371,7 +371,9 @@ impl Own<'_> {
     }
 
     fn press_buttons(&self, channel: ChannelId) -> Result<(), String> {
-        const FIRST: Duration = Duration::from_secs(1);
+        // On a busy PC it takes BlueCaster more than a second to serve the
+        // clients that are to hear of it
+        const FIRST: Duration = Duration::from_secs(3);
         let Some(plan) = self.description.buttons else { return Ok(()) };
         sleep(FIRST);
         let (count, mut matched) = (2 * plan.presses, 0);

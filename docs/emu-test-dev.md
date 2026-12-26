@@ -63,6 +63,9 @@ group on Linux and macOS. When the case ends, the runner terminates the whole
 group.
 This also happens when the runner itself crashes or is killed.
 
+On Windows, the emulated devices run at high priority, because a real device does
+not slow down when the PC is busy. BlueCaster runs at normal priority.
+
 If a program is still running 5 seconds after its case ends, the case fails and
 the result names the program. `run_test.py` does not check this.
 
@@ -99,7 +102,7 @@ in their own virtual adapter.
 `bluecaster-emu-phone` finds BlueCaster, pairs with it and plays audio to the
 A2DP sink tool. The phone has no encoder. The runner first runs a case of the suite
 `codecs` and takes the encoded audio from the headphones' recording. The phone
-then sends the same packets at the same intervals. If the codec case fails, the
+then sends the same packets at the stream's average pace. If the codec case fails, the
 `sink` case fails too, and the result gives that reason.
 
 ## Adding a case

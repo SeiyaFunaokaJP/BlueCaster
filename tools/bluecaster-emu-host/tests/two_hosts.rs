@@ -363,6 +363,19 @@ fn a_device_can_keep_its_name_from_inquiries() {
 }
 
 #[test]
+fn a_host_that_ignores_a_link_answers_nothing_on_it() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let link = two.connect();
+    two.hosts[1].listen(0x11);
+    let other = two.other_link();
+    two.hosts[1].ignore_data(other);
+    let ticket = two.hosts[0].open_channel(link, 0x11);
+    two.sleep(5);
+    assert_eq!(two.hosts[0].result(ticket), None);
+    assert!(!two.has(1, |e| matches!(e, Event::ChannelOpened { .. })));
+}
+
+#[test]
 fn a_lost_link_ends_what_waits() {
     let mut two = Two::new([JUST_WORKS; 2]);
     let link = two.connect();

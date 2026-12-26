@@ -133,7 +133,8 @@ pub enum EndsLink {
     Reopened,
 }
 
-/// Their buttons (AVRCP), pressed one second after the PC connects to them
+/// Their buttons (AVRCP), pressed three seconds after the PC connects to
+/// them
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Buttons {

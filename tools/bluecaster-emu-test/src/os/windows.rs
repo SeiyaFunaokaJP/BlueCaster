@@ -6,7 +6,10 @@ use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command};
 
+use crate::process::Priority;
+
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const HIGH_PRIORITY_CLASS: u32 = 0x0000_0080;
 const PROCESS_TERMINATE: u32 = 0x0001;
 const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 const JOB_BASIC_PROCESS_ID_LIST: i32 = 3;
@@ -117,8 +120,9 @@ impl Group {
     }
 
     /// Starts a program of the group, without a console window
-    pub fn spawn(&self, command: &mut Command) -> io::Result<Child> {
-        let mut child = command.creation_flags(CREATE_NO_WINDOW).spawn()?;
+    pub fn spawn(&self, command: &mut Command, priority: Priority) -> io::Result<Child> {
+        let priority = if priority == Priority::Device { HIGH_PRIORITY_CLASS } else { 0 };
+        let mut child = command.creation_flags(CREATE_NO_WINDOW | priority).spawn()?;
         // SAFETY: both handles are open: the group and the child own them
         let added = check(unsafe { AssignProcessToJobObject(self.job.as_raw_handle(), child.as_raw_handle()) });
         // A process that has ended cannot be added, and need not be

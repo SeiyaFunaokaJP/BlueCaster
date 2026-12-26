@@ -5,6 +5,8 @@ use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::Mutex;
 
+use crate::process::Priority;
+
 const SIGKILL: i32 = 9;
 const SIGTERM: i32 = 15;
 
@@ -51,7 +53,7 @@ impl Group {
         Ok(Group { groups: Mutex::default(), reaper: Mutex::new((reaper, told)) })
     }
 
-    pub fn spawn(&self, command: &mut Command) -> io::Result<Child> {
+    pub fn spawn(&self, command: &mut Command, _: Priority) -> io::Result<Child> {
         let child = command.process_group(0).spawn()?;
         let id = child.id() as i32;
         self.tell('+', id);

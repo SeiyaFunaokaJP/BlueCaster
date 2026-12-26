@@ -138,6 +138,24 @@ pub fn extract(capture: &[u8]) -> Option<Replay> {
     codec.map(|codec| Replay { codec, packets })
 }
 
+/// Sends the packets at the stream's average pace, as they all have the same
+/// length: what held the PC up while it was recorded is not the phone's
+pub fn even_out(replay: &mut Replay) {
+    let count = replay.packets.len() as f64;
+    let middle = (count - 1.0) / 2.0;
+    let mean = replay.packets.iter().map(|(time, _)| time).sum::<f64>() / count;
+    let (mut together, mut squares) = (0.0, 0.0);
+    for (i, (time, _)) in replay.packets.iter().enumerate() {
+        let off = i as f64 - middle;
+        together += off * (time - mean);
+        squares += off * off;
+    }
+    if squares > 0.0 {
+        let pace = together / squares;
+        replay.packets.iter_mut().enumerate().for_each(|(i, (time, _))| *time = i as f64 * pace);
+    }
+}
+
 pub fn read(capture: &Path) -> Result<Replay, String> {
     let bytes = std::fs::read(capture).map_err(|e| format!("{}: {e}", capture.display()))?;
     extract(&bytes).ok_or_else(|| format!("{}: no accepted configuration in it", capture.display()))
@@ -158,6 +176,21 @@ mod tests {
 
     fn acl(first: bool, data: &[u8]) -> Vec<u8> {
         [&[0x05, if first { 0x20 } else { 0x10 }][..], &(data.len() as u16).to_le_bytes(), data].concat()
+    }
+
+    #[test]
+    fn a_hold_up_while_recording_is_evened_out() {
+        // 500 packets, one of them 90 ms late with those behind it
+        let time = |i: i32| f64::from(i) * 0.01 + if (200..209).contains(&i) { f64::from(209 - i) * 0.01 } else { 0.0 };
+        let mut replay = Replay { codec: vec![], packets: (0..500).map(|i| (time(i), vec![])).collect() };
+        even_out(&mut replay);
+        let gaps: Vec<f64> = replay.packets.windows(2).map(|p| p[1].0 - p[0].0).collect();
+        assert!(gaps.iter().all(|gap| (gap - 0.01).abs() < 0.000_01), "{gaps:?}");
+        for few in [0, 1] {
+            let mut replay = Replay { codec: vec![], packets: vec![(0.0, vec![]); few] };
+            even_out(&mut replay);
+            assert_eq!(replay.packets, vec![(0.0, vec![]); few]);
+        }
     }
 
     #[test]

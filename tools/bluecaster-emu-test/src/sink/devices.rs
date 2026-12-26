@@ -37,7 +37,8 @@ pub fn record(stage: &Stage, source: &str, duration: u32) -> Result<Recorded, St
     if let Some(failure) = made.failures.first() {
         return Err(format!("the codec case {source}, which makes the phone's stream, failed: {failure}"));
     }
-    let stream = replay::read(&out.join(source).join("sink.pklg"))?;
+    let mut stream = replay::read(&out.join(source).join("sink.pklg"))?;
+    replay::even_out(&mut stream);
     let file = stage.out.join(format!("{source}.replay.json"));
     let text = serde_json::to_string(&stream).map_err(|e| e.to_string())?;
     std::fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;

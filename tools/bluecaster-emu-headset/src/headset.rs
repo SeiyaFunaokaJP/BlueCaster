@@ -476,12 +476,12 @@ impl Headset {
             }
         }
         if let Some(signal) = taken {
-            self.command_taken(link, own, signal);
+            self.command_taken(host, link, own, signal);
         }
     }
 
     /// They did what the PC asked for
-    fn command_taken(&mut self, link: u16, own: bool, signal: u8) {
+    fn command_taken(&mut self, host: &mut Host, link: u16, own: bool, signal: u8) {
         let rules = &self.description.links;
         match signal {
             signal::GET_CAPABILITIES | signal::GET_ALL_CAPABILITIES => {
@@ -495,6 +495,8 @@ impl Headset {
                     && !std::mem::replace(&mut self.own.hung, true)
                 {
                     say(&format!("SUSPEND accepted: hanging for {time} s"));
+                    // The adapter hangs a little later, and the PC may be quicker
+                    host.ignore_data(link);
                     self.job(Job::Own(OwnJob::Hang { link }));
                 }
             }
