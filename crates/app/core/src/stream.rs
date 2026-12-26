@@ -1753,6 +1753,13 @@ fn connect_error(f: Option<ConnectFailure>) -> Msg {
     })
 }
 
+/// The bit rate to show in place of `shown`: LHDC V5's queue guard moves it
+/// (500, 900 or 1000 kbps) while ABR reads off, and the stream starts at its
+/// lowest. Not on a slow link, whose lowered rate shows on its own.
+fn guard_rate(guarded: bool, slow_link: bool, shown: u32, live: Option<u32>) -> Option<u32> {
+    live.filter(|&kbps| guarded && !slow_link && kbps != shown)
+}
+
 /// How long a source-timed stream waits for its piconet clock reading
 const PICONET_CLOCK_WAIT: Duration = Duration::from_millis(1500);
 
@@ -3263,6 +3270,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
     // ABR as the encoder runs it (LDAC keeps a fixed quality when its ABR
     // module fails to start)
     let abr = encoder.abr_active() || vbr;
+    let mut guarded = encoder.queue_guard_active();
     tracing::info!("encoder ready: {} {bitrate} kbps, mtu {mtu}, {bits}-bit, ABR {abr}", kind.name());
 
     if !host.start_stream() {
@@ -3836,6 +3844,12 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
             }
             if !headset.active() {
                 let stats = host.stats();
+                let slow = stats.slow_link.load(std::sync::atomic::Ordering::Acquire);
+                let live = stats.live_codec().map(|l| l.bitrate_kbps);
+                if let Some(kbps) = guard_rate(guarded, slow, info.bitrate_kbps, live) {
+                    info.bitrate_kbps = kbps;
+                    inner.stream_info(info.clone());
+                }
                 let drops = stats.queue_drops.load(std::sync::atomic::Ordering::Relaxed);
                 let lost = drops + stats.controller_flushes.load(std::sync::atomic::Ordering::Relaxed);
                 let made = drops + stats.packets_sent.load(std::sync::atomic::Ordering::Relaxed);
@@ -4232,6 +4246,7 @@ fn session(inner: &Arc<Inner>, req: StreamRequest, again: &std::cell::Cell<bool>
                     encoder.abr_active()
                 );
             }
+            guarded = encoder.queue_guard_active();
             info.bitrate_kbps = encoder.bitrate_kbps();
             info.bitrate_capped = encoder.bitrate_capped();
             info.abr = encoder.abr_active() || vbr;
@@ -4310,6 +4325,18 @@ mod golden;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shown_bit_rate_follows_the_queue_guard() {
+        assert_eq!(guard_rate(true, false, 500, Some(1000)), Some(1000));
+        assert_eq!(guard_rate(true, false, 1000, Some(500)), Some(500));
+        // Nothing new, nothing known
+        assert_eq!(guard_rate(true, false, 900, Some(900)), None);
+        assert_eq!(guard_rate(true, false, 900, None), None);
+        // The slow link's own rate, and codecs without the guard
+        assert_eq!(guard_rate(true, true, 900, Some(400)), None);
+        assert_eq!(guard_rate(false, false, 1000, Some(400)), None);
+    }
 
     #[test]
     fn airpods_only_for_sbc_and_aac_devices() {
