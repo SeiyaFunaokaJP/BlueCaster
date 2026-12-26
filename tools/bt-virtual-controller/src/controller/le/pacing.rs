@@ -127,7 +127,8 @@ impl Sending {
 
     /// The interval the next SDU goes into, and how late it is.
     /// `now`: µs since the first interval of all; negative before it.
-    fn slot(&mut self, now: i64, lag: Time) -> (u64, Time) {
+    /// `excuse`: how long the caller was away since such a time
+    fn slot(&mut self, now: i64, excuse: impl Fn(i64) -> Time) -> (u64, Time) {
         let interval = i64::from(self.interval);
         let current = (now + interval - 1).div_euclid(interval).max(0) as u64;
         let Some(next) = self.next else {
@@ -135,8 +136,8 @@ impl Sending {
             return (current, Time::ZERO);
         };
         // Not its fault: the caller did not look at the clock meanwhile
-        let excused = (self.held_up + lag).as_micros() as i64;
-        let late = Time::from_micros((now - next as i64 * interval - excused).max(0) as u64);
+        let due = next as i64 * interval + self.held_up.as_micros() as i64;
+        let late = Time::from_micros((now - due - excuse(due).as_micros() as i64).max(0) as u64);
         let mut slot = next;
         if late > BEHIND.max(self.latency) {
             let behind = BEHIND.max(self.latency).as_micros().div_ceil(u128::from(self.interval)) as u64;
@@ -148,6 +149,10 @@ impl Sending {
 }
 
 impl Controller {
+    pub(crate) fn carries_streams(&self) -> bool {
+        self.le.anchor.is_some()
+    }
+
     pub(crate) fn on_iso_from_host(&mut self, packet: &[u8]) {
         let mut r = Reader(packet);
         let (Some(head), Some(length)) = (r.u16(), r.u16()) else { return };
@@ -218,7 +223,13 @@ impl Controller {
         let anchor = *self.le.anchor.get_or_insert(self.now + LEAD);
         let now = self.now.as_micros() as i64 - anchor.as_micros() as i64;
         let sending = &mut self.le.streams.get_mut(&handle).expect("the stream of the SDU").sending;
-        let (slot, late) = sending.slot(now, self.lag);
+        let (real, lag, stalls) = (self.now, self.lag, &self.stalls);
+        let (slot, late) = sending.slot(now, |due| {
+            let due = Time::from_micros((anchor.as_micros() as i64 + due).max(0) as u64);
+            let away = stalls.iter().map(|&(from, to)| to.min(real).saturating_sub(from.max(due))).sum();
+            // Both tell of the same time
+            lag.max(away)
+        });
         sdu.at = anchor.as_micros() as u64 + slot * u64::from(sending.interval);
         // Less if it went into a later interval
         sdu.late = late.min(self.now.saturating_sub(Time::from_micros(sdu.at)));
@@ -317,7 +328,7 @@ mod tests {
     const MS: i64 = 1000;
 
     fn slots(sending: &mut Sending, at: &[i64]) -> Vec<(u64, u64)> {
-        at.iter().map(|&t| sending.slot(t, Time::ZERO)).map(|(n, late)| (n, late.as_millis() as u64)).collect()
+        at.iter().map(|&t| sending.slot(t, |_| Time::ZERO)).map(|(n, late)| (n, late.as_millis() as u64)).collect()
     }
 
     #[test]
@@ -344,9 +355,9 @@ mod tests {
     #[test]
     fn time_the_clock_stood_still_is_not_the_hosts() {
         let mut s = Sending::new(10_000, 20, 100);
-        s.slot(0, Time::ZERO);
-        assert_eq!(s.slot(18 * MS, Time::from_millis(5)), (1, Time::from_millis(3)));
+        s.slot(0, |_| Time::ZERO);
+        assert_eq!(s.slot(18 * MS, |_| Time::from_millis(5)), (1, Time::from_millis(3)));
         s.held_up = Time::from_millis(8);
-        assert_eq!(s.slot(28 * MS, Time::ZERO), (2, Time::ZERO));
+        assert_eq!(s.slot(28 * MS, |_| Time::ZERO), (2, Time::ZERO));
     }
 }

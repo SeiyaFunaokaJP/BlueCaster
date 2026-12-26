@@ -207,6 +207,20 @@ impl Link {
         self.set_time(now.max(self.now));
     }
 
+    /// Whether isochronous data is on its way. The caller should then look at
+    /// the clock every few milliseconds, and tell when it could not
+    pub fn carries_streams(&self) -> bool {
+        self.controllers.iter().any(Controller::carries_streams)
+    }
+
+    /// The caller did not run between these times. What a host sent meanwhile
+    /// was read late, which is not the host's fault
+    pub fn stood_still(&mut self, from: Time, to: Time) {
+        for controller in &mut self.controllers {
+            controller.stood_still(from, to);
+        }
+    }
+
     /// How much later than due the caller lets the next things happen
     fn set_lag(&mut self, lag: Time) {
         for controller in &mut self.controllers {

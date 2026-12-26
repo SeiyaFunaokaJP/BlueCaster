@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bt_hci::capture::{HciCapture, Keep};
 use bt_virtual_controller::{Config, ControllerId, Link};
@@ -14,6 +14,12 @@ use crate::args::Args;
 use crate::outlet::Outlet;
 use crate::ticker::Ticker;
 use crate::{commands, control, host};
+
+/// While streams carry data, the loop runs at least this often
+const HEARTBEAT: Duration = Duration::from_millis(2);
+/// One that comes this much later was held up. Windows' timers are up to
+/// about 1.5 ms late
+const STALL: Duration = Duration::from_millis(3);
 
 pub enum Input {
     HostArrived(ControllerId, Outlet),
@@ -102,15 +108,23 @@ impl Emulator {
     /// ended from outside
     pub fn run(mut self) {
         loop {
-            let input = match self.link.next_timeout() {
+            let due = self.link.next_timeout();
+            let beat = self.link.carries_streams().then(|| self.began.elapsed() + HEARTBEAT);
+            let wake = due.into_iter().chain(beat).min();
+            let input = match wake {
                 Some(at) => {
                     self.ticker.ask(self.began + at);
                     self.inputs.recv_timeout(at.saturating_sub(self.began.elapsed()))
                 }
                 None => self.inputs.recv().map_err(|_| RecvTimeoutError::Disconnected),
             };
+            let now = self.began.elapsed();
+            // Nothing ran in between: the machine was busy with something else
+            if let Some(beat) = beat.filter(|&beat| now > beat + STALL) {
+                self.link.stood_still(beat, now);
+            }
             // What was due before it comes first
-            self.link.advance(self.began.elapsed());
+            self.link.advance(now);
             match input {
                 Ok(input) => self.take(input),
                 Err(RecvTimeoutError::Timeout) => {}

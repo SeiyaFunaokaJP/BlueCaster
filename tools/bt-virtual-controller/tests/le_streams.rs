@@ -396,6 +396,28 @@ fn a_host_catches_up_after_the_clock_stood_still() {
     assert!(net.late().first().is_some_and(|(_, by)| *by > ms(50)), "{:?}", net.late());
 }
 
+/// The caller did not run for a while, and nothing was due then: it has to
+/// tell. Only that time is excused
+#[test]
+fn time_the_caller_did_not_run_is_not_the_hosts() {
+    for (stood_still, late) in [(None, 28), (Some((0, 50)), 0), (Some((12, 22)), 18)] {
+        let mut net = with_streams(|_| {});
+        assert!(!net.link.carries_streams());
+        let a = one(&mut net).a[0];
+        let began = net.link.now();
+        net.sdu(a, 0, &[0; 100]);
+        assert!(net.link.carries_streams());
+        // The second interval begins at 12 ms
+        net.pass(40);
+        if let Some((from, to)) = stood_still {
+            net.link.stood_still(began + ms(from), began + ms(to));
+        }
+        net.sdu(a, 1, &[0; 100]);
+        let expected: Vec<_> = (late > 0).then_some((1, ms(late))).into_iter().collect();
+        assert_eq!(net.late(), expected);
+    }
+}
+
 #[test]
 fn a_stream_ends_and_what_waits_still_arrives() {
     for by_central in [true, false] {

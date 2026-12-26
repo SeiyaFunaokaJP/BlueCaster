@@ -25,6 +25,9 @@ pub use policy::{Mode, Role};
 /// One slot of the piconet clock, the unit of HCI's times
 const SLOT: Time = Time::from_micros(625);
 
+/// So many stalls of the caller are remembered
+const STALLS: usize = 100;
+
 pub struct Controller {
     id: ControllerId,
     config: Config,
@@ -32,6 +35,8 @@ pub struct Controller {
     /// How far the caller's clock was behind when it last came: what a host
     /// did meanwhile comes later than the host sent it
     lag: Time,
+    /// When the caller did not run at all, from and to: only the last ones
+    stalls: VecDeque<(Time, Time)>,
     has_host: bool,
     settings: settings::Settings,
     links: BTreeMap<BdAddr, AclLink>,
@@ -124,6 +129,7 @@ impl Controller {
             config,
             now: Time::ZERO,
             lag: Time::ZERO,
+            stalls: VecDeque::new(),
             has_host: false,
             settings: settings::Settings::default(),
             links: BTreeMap::new(),
@@ -174,6 +180,13 @@ impl Controller {
 
     pub(crate) fn set_lag(&mut self, lag: Time) {
         self.lag = lag;
+    }
+
+    pub(crate) fn stood_still(&mut self, from: Time, to: Time) {
+        if self.stalls.len() == STALLS {
+            self.stalls.pop_front();
+        }
+        self.stalls.push_back((from, to));
     }
 
     pub(crate) fn install(&mut self, id: FaultId, rule: Rule) {
