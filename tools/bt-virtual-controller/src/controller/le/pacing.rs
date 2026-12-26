@@ -71,6 +71,12 @@ pub enum Returns {
     Never,
 }
 
+impl From<Time> for Returns {
+    fn from(after: Time) -> Returns {
+        if after.is_zero() { Returns::AtOnce } else { Returns::After(after) }
+    }
+}
+
 /// The buffers of an SDU that arrived
 struct Held {
     id: u64,

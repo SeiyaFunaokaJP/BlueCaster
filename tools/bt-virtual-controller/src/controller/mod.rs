@@ -257,6 +257,8 @@ impl Controller {
             Message::InquiryAnswer(answer) => self.on_inquiry_answer(from, &answer),
             Message::Paging(paging) => self.on_paging(from, paging),
             Message::Advertisement(_)
+            | Message::PeriodicAdvertisement(_)
+            | Message::BigEnded { .. }
             | Message::Advertising(_)
             | Message::Ll(_)
             | Message::LeAcl(_)

@@ -334,6 +334,7 @@ impl Link {
                     | Message::InquiryAnswer(_)
                     | Message::Paging(Paging::Request { .. } | Paging::NameRequest)
                     | Message::Advertisement(_)
+                    | Message::PeriodicAdvertisement(_)
                     | Message::Advertising(_)
                     | Message::Iso(_)
             );

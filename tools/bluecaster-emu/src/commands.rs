@@ -282,6 +282,16 @@ pub fn note(note: &Note) -> Value {
         What::LeStreamUp { peer, handle, group, stream } => {
             json!({"peer": peer.to_string(), "handle": handle, "group": group, "stream": stream})
         }
+        What::BigCreated { big, set, streams, sdu_interval, max_sdu, retransmissions, encrypted } => json!({
+            "big": big,
+            "set": set,
+            "streams": streams,
+            "sdu_interval": seconds(*sdu_interval),
+            "max_sdu": max_sdu,
+            "retransmissions": retransmissions,
+            "encrypted": encrypted,
+        }),
+        What::BigEnded { big, reason } => json!({"big": big, "reason": reason}),
         What::LeSduLate { handle, sequence, by, count } => {
             json!({"handle": handle, "sequence": sequence, "by": seconds(*by), "count": count})
         }
