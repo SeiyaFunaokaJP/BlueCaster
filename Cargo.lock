@@ -1176,6 +1176,7 @@ dependencies = [
  "bt-store",
  "codec-sbc",
  "hci-transport",
+ "hid-input",
  "hid-types",
  "le-audio",
  "media-queue",
