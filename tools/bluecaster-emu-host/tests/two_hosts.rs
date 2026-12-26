@@ -415,6 +415,96 @@ fn le_pairing_and_the_way_back_with_another_address() {
     assert!(!two.has(1, |e| matches!(e, Event::Paired(_))));
 }
 
+/// Whom the first host sees advertise in a second
+fn seen(two: &mut Two, legacy: bool) -> Vec<Address> {
+    two.events[0].clear();
+    two.ask(0, |h| h.set_scanning(true, legacy)).unwrap();
+    two.sleep(1);
+    two.ask(0, |h| h.set_scanning(false, legacy)).unwrap();
+    let address = |e: &Event| if let Event::Advertisement { address, .. } = e { Some(*address) } else { None };
+    let mut seen: Vec<Address> = two.events[0].iter().filter_map(address).collect();
+    seen.dedup();
+    seen
+}
+
+#[test]
+fn the_controller_recognizes_paired_devices_if_told_to() {
+    // Through the accept list with the commands of Bluetooth 4, else with
+    // those of Bluetooth 5: a controller refuses a mix
+    for accept_list in [true, false] {
+        let mut two = Two::new([JUST_WORKS; 2]);
+        assert_eq!(two.ask(0, |h| h.set_resolving(true)), Ok(Reply::Bytes(vec![0])));
+        let private = bluecaster_emu_host::private_address(&[2; 16]);
+        let advertising = Advertising { own: OwnAddress::Chosen(private), data: Vec::new(), scan_response: Vec::new() };
+        assert_eq!(two.hosts[1].start_advertising(&advertising), private);
+        let ticket = two.hosts[0].connect_le(private, accept_list);
+        two.sleep(2);
+        let Some(Ok(Reply::Link(link))) = two.hosts[0].result(ticket) else { panic!("no LE link") };
+        assert_eq!(two.ask(0, |h| h.pair_le(link)), Ok(Reply::Done));
+        two.ask(0, |h| h.close_link(link)).unwrap();
+
+        two.hosts[1].start_advertising(&advertising);
+        two.run();
+        assert_eq!(seen(&mut two, accept_list), [Address::public(B)], "by the key that pairing left");
+        let ticket = two.hosts[0].connect_le(Address::public(B), accept_list);
+        two.sleep(2);
+        let Some(Ok(Reply::Link(link))) = two.hosts[0].result(ticket) else { panic!("no LE link again") };
+        assert_eq!(two.hosts[0].identity_of(link), Some(Address::public(B)));
+        assert_eq!(two.ask(0, |h| h.encrypt(link)), Ok(Reply::Done));
+        two.ask(0, |h| h.close_link(link)).unwrap();
+
+        two.hosts[1].start_advertising(&advertising);
+        two.run();
+        assert_eq!(two.ask(0, |h| h.set_resolving(false)), Ok(Reply::Bytes(vec![0])));
+        assert_eq!(seen(&mut two, accept_list), [private]);
+        two.assert_no_problems();
+    }
+}
+
+#[test]
+fn many_devices_can_advertise_in_turn() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    let crowd = [1, 2, 3].map(|n| Address::random([0xC1, 0, 0, 0, 0, n]));
+    let own = OwnAddress::Chosen(crowd[0]);
+    two.hosts[1].start_advertising(&Advertising { own, data: Vec::new(), scan_response: Vec::new() });
+    two.hosts[1].stop_advertising();
+    two.ask(0, |h| h.set_scanning(true, false)).unwrap();
+    two.events[0].clear();
+    for address in crowd {
+        assert_eq!(two.ask(1, |h| h.advertise_once(address)), Ok(Reply::Bytes(vec![0])));
+    }
+    two.sleep(1);
+    let mut heard: Vec<Address> = two.events[0]
+        .iter()
+        .filter_map(|e| if let Event::Advertisement { address, .. } = e { Some(*address) } else { None })
+        .collect();
+    // A scan response is an event of its own
+    heard.dedup();
+    assert_eq!(heard, crowd);
+    two.assert_no_problems();
+}
+
+#[test]
+fn being_found_and_being_connected_to_are_two_things() {
+    let mut two = Two::new([JUST_WORKS; 2]);
+    two.hosts[1].set_inquiry_response(&[0x1105]);
+    two.hosts[1].set_scan(false, true);
+    two.hosts[0].inquire(4);
+    two.sleep(8);
+    let services = two.events[0].iter().find_map(|e| match e {
+        Event::InquiryResult { data, .. } => Some((data::name(data), data::services(data))),
+        _ => None,
+    });
+    assert_eq!(services, Some((Some("Host 1".into()), vec![0x1105])));
+    assert_eq!(two.ask(0, |h| h.connect(Address::public(B))), Err(Failure::Status(4)));
+    two.events[0].clear();
+    two.hosts[1].set_scan(true, false);
+    two.hosts[0].inquire(4);
+    two.sleep(8);
+    assert!(!two.has(0, |e| matches!(e, Event::InquiryResult { .. })));
+    assert!(two.ask(0, |h| h.connect(Address::public(B))).is_ok());
+}
+
 /// The number one side shows, typed on the other
 fn pair_with_passkey(typed: impl Fn(u32) -> Option<u32>, central_types: bool) -> Result<Reply, Failure> {
     let (shows, types) = (rules(IoCapability::DisplayYesNo, true), rules(IoCapability::KeyboardOnly, true));

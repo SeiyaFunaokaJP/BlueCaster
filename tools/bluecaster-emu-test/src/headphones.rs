@@ -329,6 +329,7 @@ mod tests {
         assert_eq!(keys.le_keys.unwrap().from_connection, 2);
         assert_eq!(keys.device_id, Some(DeviceId { source: 1, vendor: 10, product: 1 }));
         assert_eq!(keys.drops_first_le_link, Some(0x3E));
+        assert_eq!(of("--pages-first 2.5").unwrap().links.pages_first, Some(2.5));
     }
 
     #[test]

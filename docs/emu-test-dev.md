@@ -38,7 +38,7 @@ target/release/bluecaster-emu-test "peer/*" --bluecaster target/debug/bluecaster
 | `codecs` | `bluecaster-emu`, `bluecaster-emu-headset` and `bluecaster_decode` (see [Building](building.md)) |
 | `link`, `scan` | `bluecaster-emu` and `bluecaster-emu-headset`. `link` also needs `bluecaster_decode`. |
 | `multi`, `sink` | `bluecaster-emu`, `bluecaster-emu-headset`, `bluecaster-emu-phone` and `bluecaster_decode` |
-| `peer` | `bluecaster-emu`, `bluecaster-emu-peer`, and a debug build of `bluecaster-core` for most cases. `share-audio` and `share-classic-audio` also need `bluecaster-emu-headset`. |
+| `peer` | `bluecaster-emu`, `bluecaster-emu-peer`, and a debug build of `bluecaster-core` for most cases. The cases that stream audio, such as `share-audio`, also need `bluecaster-emu-headset`. |
 | `hid` | `bluecaster-emu`, `bluecaster-emu-peer` and Windows. The two `-helper` cases need a debug build. |
 
 None of the suites needs Python. Building `bluecaster-emu-headset` also builds
@@ -129,7 +129,7 @@ BLUECASTER_EMU_TEST_ARGS="--bluecaster PATH --controllers PATH --decoder PATH" \
 | Default (`--codecs`) | 199 | 197, suite `codecs` | `bluecaster-emu-headset`, no Python |
 | `--sink b2b-*` | 3 | 3, suite `b2b` | `bluecaster-emu` and a second BlueCaster, no Python |
 | Other `--sink` cases | 32 | 30, suite `sink` | `bluecaster-emu-phone` and `bluecaster-emu-headset`, no Python |
-| `--peer` | 13 | 12, suite `peer` | `bluecaster-emu-peer` and `bluecaster-emu-headset`, no Python |
+| `--peer` | 21 | 20, suite `peer` | `bluecaster-emu-peer` and `bluecaster-emu-headset`, no Python |
 | `--le-audio` | 73 | – | |
 | `--link` | 40 | 40, suite `link` | `bluecaster-emu-headset`, no Python |
 | `--hid` | 25 | 25, suite `hid` | `bluecaster-emu-peer`, no Python |
@@ -140,24 +140,42 @@ BLUECASTER_EMU_TEST_ARGS="--bluecaster PATH --controllers PATH --decoder PATH" \
 | `--le-pairing` | 6 | – | |
 | `--scan` | 3 | 3, suite `scan` | `bluecaster-emu-headset`, no Python |
 
-The thirteenth case of `--peer`, `peer-unit`, runs the unit tests of the Python
+The remaining case of `--peer`, `peer-unit`, runs the unit tests of the Python
 peer. For the Rust peer, run
 `cargo test -p bluecaster-emu-peer -p bluecaster-emu-host`. `peer-gamepad` exists
 only in the runner.
 
 ### Python files to remove
 
-Once the suites `peer` and `hid` are green in CI, `peer_tests.py` and
-`peer_scenario.py` in `tools/emu` are no longer needed. Remove the code behind
-`--hid` and `--peer` in `run_test.py` at the same time, and the CI step that runs
-`run_test.py --peer`.
+The suites `peer` and `hid` cover everything that `run_test.py --peer` and
+`run_test.py --hid` check, except `peer-unit`. CI no longer runs either option.
 
-`debug_peer.py` stays until `bluecaster-emu-peer` can open a real adapter, or
-until nobody needs that. Then remove it together with:
+You can remove these now:
 
-- The files it uses: `peer/*.py`, `emu_hid.py`, `emu_hid_le.py` and
-  `hid_reports.py`. Keep `peer/scenarios/`, which the runner uses.
-- The option `--python-peer`
+- `peer_scenario.py`. `bluecaster-emu-scenario` replaces it. Only a comment in
+  `debug_peer.py` still mentions it.
+- The code behind `--hid` in `run_test.py`: everything from `HID_ADDRESS` to
+  `main_hid`, except `run_cli`, which `asha_tests.py` uses, and the
+  `PASSKEY_LINE` that `run_cli` needs. `peer_tests.py` uses `parse_hid_line`, so remove the code behind `--peer` first or keep that function.
+- The code behind `--peer` in `run_test.py`, and `peer_tests.py` except for
+  `start_peer` and `HEADSET_ADDRESS`. `share_linux_test.py` imports these two, so
+  move them there first. Then remove `peer_tests.py` completely.
+
+When you remove `--hid` and `--peer`, also remove them from `building.md` and its
+translations, `hid-host-dev.md`, `virtual-controller-dev.md` and `debug-peer.md`.
+
+Keep these for now:
+
+- `debug_peer.py` and all of `peer/*.py`. `share_linux_test.py` starts the Python peer
+  and uses `peer/keys.py`. The option `--python-peer` and the
+  [steps for a real adapter](debug-peer.md#using-a-real-adapter-or-a-second-pc) need them too.
+- `emu_hid.py` and `emu_hid_le.py`. `peer/device.py` imports parts of both.
+- `hid_reports.py`. `peer/keys.py` and the two files above import it.
+
+Remove these files together once `share_linux_test.py` uses
+`bluecaster-emu-peer`. `bluecaster-emu-peer` must also be able to open a real
+adapter, unless nobody needs that. Remove the option `--python-peer` at the same
+time. Keep `peer/scenarios/`, which the runner uses.
 
 Once the suites `codecs`, `link`, `scan`, `multi` and `sink` are green in CI,
 remove the matching tables in `python_table.rs` and the following code, which
