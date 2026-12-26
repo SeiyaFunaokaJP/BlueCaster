@@ -156,13 +156,8 @@ BLUECASTER_EMU_TEST_ARGS="--bluecaster PATH --controllers PATH --decoder PATH" \
 | `--sink b2b-*` | 3 | 3, suite `b2b` | `bluecaster-emu` and a second BlueCaster, no Python |
 | Other `--sink` cases | 32 | 30, suite `sink` | `bluecaster-emu-phone` and `bluecaster-emu-headset`, no Python |
 | `--peer` | 21 | 20, suite `peer` | `bluecaster-emu-peer` and `bluecaster-emu-headset`, no Python |
-<<<<<<< HEAD
 | `--le-audio` | 73 | 42, suite `le-audio` | `bluecaster-emu-le-headset`, no Python |
-| `--link` | 40 | – | |
-=======
-| `--le-audio` | 73 | 26, suite `le-audio` | `bluecaster-emu-le-headset`, no Python |
 | `--link` | 40 | 40, suite `link` | `bluecaster-emu-headset`, no Python |
->>>>>>> origin/develop-v3.x
 | `--hid` | 25 | 25, suite `hid` | `bluecaster-emu-peer`, no Python |
 | `--auracast` | 16 | – | |
 | `--voice` | 13 | – | |
