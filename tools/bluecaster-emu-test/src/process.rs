@@ -28,6 +28,10 @@ pub struct Command {
     pub folder: Option<PathBuf>,
     /// The runner's variables that begin with one of these are left out
     without: Vec<&'static str>,
+    /// Or all of them
+    only_env: bool,
+    /// Whom it runs as, if not as the runner
+    user: Option<u32>,
 }
 
 impl Command {
@@ -56,12 +60,30 @@ impl Command {
         self
     }
 
+    /// Without any of the runner's own variables
+    pub fn only_env(mut self) -> Command {
+        self.only_env = true;
+        self
+    }
+
+    /// As another user, which takes root's rights
+    pub fn user(mut self, id: u32) -> Command {
+        self.user = Some(id);
+        self
+    }
+
     fn std(&self) -> std::process::Command {
         let mut command = std::process::Command::new(&self.program);
         for (name, _) in std::env::vars_os() {
             if self.without.iter().any(|start| name.to_string_lossy().starts_with(start)) {
                 command.env_remove(name);
             }
+        }
+        if self.only_env {
+            command.env_clear();
+        }
+        if let Some(user) = self.user {
+            os::as_user(&mut command, user);
         }
         command.args(&self.args).envs(&self.env).stdin(Stdio::null());
         if let Some(folder) = &self.folder {
@@ -139,6 +161,16 @@ impl Programs {
         let copy = log.try_clone().map_err(|e| command.failed(e))?;
         let mut std = command.std();
         let child = self.group.spawn(std.stdout(log).stderr(copy), Priority::Normal).map_err(|e| command.failed(e))?;
+        Ok(Running { child })
+    }
+
+    /// Starts a program on a terminal
+    #[cfg(target_os = "linux")]
+    pub fn start_on(&self, command: &Command, terminal: File) -> Result<Running, String> {
+        let copy = || terminal.try_clone().map_err(|e| command.failed(e));
+        let mut std = command.std();
+        std.stdin(copy()?).stdout(copy()?).stderr(copy()?);
+        let child = self.group.spawn(&mut std, Priority::Normal).map_err(|e| command.failed(e))?;
         Ok(Running { child })
     }
 

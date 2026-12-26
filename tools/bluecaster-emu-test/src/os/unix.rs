@@ -7,6 +7,8 @@ use std::sync::{Mutex, MutexGuard};
 
 use crate::process::Priority;
 
+#[cfg(target_os = "linux")]
+const SIGINT: i32 = 2;
 const SIGKILL: i32 = 9;
 const SIGTERM: i32 = 15;
 
@@ -145,6 +147,17 @@ fn started_by(groups: &[i32], processes: &[Process]) -> Option<i32> {
 /// Ends a process by its number
 pub fn kill(id: u32) -> io::Result<()> {
     signal(id as i32, SIGTERM)
+}
+
+/// Ctrl+C for a process
+#[cfg(target_os = "linux")]
+pub fn interrupt(id: u32) -> io::Result<()> {
+    signal(id as i32, SIGINT)
+}
+
+/// The command runs as this user and its group, and in no other group
+pub fn as_user(command: &mut Command, id: u32) {
+    command.uid(id).gid(id);
 }
 
 /// Asks a program to end

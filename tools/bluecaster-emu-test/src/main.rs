@@ -53,6 +53,7 @@ fn check_programs(options: &Options, chosen: &[Chosen]) -> Result<(), String> {
         (used(|n| n.hearing_aid), &options.hearing_aid, "cargo build --release -p bluecaster-emu-hearing-aid"),
         (used(|n| n.le_headset), &options.le_headset, "cargo build --release -p bluecaster-emu-le-headset"),
         (used(|n| n.broadcast_sink), &options.broadcast_sink, "cargo build --release -p bluecaster-emu-broadcast-sink"),
+        (used(|n| n.hci_open), &options.hci_open, "cargo build --release -p bluecaster-hci-open"),
         (used(|n| n.decoder), &options.decoder, "cmake -S tools/a2dp_decode -B build/a2dp_decode, then --build"),
         (used(|n| n.python), &options.python, "python tools/emu/setup_env.py"),
     ];

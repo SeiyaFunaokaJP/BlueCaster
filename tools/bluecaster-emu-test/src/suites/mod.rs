@@ -16,6 +16,7 @@ pub mod peer;
 pub mod scan;
 pub mod sink;
 pub mod stack;
+pub mod system;
 pub mod voice;
 
 use crate::args::Options;
@@ -31,6 +32,7 @@ pub struct Needs {
     pub hearing_aid: bool,
     pub le_headset: bool,
     pub broadcast_sink: bool,
+    pub hci_open: bool,
     pub decoder: bool,
     pub python: bool,
 }
@@ -54,7 +56,7 @@ pub struct Chosen {
 }
 
 pub fn all(options: &Options) -> Vec<Suite> {
-    vec![
+    let mut suites = vec![
         b2b::suite(options),
         codecs::suite(options),
         scan::suite(options),
@@ -69,7 +71,9 @@ pub fn all(options: &Options) -> Vec<Suite> {
         le_pairing::suite(),
         hearing_aid::suite(),
         stack::suite(options),
-    ]
+    ];
+    suites.extend(system::suites(options));
+    suites
 }
 
 /// The cases with these names; all without a name. Every name must fit a case

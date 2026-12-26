@@ -193,6 +193,9 @@ fn process_name(id: u32) -> Option<String> {
     Some(path.rsplit('\\').next().unwrap_or(&path).to_string())
 }
 
+/// Only Linux has cases with another user
+pub fn as_user(_: &mut Command, _: u32) {}
+
 /// Ends a process by its number
 pub fn kill(id: u32) -> io::Result<()> {
     let process = open(id, PROCESS_TERMINATE)?;

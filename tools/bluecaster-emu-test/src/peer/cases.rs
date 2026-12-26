@@ -146,11 +146,11 @@ impl Listed {
 }
 
 /// A debug peer that runs, and the TCP port of BlueCaster's adapter
-struct Device {
+pub(crate) struct Device {
     /// The adapters, if they are programs of their own, last
-    programs: Vec<Running>,
-    client: Client,
-    port: u16,
+    pub(crate) programs: Vec<Running>,
+    pub(crate) client: Client,
+    pub(crate) port: u16,
 }
 
 pub fn run(stage: &Stage, case: PeerCase, port: u16) -> Result<Outcome, String> {
@@ -213,7 +213,7 @@ fn device_beside(stage: &Stage, name: &str, port: u16) -> Result<Device, String>
 }
 
 /// The same beside emulated headphones with these options
-fn device_and_headset(stage: &Stage, name: &str, port: u16, options: &[&str]) -> Result<Device, String> {
+pub(crate) fn device_and_headset(stage: &Stage, name: &str, port: u16, options: &[&str]) -> Result<Device, String> {
     let options: Vec<String> = ["--codecs", "sbc"].iter().chain(options).map(|o| o.to_string()).collect();
     let headset = |port, more: &[String]| {
         let headset = stage.python("emu_sink.py", "headset", port, &[&options[..], more].concat())?;

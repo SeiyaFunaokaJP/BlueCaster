@@ -14,7 +14,7 @@ use crate::process::{Command, Exit, Programs, Running, kill, wait_for};
 use crate::runner::Console;
 use crate::{
     BLUECASTER_ADDRESS, auracast, checks, clients, hearing_aid, hid, le_audio, le_pairing, multi, peer, read_text,
-    regex, sink, suites, voice,
+    regex, sink, suites, system, voice,
 };
 
 /// How long an emulated device may take to start. A cold start of the Python
@@ -128,6 +128,17 @@ impl<'a> Stage<'a> {
 
     /// Starts emulated headphones on one of the virtual adapters
     pub fn headset(&self, name: &str, link: &str, control: &str, what: &Description) -> Result<Running, String> {
+        self.headset_with(name, link, control, what, &[])
+    }
+
+    fn headset_with(
+        &self,
+        name: &str,
+        link: &str,
+        control: &str,
+        what: &Description,
+        more: &[&Path],
+    ) -> Result<Running, String> {
         let file = self.out.join(format!("{name}.json"));
         let text = serde_json::to_string_pretty(what).map_err(|e| e.to_string())?;
         std::fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -135,7 +146,8 @@ impl<'a> Stage<'a> {
             .args(["--transport", link, "--control", control, "--description"])
             .args([file])
             .args(["--capture"])
-            .args([self.out.join(format!("{name}.pklg"))]);
+            .args([self.out.join(format!("{name}.pklg"))])
+            .args(more);
         Ok(self.programs.start_ready(&command, &self.out.join(format!("{name}.log")), DEVICE_START)?.0)
     }
 
@@ -143,6 +155,21 @@ impl<'a> Stage<'a> {
     /// `sink.log`. Returns the programs, the one to stop first at the front,
     /// and the adapters' ports
     pub fn headphones(&self, headset: &Headset) -> Result<(Vec<Running>, Vec<u16>), String> {
+        self.headphones_with("sink", headset, &[])
+    }
+
+    /// The same headphones as before, on new adapters: they still know
+    /// BlueCaster. `name` is that of their log and capture this time
+    pub fn headphones_again(&self, name: &str, headset: &Headset) -> Result<(Vec<Running>, Vec<u16>), String> {
+        self.headphones_with(name, headset, &[Path::new("--keys"), &self.out.join("headphones_keys.json")])
+    }
+
+    fn headphones_with(
+        &self,
+        name: &str,
+        headset: &Headset,
+        more: &[&Path],
+    ) -> Result<(Vec<Running>, Vec<u16>), String> {
         // Bluetooth LE as in any adapter of today. LE keys and link keys are
         // made from each other with Secure Connections only, and BlueCaster
         // looks at an LE side only with an adapter for LE Audio
@@ -151,7 +178,7 @@ impl<'a> Stage<'a> {
         let adapters = [(BLUECASTER_ADDRESS, headset.adapter), (headset.address, headset.own_adapter)];
         let adapters = adapters.map(|(address, own)| format!("{address} {LE_AUDIO_ADAPTER} {secure} {own}"));
         let (controllers, ports, control) = self.controlled(&adapters.each_ref().map(String::as_str))?;
-        let headset = self.headset("sink", &format!("tcp:127.0.0.1:{}", ports[1]), &control, what)?;
+        let headset = self.headset_with(name, &format!("tcp:127.0.0.1:{}", ports[1]), &control, what, more)?;
         Ok((vec![headset, controllers], ports))
     }
 
@@ -190,6 +217,7 @@ pub fn run(options: &Options, case: &Case, console: &Console) -> Outcome {
             Steps::LeAudio(case) => le_audio::run(&stage, case),
             Steps::Auracast(case) => auracast::run(&stage, case),
             Steps::HearingAid(case) => hearing_aid::run(&stage, case),
+            Steps::System(case) => system::run(&stage, *case),
             Steps::Stack(row) => suites::stack::run(&stage, row),
         };
         // Also after an error: nothing of the case may go on

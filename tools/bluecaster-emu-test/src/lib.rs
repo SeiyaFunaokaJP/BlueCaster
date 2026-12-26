@@ -22,6 +22,7 @@
 //!   those suites
 //! - [`pipewire`]: a sound system for the cases that capture the system's
 //!   sound on Linux, also for other tests (`bluecaster-emu-pipewire`)
+//! - [`system`]: the cases that use this Linux system's own Bluetooth
 //! - [`watch`]: what the virtual adapters tell during a case
 
 pub mod args;
@@ -50,6 +51,7 @@ pub mod sink;
 pub mod sound;
 pub mod stage;
 pub mod suites;
+pub mod system;
 pub mod tone;
 pub mod voice;
 pub mod watch;

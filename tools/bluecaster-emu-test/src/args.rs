@@ -23,9 +23,13 @@ any text (\"huawei-*\"). SUITE/CASE selects from one suite only (\"b2b/*\").
   --stack-example FILE the example host_smoke of bt-stack-host (default: examples in those folders)
   --python-peer        the peer cases with the debug peer written in Python
   --python-headset     the cases with headphones use those written in Python
+  --hci-open FILE      bluecaster-hci-open, BlueCaster's helper on Linux (default: like the others)
   --decoder FILE       bluecaster_decode (default: build/a2dp_decode, as CMake builds it)
   --python FILE        Python with Bumble, for the devices still written in Python
                        (default: tools/emu/.venv, or the environment in BLUECASTER_EMU_VENV)
+  --system             also run the cases that take over this system's own Bluetooth. They need Linux and
+                       root, best in a virtual machine (hci_socket_test.sh and share_linux_test.sh in
+                       tools/emu)
   --duration SECONDS   how long each case streams (default: 5)
   --max-packet BYTES   passed to bluecaster-core
   --jobs N, -j N       cases to run at a time (default: 1). Above 1, a failed case is retried once on its own
@@ -50,6 +54,9 @@ pub struct Options {
     pub broadcast_sink: PathBuf,
     /// `host_smoke` of `bt-stack-host`
     pub stack_example: PathBuf,
+    pub hci_open: PathBuf,
+    /// The cases that take over this system's Bluetooth may run
+    pub system: bool,
     pub decoder: PathBuf,
     pub python: PathBuf,
     /// `tools/emu`
@@ -115,6 +122,8 @@ impl Default for Options {
             le_headset: workspace_program(&repository, "bluecaster-emu-le-headset"),
             broadcast_sink: workspace_program(&repository, "bluecaster-emu-broadcast-sink"),
             stack_example: workspace_program(&repository, "examples/host_smoke"),
+            hci_open: workspace_program(&repository, "bluecaster-hci-open"),
+            system: false,
             decoder: decoder(&repository),
             python: python(&emu),
             out: emu.join("out"),
@@ -153,6 +162,8 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Request, String> {
             "--python-headset" => options.python_headset = true,
             "--python-peer" => options.python_peer = true,
             "--stack-example" => options.stack_example = path(&value()?)?,
+            "--hci-open" => options.hci_open = path(&value()?)?,
+            "--system" => options.system = true,
             "--decoder" => options.decoder = path(&value()?)?,
             "--python" => options.python = path(&value()?)?,
             "--out" => options.out = path(&value()?)?,

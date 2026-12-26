@@ -22,6 +22,7 @@ bluecaster-emu-headset --transport tcp:HOST:PORT [options]
   --transport tcp:HOST:PORT  a virtual adapter of bluecaster-emu
   --control HOST:PORT        the control channel of bluecaster-emu, for headphones that restart or drop an LE link
   --description FILE         what the headphones are and do, as JSON (default: every common codec, no faults)
+  --keys FILE                where the headphones keep their pairings (default: in memory, until they are off)
   --capture FILE             writes the headphones' HCI traffic to a .pklg file, including addresses and keys
 
 Prints READY once it can be connected to, then one line per event.";
@@ -31,6 +32,7 @@ struct Args {
     transport: String,
     control: Option<String>,
     description: Option<PathBuf>,
+    keys: Option<PathBuf>,
     capture: Option<PathBuf>,
 }
 
@@ -50,6 +52,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
             }
             "--control" => parsed.control = Some(value()?),
             "--description" => parsed.description = Some(value()?.into()),
+            "--keys" => parsed.keys = Some(value()?.into()),
             "--capture" => parsed.capture = Some(value()?.into()),
             _ => return Err(format!("{arg}: unknown argument")),
         }
@@ -68,7 +71,8 @@ fn run(args: Args) -> Result<(), String> {
     };
     let capture = args.capture.map(|path| Capture::create(&path).map_err(|e| format!("{}: {e}", path.display())));
     let link = transport::tcp(&args.transport).map_err(|e| format!("{}: {e}", args.transport))?;
-    let host = Host::new(headset::config(&description), KeyStore::in_memory());
+    let keys = args.keys.map_or_else(|| Ok(KeyStore::in_memory()), KeyStore::in_file)?;
+    let host = Host::new(headset::config(&description), keys);
     let (sender, waiting) = channel();
     let runtime = Runtime::start(link, host, Headset::new(description, sender), capture.transpose()?)?;
     let faults = runtime.clone();
@@ -113,8 +117,9 @@ mod tests {
     #[test]
     fn options_are_read() {
         let of = |text: &str| parse(text.split_whitespace().map(str::to_owned));
-        let args = of("--transport tcp:127.0.0.1:1 --control 127.0.0.1:2").unwrap().unwrap();
+        let args = of("--transport tcp:127.0.0.1:1 --control 127.0.0.1:2 --keys k.json").unwrap().unwrap();
         assert_eq!((args.transport.as_str(), args.control.as_deref()), ("127.0.0.1:1", Some("127.0.0.1:2")));
+        assert_eq!(args.keys, Some("k.json".into()));
         assert_eq!(of("--help"), Ok(None));
         for wrong in ["", "--transport usb:0", "--transport", "--transport tcp:x --codecs sbc"] {
             assert!(of(wrong).is_err(), "{wrong}");

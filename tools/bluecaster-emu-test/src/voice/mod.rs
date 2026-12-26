@@ -105,11 +105,21 @@ impl VoiceCase {
 }
 
 pub fn run(stage: &Stage, case: &VoiceCase) -> Result<Outcome, String> {
+    run_over(stage, case, |port| Ok((words(&["--hci-tcp", &format!("127.0.0.1:{port}")]), "debug")))
+}
+
+/// `way`: called with the TCP port of BlueCaster's adapter, the core's
+/// arguments for its way to that adapter, and what it logs
+pub fn run_over(
+    stage: &Stage,
+    case: &VoiceCase,
+    way: impl FnOnce(u16) -> Result<(Vec<String>, &'static str), String>,
+) -> Result<Outcome, String> {
     let (mut devices, ports) = stage.headphones(&case.headphones())?;
     let port = ports[0];
     let seconds = case.seconds().max(stage.options.duration);
-    let hci = format!("127.0.0.1:{port}");
-    let mut args = words(&["--cli", "--hci-tcp", &hci, "-d", SINK_ADDRESS, "-c", "sbc"]);
+    let (way, logged) = way(port)?;
+    let mut args = [words(&["--cli"]), way, words(&["-d", SINK_ADDRESS, "-c", "sbc"])].concat();
     let link = if case.pc_link { Some((pc_link::free_udp_port()?, pc_link::new_key())) } else { None };
     match &link {
         None => args.extend(words(&["--test-tone"])),
@@ -119,7 +129,7 @@ pub fn run(stage: &Stage, case: &VoiceCase) -> Result<Outcome, String> {
     args.extend(words(&["--hci-capture", "{out}/bluecaster.pklg", "--mic-output", "{out}/mic.wav"]));
     args.extend(case.arguments());
     let instance = format!("emu-voice-{port}");
-    let mut env = vec![("BLUECASTER_LOG", "debug")];
+    let mut env = vec![("BLUECASTER_LOG", logged)];
     if case.agent.is_some() || case.pc_link {
         // A pipe of its own for its agent
         env.push(("BLUECASTER_INSTANCE", &instance));
