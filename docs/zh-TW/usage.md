@@ -394,7 +394,7 @@ macOS 版 BlueCaster 尚未以實際的藍牙介面卡或耳機測試過。如�
 - **更新**：在 macOS 上，BlueCaster 無法自動更新。請以新版本取代應用程式。
 - **設定資料夾**：BlueCaster 的設定儲存在 `~/Library/Application Support/BlueCaster` 中。
 - **驅動程式**：macOS 不需要驅動程式，因此 BlueCaster 中沒有驅動程式相關按鈕，也無法從 Windows 匯入配對資訊。
-- **尚未支援**：登入時自動啟動、快速鍵、通知、耳機的播放/暫停按鈕與切換曲目按鈕、備份與還原設定，以及匯入與匯出等化器檔案。
+- **尚未支援**：登入時自動啟動、快速鍵、通知，以及耳機的播放/暫停按鈕與切換曲目按鈕。
 
 ## 設定資料夾 {#settings-folder}
 

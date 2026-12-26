@@ -59,6 +59,8 @@ pub struct Bond {
     pub authenticated: bool,
     /// For the device's BR/EDR side, unauthenticated, in the order of HCI
     pub link_key: Option<Key>,
+    /// The link key was derived with h7 (both sides know CT2), not h6
+    pub link_key_h7: bool,
 }
 
 /// Keys are secrets
@@ -561,6 +563,7 @@ impl Pairing {
             let mut key = crypto::link_key_from_ltk(&ltk, self.ct2());
             key.reverse();
             self.bond.link_key = Some(key);
+            self.bond.link_key_h7 = self.ct2();
         }
         self.state = State::DhKeyCheck;
         if self.initiator {

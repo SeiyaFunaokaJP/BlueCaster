@@ -394,7 +394,7 @@ El resto de esta página describe BlueCaster en Windows. En un Mac cambia lo sig
 - **Actualizaciones:** En macOS, BlueCaster no puede actualizarse solo. Sustituya la aplicación por la nueva versión.
 - **Carpeta de configuración:** BlueCaster guarda su configuración en `~/Library/Application Support/BlueCaster`.
 - **Controladores:** macOS no necesita ningún controlador, así que BlueCaster no muestra los botones del controlador ni puede importar emparejamientos de Windows.
-- **Aún no disponible:** El inicio automático al iniciar sesión, los atajos de teclado, las notificaciones, los botones de reproducción/pausa y de cambio de pista de los auriculares, la copia de seguridad y restauración de los ajustes, y la importación y exportación de archivos del ecualizador.
+- **Aún no disponible:** El inicio automático al iniciar sesión, los atajos de teclado, las notificaciones y los botones de reproducción/pausa y de cambio de pista de los auriculares.
 
 ## Carpeta de configuración {#settings-folder}
 

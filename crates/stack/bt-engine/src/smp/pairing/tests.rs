@@ -251,6 +251,7 @@ fn legacy_pairing_takes_the_responders_key() {
         secure_connections: false,
         authenticated: false,
         link_key: None,
+        link_key_h7: false,
     };
     assert_eq!(out[2..], [Output::Done(Ok(bond))]);
 }

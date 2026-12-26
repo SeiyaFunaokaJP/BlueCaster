@@ -349,6 +349,11 @@ impl Bonds {
         });
         let identity = LeAddr { addr: b.identity_addr, addr_type: b.identity_addr_type };
         if self.with(|s| s.cross_keys) {
+            if bond.link_key.is_some() {
+                // With CT2 on both sides the key comes from h7, else from h6
+                let function = if bond.link_key_h7 { "h7" } else { "h6" };
+                tracing::info!(target: "le", "LE pairing: BR/EDR link key made with the {function} key function");
+            }
             let outcome = keys.with(|k| from_le(k, &identity, bond));
             // No address here: logs go into public issues
             tracing::info!(target: "le", "LE pairing: BR/EDR link key {outcome}");
