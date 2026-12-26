@@ -136,7 +136,7 @@ pub fn suite() -> Suite {
         name,
         folder: format!("lepair-{name}"),
         port: FIRST_PORT + index,
-        skip: super::needs_le_audio(),
+        skip: None,
         steps: Steps::LePairing(case),
     };
     Suite {

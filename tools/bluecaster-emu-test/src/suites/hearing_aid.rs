@@ -1,6 +1,6 @@
 //! Audio to hearing aids over ASHA (`crate::hearing_aid`).
 
-use super::{Needs, Suite, needs_le_audio};
+use super::{Needs, Suite};
 use crate::case::{Case, Steps};
 use crate::hearing_aid::{Behavior, HearingAidCase, Layout};
 
@@ -23,7 +23,7 @@ pub fn suite() -> Suite {
         folder: name.to_string(),
         // Its programs choose their own
         port: 0,
-        skip: needs_le_audio(),
+        skip: None,
         steps: Steps::HearingAid(case),
     };
     Suite {

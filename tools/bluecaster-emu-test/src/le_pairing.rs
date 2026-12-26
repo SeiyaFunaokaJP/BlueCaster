@@ -65,6 +65,10 @@ pub enum LinkKey {
     Dropped,
 }
 
+/// BlueCaster's own stack, used elsewhere, does not log how it derives a key.
+/// That the headphones have the same key shows it, too
+const ONLY_ON_WINDOWS: &[&str] = &["h6 key", "h7 key"];
+
 #[derive(Debug, Clone, Copy)]
 pub struct LePairingCase {
     /// The headphones, as options of `emu_sink.py`
@@ -124,7 +128,8 @@ pub fn run(stage: &Stage, case: &LePairingCase) -> Result<Outcome, String> {
         keys.push(keys_of(&config)?);
     }
     devices.iter_mut().for_each(Running::stop);
-    outcome.failures.extend(case.logs.iter().filter_map(|check| checks::log(&stage.out, check)));
+    let logs = case.logs.iter().filter(|check| cfg!(windows) || !ONLY_ON_WINDOWS.contains(&check.text));
+    outcome.failures.extend(logs.filter_map(|check| checks::log(&stage.out, check)));
     outcome.failures.extend(judge(case, &keys, &read_text(&stage.out.join("sink.log"))));
     let stored = keys_after_le(case, &keys).1.is_some();
     outcome.detail = format!("link key after the LE pairing: {}", if stored { "stored" } else { "none" });

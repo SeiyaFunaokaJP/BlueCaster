@@ -38,9 +38,9 @@ target/release/bluecaster-emu-test "peer/*" --bluecaster target/debug/bluecaster
 | `codecs` | `bluecaster-emu`, `bluecaster-emu-headset` and `bluecaster_decode` (see [Building](building.md)) |
 | `peer` | `bluecaster-emu`, `bluecaster-emu-peer`, and a debug build of `bluecaster-core` for most cases. The cases that stream audio, such as `share-audio`, also need `bluecaster-emu-headset`. |
 | `hid` | `bluecaster-emu`, `bluecaster-emu-peer` and Windows. The two `-helper` cases need a debug build. |
-| `le-audio` | `bluecaster-emu`, `bluecaster-emu-le-headset`, `bluecaster_decode` and Windows |
-| `le-pairing` | `bluecaster-emu`, `bluecaster-emu-headset` and Windows |
-| `asha` | `bluecaster-emu`, `bluecaster-emu-hearing-aid`, `bluecaster-emu-headset` and Windows |
+| `le-audio` | `bluecaster-emu`, `bluecaster-emu-le-headset` and `bluecaster_decode`. `stereo-agent` needs Windows. |
+| `le-pairing` | `bluecaster-emu` and `bluecaster-emu-headset` |
+| `asha` | `bluecaster-emu`, `bluecaster-emu-hearing-aid` and `bluecaster-emu-headset` |
 
 None of the suites needs Python. The runner looks for the other programs in its
 own folder first, then in `target/release`.

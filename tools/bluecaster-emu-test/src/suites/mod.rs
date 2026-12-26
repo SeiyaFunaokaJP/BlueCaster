@@ -97,12 +97,6 @@ pub(crate) fn needs_windows<'a>(mut args: impl Iterator<Item = &'a str>) -> Opti
     })
 }
 
-/// Why a case of LE Audio, or of what comes with it, cannot run on this
-/// system, or None
-pub(crate) fn needs_le_audio() -> Option<&'static str> {
-    (!cfg!(windows)).then_some("needs Windows: BlueCaster's own stack, used elsewhere, has no LE Audio yet")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

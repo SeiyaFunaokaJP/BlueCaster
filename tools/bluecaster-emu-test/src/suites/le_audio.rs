@@ -2,7 +2,7 @@
 //! `run_test.py --le-audio` that are not here are listed in
 //! `tests/python_le_tables.rs`.
 
-use super::{Needs, Suite, needs_le_audio};
+use super::{Needs, Suite, needs_windows};
 use crate::case::{Case, Steps};
 use crate::le_audio::{Layout, LeAudioCase, MONO, STEREO, Special};
 use crate::tone::MAX_START_GAP_S;
@@ -198,7 +198,7 @@ pub fn suite() -> Suite {
         folder: format!("le-{name}"),
         // Its programs choose their own
         port: 0,
-        skip: needs_le_audio(),
+        skip: needs_windows(case.args.iter().copied()),
         steps: Steps::LeAudio(case),
     };
     Suite {
