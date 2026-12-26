@@ -40,7 +40,7 @@ target/release/bluecaster-emu-test "peer/*" --bluecaster target/debug/bluecaster
 | `multi`, `sink` | `bluecaster-emu`, `bluecaster-emu-headset`, `bluecaster-emu-phone` and `bluecaster_decode` |
 | `peer` | `bluecaster-emu`, `bluecaster-emu-peer`, and a debug build of `bluecaster-core` for most cases. The cases that stream audio, such as `share-audio`, also need `bluecaster-emu-headset`. |
 | `hid` | `bluecaster-emu`, `bluecaster-emu-peer` and Windows. The two `-helper` cases need a debug build. |
-| `le-audio` | `bluecaster-emu`, `bluecaster-emu-le-headset` and `bluecaster_decode`. `stereo-agent` and `mic-stereo-agent` need Windows. |
+| `le-audio` | `bluecaster-emu`, `bluecaster-emu-le-headset` and `bluecaster_decode`. The four `*-agent` cases need Windows. |
 | `le-pairing` | `bluecaster-emu` and `bluecaster-emu-headset` |
 | `asha` | `bluecaster-emu`, `bluecaster-emu-hearing-aid` and `bluecaster-emu-headset` |
 
@@ -121,6 +121,16 @@ With `--microphone`, the headphones send a 1 kHz tone back to BlueCaster. The
 runner looks for the tone in the WAV file that BlueCaster writes. It also
 compares the number of audio packets at each step.
 
+With `--set`, the headphones belong to a coordinated set, like a pair of
+earbuds. With `--volume`, they have a volume that BlueCaster and simulated buttons
+can change.
+
+With `--client`, the headphones use one of BlueCaster's own services, for
+example to pause a media player or accept a call. The option takes a list of
+steps, such as `read`, `subscribe` and `ask`. The headphones print the raw
+values in hexadecimal. In the runner, `src/le_audio/scripts.rs` writes the steps
+and decodes the values. `src/le_audio/services.rs` checks the values.
+
 A case fails if BlueCaster sends audio data too late for its interval. Heavy
 load on the PC can cause this. If a case fails only for this reason and
 `--jobs` is 1, the runner retries it once.
@@ -156,7 +166,7 @@ BLUECASTER_EMU_TEST_ARGS="--bluecaster PATH --controllers PATH --decoder PATH" \
 | `--sink b2b-*` | 3 | 3, suite `b2b` | `bluecaster-emu` and a second BlueCaster, no Python |
 | Other `--sink` cases | 32 | 30, suite `sink` | `bluecaster-emu-phone` and `bluecaster-emu-headset`, no Python |
 | `--peer` | 21 | 20, suite `peer` | `bluecaster-emu-peer` and `bluecaster-emu-headset`, no Python |
-| `--le-audio` | 73 | 42, suite `le-audio` | `bluecaster-emu-le-headset`, no Python |
+| `--le-audio` | 73 | 73, suite `le-audio` | `bluecaster-emu-le-headset`, no Python |
 | `--link` | 40 | 40, suite `link` | `bluecaster-emu-headset`, no Python |
 | `--hid` | 25 | 25, suite `hid` | `bluecaster-emu-peer`, no Python |
 | `--auracast` | 16 | – | |
@@ -170,16 +180,6 @@ The remaining case of `--peer`, `peer-unit`, runs the unit tests of the Python
 peer. For the Rust peer, run
 `cargo test -p bluecaster-emu-peer -p bluecaster-emu-host`. `peer-gamepad` exists
 only in the runner.
-
-The other 31 cases of `--le-audio` need features that
-`bluecaster-emu-le-headset` does not have yet:
-
-| Cases | Missing feature |
-|---|---|
-| `csip-*` (8) | Sets of two earbuds |
-| `mcp-*` (8) and `ccp-*` (4) | Reading and controlling media and calls on the PC |
-| `vcp-*` (6) | Volume control |
-| `gatt-*` (5) | Services that change, and a device that does not respond |
 
 `--auracast` needs broadcast support in the virtual controller and an emulated
 device that receives broadcasts.
@@ -210,8 +210,19 @@ remove it too:
 - `emu_asha.py`, with `--asha` and `--asha-out` in `emu_sink.py`
 - The code behind `--le-pairing` in `run_test.py`
 
-When you remove them, also remove `tests/python_le_tables.rs` in
-`bluecaster-emu-test`, except for its LE Audio part.
+The suite `le-audio` replaces the code behind `--le-audio` in `run_test.py`
+and the following files, so you can remove them too:
+
+- `le_audio_tests/`, except for `auracast.py`
+- In `le_audio/`: `bap.py`, `bas.py`, `ccp.py`, `csip.py`, `gatt_cache.py`,
+  `mcp.py`, `mic.py`, `mic_frames.py`, `tmap_gmap.py` and `vcp.py`
+
+The `__init__.py` files in both folders import these files, and
+`emu_le_audio_sink.py` uses them for every layout except the Auracast ones.
+Remove that code at the same time.
+
+Once the Python code for `le-pairing`, `asha` and `le-audio` is gone, also remove
+`tests/python_le_tables.rs` in `bluecaster-emu-test`.
 
 Keep these for now:
 
@@ -244,8 +255,9 @@ remove `python_table.rs` and the following code, which nothing else uses:
 
 These Python files stay for now:
 
-- `emu_le_audio_sink.py`, `le_audio/` and `le_audio_tests/`, for `--auracast`
-  and the `--le-audio` cases that are not ported
+- `emu_le_audio_sink.py`, `le_audio/broadcast.py`, `le_audio/broadcast_sink.py`,
+  `le_audio/bass.py`, `le_audio/controller.py`, `le_audio/sink.py` and
+  `le_audio_tests/auracast.py`, for `--auracast`
 - `emu_phone.py`: `emu_le_audio_sink.py` uses it for the two `relay-auracast`
   cases.
 - `emu_sink.py` and the rest of `run_test.py`: the option `--voice` needs them,
@@ -263,7 +275,6 @@ What the remaining cases need:
 | Cases | Missing in the Rust devices |
 |---|---|
 | `--voice` | Calls and the microphone, which need SCO links |
-| `--le-audio` | See the table above |
 | `--auracast` and the two `relay-auracast` cases of `--sink` | Broadcasts |
 
 `sbc-system-sound` and `sbc-own-device` are listed but always skipped. They play
@@ -275,11 +286,14 @@ The checks and their limits are the same as in Python, with these exceptions:
 
 - In the `b2b` cases, the receiver must decode every packet that was sent.
   Python accepts up to 5 missing packets.
-- In `stereo-agent` and `mic-stereo-agent`, the runner accepts up to 1 second of
+- In the four `*-agent` cases, the runner accepts up to 1 second of
   silence at the start. Python accepts 0.3 seconds. The virtual controllers connect so
   quickly that the stream starts before the session agent is ready. For the same
   reason, `mic.wav` may lack audio that the headphones sent before the agent
   was ready.
+- In the `mcp-*` cases, the headphones wait 1.5 seconds before they use the media
+  player. Python waits 0.5 seconds. In two of these cases, the player runs in the
+  session agent, which must be ready first.
 
 These details are also the same:
 

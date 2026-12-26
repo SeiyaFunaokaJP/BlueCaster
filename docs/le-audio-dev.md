@@ -902,7 +902,8 @@ BlueCaster's controller (H4 over TCP) and one or two sinks on a Bumble
    ```
 
 - `--le-audio` without names runs every case in the table below.
-- CI runs them after the A2DP set (`.github/workflows/ci.yml`, emulator job).
+- CI runs the same cases with [bluecaster-emu-test](emu-test-dev.md), suite
+  `le-audio`, which does not need Python.
 - Each case gets its own config folder
   (`BLUECASTER_CONFIG_DIR=<out>/le-<case>/config`), so nothing touches
   `%APPDATA%\BlueCaster`.

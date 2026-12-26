@@ -400,20 +400,7 @@ jobs:
         run: |
           cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-test
           target/release/bluecaster-emu-test.exe "link/*" "scan/*" "multi/*" "sink/*" "b2b/*" --jobs 4 --decoder build/a2dp_decode/Release/bluecaster_decode.exe --out emu-out-rust
-      # Python for the cases that bluecaster-emu-test does not have yet
-      - name: run_test.py --le-audio
-        if: ${{ !cancelled() }}
-        run: >
-          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --jobs 4
-          --bluecaster target/release/bluecaster-core.exe
-          --decoder build/a2dp_decode/Release/bluecaster_decode.exe
-          --out emu-out-le
-          --le-audio
-          csip-set csip-encrypted-sirk csip-missing-member csip-both-named csip-link-loss csip-lock-denied csip-no-lock csip-bonded-no-rsi
-          vcp-set vcp-remote vcp-change-counter vcp-earbuds vcp-press-during-write vcp-press-before-write
-          mcp-read mcp-control mcp-unsupported mcp-ccid mcp-long-read mcp-resume mcp-read-agent mcp-control-agent
-          ccp-read ccp-incoming-accept ccp-terminate ccp-invalid
-          gatt-cache gatt-cache-changed gatt-cache-no-hash gatt-cache-no-hash-changed gatt-silent
+      # Python for the cases that bluecaster-emu-test does not have yet.
       # Auracast: the broadcast layouts against one sink per broadcast
       - name: run_test.py --auracast
         if: ${{ !cancelled() }}
