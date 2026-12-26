@@ -38,7 +38,7 @@ target/release/bluecaster-emu-test "peer/*" --bluecaster target/debug/bluecaster
 | `codecs` | `bluecaster-emu`, `bluecaster-emu-headset` and `bluecaster_decode` (see [Building](building.md)) |
 | `peer` | `bluecaster-emu`, `bluecaster-emu-peer`, and a debug build of `bluecaster-core` for most cases. The cases that stream audio, such as `share-audio`, also need `bluecaster-emu-headset`. |
 | `hid` | `bluecaster-emu`, `bluecaster-emu-peer` and Windows. The two `-helper` cases need a debug build. |
-| `le-audio` | `bluecaster-emu`, `bluecaster-emu-le-headset` and `bluecaster_decode`. `stereo-agent` needs Windows. |
+| `le-audio` | `bluecaster-emu`, `bluecaster-emu-le-headset` and `bluecaster_decode`. `stereo-agent` and `mic-stereo-agent` need Windows. |
 | `le-pairing` | `bluecaster-emu` and `bluecaster-emu-headset` |
 | `asha` | `bluecaster-emu`, `bluecaster-emu-hearing-aid` and `bluecaster-emu-headset` |
 
@@ -104,10 +104,8 @@ A case fails if BlueCaster sends audio data too late for its interval. Heavy
 load on the PC can cause this. If a case fails only for this reason and
 `--jobs` is 1, the runner retries it once.
 
-A slow disk is a common cause. While BlueCaster records its Bluetooth
-traffic (`--hci-capture`), its Bluetooth thread waits for every write. On a busy
-hard disk, one write can take up to a second, and no audio is sent during that
-time. Put the `--out` folder on an SSD.
+A busy hard disk can also cause late audio data, because every program in a case
+writes logs and captures. Put the `--out` folder on an SSD.
 
 ## Adding a case
 
@@ -233,10 +231,11 @@ The checks and their limits are the same as in Python, with these exceptions:
 
 - In the `b2b` cases, the receiver must decode every packet that was sent.
   Python accepts up to 5 missing packets.
-- In `stereo-agent` and `mic-stereo-agent`, up to 1 second of silence at the
-  start is accepted instead of 0.3 seconds. The virtual controllers connect so
+- In `stereo-agent` and `mic-stereo-agent`, the runner accepts up to 1 second of
+  silence at the start. Python accepts 0.3 seconds. The virtual controllers connect so
   quickly that the stream starts before the session agent is ready. For the same
-  reason, `mic.wav` may lack audio that the headphones sent before then.
+  reason, `mic.wav` may lack audio that the headphones sent before the agent
+  was ready.
 
 These details are also the same:
 
