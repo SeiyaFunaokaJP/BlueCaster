@@ -119,8 +119,12 @@ impl Host {
         Some(())
     }
 
-    /// Sends an SDU at once. The caller keeps the pace: at most one per SDU
-    /// interval, so the controller's buffers are not counted
+    pub(crate) fn is_stream(&self, handle: u16) -> bool {
+        self.iso.streams.contains_key(&handle)
+    }
+
+    /// Sends an SDU at once. The caller keeps the pace: [`Event::IsoSent`]
+    /// tells when the controller has room for more
     pub fn send_iso(&mut self, stream: u16, sequence: u16, data: &[u8]) {
         const WHOLE: u16 = 2 << 12;
         let length = (data.len() as u16).to_le_bytes();

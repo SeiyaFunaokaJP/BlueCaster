@@ -13,7 +13,9 @@ use bluecaster_emu_host::{
     PairingRules,
 };
 
-use crate::ascs::{Act, CONTEXT_GAME, Endpoints, Refused};
+use crate::ascs::{Act, CONTEXT_GAME, Direction, Endpoints, Refused};
+use crate::microphone::Microphone;
+use crate::roles::{self, Gaming};
 
 mod uuid {
     pub const BATTERY: u16 = 0x180F;
@@ -22,9 +24,12 @@ mod uuid {
     pub const PUBLISHED_CAPABILITIES: u16 = 0x1850;
     pub const COMMON_AUDIO: u16 = 0x1853;
     pub const SINK_ENDPOINT: u16 = 0x2BC4;
+    pub const SOURCE_ENDPOINT: u16 = 0x2BC5;
     pub const CONTROL_POINT: u16 = 0x2BC6;
     pub const SINK_CAPABILITIES: u16 = 0x2BC9;
     pub const SINK_LOCATIONS: u16 = 0x2BCA;
+    pub const SOURCE_CAPABILITIES: u16 = 0x2BCB;
+    pub const SOURCE_LOCATIONS: u16 = 0x2BCC;
     pub const AVAILABLE_CONTEXTS: u16 = 0x2BCD;
     pub const SUPPORTED_CONTEXTS: u16 = 0x2BCE;
 }
@@ -33,6 +38,9 @@ const CONTEXT_UNSPECIFIED: u16 = 1;
 const CONTEXT_CONVERSATIONAL: u16 = 1 << 1;
 const CONTEXT_MEDIA: u16 = 1 << 2;
 const CONTEXTS: u16 = CONTEXT_UNSPECIFIED | CONTEXT_CONVERSATIONAL | CONTEXT_MEDIA | CONTEXT_GAME;
+/// Those of the microphone
+const SOURCE_CONTEXTS: u16 = CONTEXT_UNSPECIFIED | CONTEXT_CONVERSATIONAL | CONTEXT_GAME;
+const FRONT_LEFT: u32 = 1;
 
 const DISCOVERABLE: u8 = 0x06;
 const SHORTENED_NAME: u8 = 0x08;
@@ -56,8 +64,18 @@ pub struct Description {
     pub privacy: bool,
     /// It asks known devices to connect
     pub targeted: bool,
+    /// The sampling frequencies of its microphone, as LC3's configuration has
+    /// them. Empty: it has none
+    pub microphone: Vec<u8>,
+    /// Bits of TMAP: what it is for
+    pub tmap_role: u16,
+    pub gaming: Option<Gaming>,
+    /// It asks what the client is for
+    pub reads_roles: bool,
     pub refused: Option<Refused>,
     pub release_waits: bool,
+    /// The contexts it takes audio for
+    pub contexts: u16,
     /// It takes no audio until this long after it was connected
     pub contexts_after: Option<Duration>,
     /// It ends its first link after this long
@@ -86,14 +104,35 @@ impl Description {
         [vec![records.len() as u8], records.concat()].concat()
     }
 
+    /// What its microphone sends: 10 ms, one channel, 40 to 80 bytes, one
+    /// frame per SDU
+    fn source_capabilities(&self) -> Vec<u8> {
+        let [low, high] = self.microphone.iter().fold(0, |bits, n| bits | 1u16 << (n - 1)).to_le_bytes();
+        let lc3 = [3, 1, low, high, 2, 2, 2, 2, 3, 1, 5, 4, 40, 0, 80, 0, 2, 5, 1];
+        [&[1, 6, 0, 0, 0, 0, lc3.len() as u8][..], &lc3, &[0]].concat()
+    }
+
+    /// An earbud's microphone is where it is, a headset's on the left
+    fn source_locations(&self) -> u32 {
+        if self.locations.count_ones() == 1 { self.locations } else { self.locations & FRONT_LEFT }
+    }
+
+    fn source_contexts(&self) -> u16 {
+        if self.microphone.is_empty() { 0 } else { SOURCE_CONTEXTS }
+    }
+
+    /// The contexts it plays, then those of its microphone
+    fn both_contexts(&self, played: u16) -> Vec<u8> {
+        [played, self.source_contexts()].map(u16::to_le_bytes).concat()
+    }
+
     fn advertising(&self) -> Advertising {
         let announcement = u8::from(self.targeted);
         let service = |uuid: u16, more: &[u8]| {
             data::field(SERVICE_DATA, &[&uuid.to_le_bytes()[..], &[announcement], more].concat())
         };
-        // The contexts it takes and those it sends, and no metadata
-        let [low, high] = CONTEXTS.to_le_bytes();
-        let streams = service(uuid::STREAM_CONTROL, &[low, high, 0, 0, 0]);
+        // ... and no metadata
+        let streams = service(uuid::STREAM_CONTROL, &[&self.both_contexts(self.contexts)[..], &[0]].concat());
         let mut data = [data::field(FLAGS, &[DISCOVERABLE]), streams, service(uuid::COMMON_AUDIO, &[])].concat();
         let name = self.name.as_bytes();
         let space = ADVERTISING_SPACE - data.len() - 2;
@@ -121,6 +160,9 @@ pub enum Later {
     OfferContexts,
     DropLink(u16),
     ChangeBattery(u8),
+    /// Ask the client on this link what it is for. It takes several requests,
+    /// each of which waits: not for [`Headset::act`]
+    ReadRoles(u16),
 }
 
 #[derive(Default)]
@@ -146,6 +188,8 @@ pub struct Headset {
     handles: Handles,
     endpoints: Endpoints,
     streams: Vec<Stream>,
+    /// While it sends
+    microphone: Option<Microphone>,
     /// Takes what is to happen later
     later: Sender<(Duration, Later)>,
     links: u32,
@@ -153,8 +197,11 @@ pub struct Headset {
 
 impl Headset {
     pub fn new(description: Description, later: Sender<(Duration, Later)>) -> Headset {
-        let endpoints = Endpoints::new(description.endpoints, description.refused, description.release_waits);
-        Headset { description, handles: Handles::default(), endpoints, streams: Vec::new(), later, links: 0 }
+        let sinks = std::iter::repeat_n(Direction::Sink, description.endpoints);
+        let source = (!description.microphone.is_empty()).then_some(Direction::Source);
+        let endpoints = Endpoints::new(sinks.chain(source), description.refused, description.release_waits);
+        let handles = Handles::default();
+        Headset { description, handles, endpoints, streams: Vec::new(), microphone: None, later, links: 0 }
     }
 
     fn say(&self, text: &str) {
@@ -174,27 +221,34 @@ impl Headset {
             descriptors: Vec::new(),
         };
         let d = &self.description;
-        // Those for sinks, then those for sources: it has none
-        let contexts = |available: u16| [available.to_le_bytes(), [0; 2]].concat();
-        let available = if d.contexts_after.is_some() { 0 } else { CONTEXTS };
+        let available = if d.contexts_after.is_some() { 0 } else { d.contexts };
         let mut characteristics = vec![
             value(uuid::SINK_CAPABILITIES, TOLD, d.capabilities()),
-            value(uuid::AVAILABLE_CONTEXTS, TOLD, contexts(available)),
-            value(uuid::SUPPORTED_CONTEXTS, TOLD, contexts(CONTEXTS)),
+            value(uuid::AVAILABLE_CONTEXTS, TOLD, d.both_contexts(available)),
+            value(uuid::SUPPORTED_CONTEXTS, TOLD, d.both_contexts(CONTEXTS)),
         ];
         // Without this one, a sink is mono (BAP 3.5.2)
         characteristics.push(value(uuid::SINK_LOCATIONS, TOLD, d.locations.to_le_bytes().into()));
+        if !d.microphone.is_empty() {
+            characteristics.push(value(uuid::SOURCE_CAPABILITIES, TOLD, d.source_capabilities()));
+            characteristics.push(value(uuid::SOURCE_LOCATIONS, TOLD, d.source_locations().to_le_bytes().into()));
+        }
         self.handles.available_contexts =
             host.add_service(Service { uuid: uuid::PUBLISHED_CAPABILITIES, characteristics })[1];
 
         const CONTROL: u8 = property::WRITE | property::WRITE_WITHOUT_RESPONSE | property::NOTIFY;
         let mut characteristics = vec![value(uuid::CONTROL_POINT, CONTROL, Vec::new())];
-        let endpoints = 0..self.description.endpoints;
-        characteristics.extend(endpoints.map(|i| value(uuid::SINK_ENDPOINT, TOLD, self.endpoints.value(i))));
+        let d = &self.description;
+        let endpoints = std::iter::repeat_n(uuid::SINK_ENDPOINT, d.endpoints)
+            .chain((!d.microphone.is_empty()).then_some(uuid::SOURCE_ENDPOINT));
+        characteristics.extend(endpoints.enumerate().map(|(i, uuid)| value(uuid, TOLD, self.endpoints.value(i))));
         let handles = host.add_service(Service { uuid: uuid::STREAM_CONTROL, characteristics });
         self.handles.control_point = handles[0];
         self.handles.endpoints = handles[1..].to_vec();
         host.add_service(Service { uuid: uuid::COMMON_AUDIO, characteristics: Vec::new() });
+        for service in roles::services(d.tmap_role, d.gaming) {
+            host.add_service(service);
+        }
         if let Some(level) = self.description.battery {
             let level = Characteristic { protected: false, ..value(uuid::BATTERY_LEVEL, TOLD, vec![level]) };
             let service = Service { uuid: uuid::BATTERY, characteristics: vec![level] };
@@ -208,9 +262,11 @@ impl Headset {
     pub fn act(&mut self, host: &mut Host, what: Later) {
         match what {
             Later::OfferContexts => {
-                self.say(&format!("available sink contexts now 0x{CONTEXTS:04x}"));
-                host.set_value(self.handles.available_contexts, &[CONTEXTS.to_le_bytes(), [0; 2]].concat());
+                let contexts = self.description.contexts;
+                self.say(&format!("available sink contexts now 0x{contexts:04x}"));
+                host.set_value(self.handles.available_contexts, &self.description.both_contexts(contexts));
             }
+            Later::ReadRoles(_) => {}
             Later::DropLink(link) => {
                 self.say("dropping the LE link");
                 let ticket = host.disconnect(link, USER_ENDED);
@@ -270,7 +326,21 @@ impl Headset {
                     self.say(&format!("ASE {} -> {state}", place + 1));
                     host.set_value(self.handles.endpoints[place], &value);
                 }
-                Act::OpenPath(stream) => host.open_data_path(stream, IsoDirection::Receive),
+                Act::OpenPath(stream, Direction::Sink) => host.open_data_path(stream, IsoDirection::Receive),
+                Act::OpenPath(stream, Direction::Source) => host.open_data_path(stream, IsoDirection::Send),
+                Act::Send(stream, frames) => {
+                    self.microphone = frames.and_then(|frames| Microphone::start(host, stream, frames));
+                    self.say(&match self.microphone {
+                        Some(_) => "microphone: sending a tone".into(),
+                        None => format!("problem: no tone for a microphone with {frames:?}"),
+                    });
+                }
+                Act::StopSending(_) => {
+                    // At once: the program may be stopped soon
+                    if let Some(microphone) = self.microphone.take() {
+                        self.say(&format!("microphone: sent {} SDUs", microphone.sent()));
+                    }
+                }
             }
         }
     }
@@ -281,6 +351,9 @@ impl Application for Headset {
         match event {
             Event::Connected(link) => self.connected(host, link.handle),
             Event::Disconnected { .. } => self.disconnected(host),
+            Event::EncryptionChanged(link) if link.encrypted && self.description.reads_roles => {
+                let _ = self.later.send((Duration::ZERO, Later::ReadRoles(link.handle)));
+            }
             Event::Paired(_) => self.say("paired"),
             Event::PairingFailed { reason, .. } => self.say(&format!("pairing failed: {reason}")),
             Event::Written { link, handle, value } if handle == self.handles.control_point => {
@@ -319,6 +392,11 @@ impl Application for Headset {
                     *count += 1;
                 }
             }
+            Event::IsoSent { stream, count } => {
+                if let Some(microphone) = self.microphone.as_mut().filter(|m| m.stream() == stream) {
+                    microphone.send(host, count);
+                }
+            }
             Event::Problem(problem) => self.say(&format!("problem: {problem}")),
             _ => {}
         }
@@ -329,11 +407,9 @@ impl Application for Headset {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn description() -> Description {
+impl Default for Description {
+    /// Stereo headphones that do nothing special
+    fn default() -> Description {
         Description {
             name: "BlueCaster LE".into(),
             locations: 3,
@@ -342,14 +418,37 @@ mod tests {
             game_codec: false,
             privacy: false,
             targeted: false,
+            microphone: Vec::new(),
+            tmap_role: roles::PLAYS_MEDIA,
+            gaming: None,
+            reads_roles: false,
             refused: None,
             release_waits: false,
+            contexts: CONTEXTS,
             contexts_after: None,
             drops_after: None,
             reencryption: None,
             battery: None,
             battery_change: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn description() -> Description {
+        Description::default()
+    }
+
+    #[test]
+    fn a_microphone_is_listed_with_its_place() {
+        use crate::microphone::{HZ_16000, HZ_32000};
+        let earbud = |locations| Description { locations, microphone: vec![HZ_16000, HZ_32000], ..description() };
+        assert_eq!(earbud(3).source_capabilities()[..13], [1, 6, 0, 0, 0, 0, 19, 3, 1, 0x24, 0, 2, 2]);
+        assert_eq!([0, 1, 2, 3].map(|l| earbud(l).source_locations()), [0, 1, 2, 1]);
+        assert_eq!((earbud(3).both_contexts(4), description().both_contexts(4)), (vec![4, 0, 11, 0], vec![4, 0, 0, 0]));
     }
 
     #[test]

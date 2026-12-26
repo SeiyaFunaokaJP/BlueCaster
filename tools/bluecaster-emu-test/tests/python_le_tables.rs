@@ -113,8 +113,7 @@ print(json.dumps({'cases': {name: [case, name in a.AGAIN] for name, case in a.CA
 
 /// The modules of `le_audio_tests` whose cases are only in Python yet, and how
 /// many they have
-const ONLY_IN_PYTHON: &[(&str, usize)] =
-    &[("csip", 8), ("vcp", 6), ("mcp", 8), ("ccp", 4), ("tmap_gmap", 7), ("mic", 9), ("gatt_cache", 5)];
+const ONLY_IN_PYTHON: &[(&str, usize)] = &[("csip", 8), ("vcp", 6), ("mcp", 8), ("ccp", 4), ("gatt_cache", 5)];
 
 fn le_audio_case(case: &LeAudioCase) -> Value {
     let layout = match case.layout {

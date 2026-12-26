@@ -401,8 +401,6 @@ jobs:
           vcp-set vcp-remote vcp-change-counter vcp-earbuds vcp-press-during-write vcp-press-before-write
           mcp-read mcp-control mcp-unsupported mcp-ccid mcp-long-read mcp-resume mcp-read-agent mcp-control-agent
           ccp-read ccp-incoming-accept ccp-terminate ccp-invalid
-          tmap-role gmap-low-latency gmap-earbuds gmap-off gmap-not-ugt gmap-not-ugt-10ms gmap-media-context
-          mic-stereo mic-earbuds mic-mono-16k mic-rate-16k mic-ll-game mic-ll-game-refused mic-any-chip mic-manual-game mic-stereo-agent
           gatt-cache gatt-cache-changed gatt-cache-no-hash gatt-cache-no-hash-changed gatt-silent
       # Auracast: the broadcast layouts against one sink per broadcast
       - name: run_test.py --auracast

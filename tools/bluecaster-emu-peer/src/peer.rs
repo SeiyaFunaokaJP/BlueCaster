@@ -596,7 +596,11 @@ impl Application for Peer {
             // Its LE pairings leave none
             Event::LinkKeyMade { .. } => {}
             // It takes no streams
-            Event::IsoAsked { .. } | Event::IsoUp { .. } | Event::IsoDown { .. } | Event::IsoData { .. } => {}
+            Event::IsoAsked { .. }
+            | Event::IsoUp { .. }
+            | Event::IsoDown { .. }
+            | Event::IsoData { .. }
+            | Event::IsoSent { .. } => {}
             // ... and refuses voice
             Event::VoiceAsked { .. }
             | Event::VoiceUp { .. }

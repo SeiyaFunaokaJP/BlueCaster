@@ -221,6 +221,12 @@ pub enum Event {
         status: u8,
         data: Vec<u8>,
     },
+    /// This many of the SDUs given to [`Host::send_iso`] have left the
+    /// controller
+    IsoSent {
+        stream: u16,
+        count: u16,
+    },
     /// Something went wrong that nobody waits for
     Problem(String),
 }
@@ -835,6 +841,8 @@ impl Host {
             let (handle, count) = (r.handle()?, r.u16()?);
             if let Some(link) = self.links.get_mut(&handle) {
                 link.in_controller = link.in_controller.saturating_sub(count.into());
+            } else if self.is_stream(handle) {
+                self.tell(Event::IsoSent { stream: handle, count });
             } else {
                 self.voice_sent(handle, count);
             }
