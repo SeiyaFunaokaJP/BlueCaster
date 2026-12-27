@@ -22,7 +22,7 @@ nav_order: 3
 - "C++ ile masaüstü geliştirme" iş yükünü içeren **Visual Studio 2022 veya üzeri** (ya da Build Tools). C kitaplıklarını (BTstack, codec'ler) MSVC derler
 - **Git** (alt modüller için)
 - `build.ps1` / `build.bat` için **PowerShell 7** (`pwsh`) (`winget install Microsoft.PowerShell`)
-- Denetimler (`tools/check_lang.py`) ve [öykünücü testi](#emu) için **Python 3.11 veya üzeri**
+- Denetimler (`tools/check_lang.py`) için **Python 3.11 veya üzeri**
 - **ARM64 derlemeleri için**:
   - "MSVC v143 - VS 2022 C++ ARM64 build tools" Visual Studio bileşeni
   - x64 bilgisayarda ayrıca "C++ Clang Compiler for Windows". rustls'in kullandığı `ring`, ARM64 kodunu clang ile derler. `installer/build-release.ps1`, Visual Studio'nun clang'ını otomatik olarak bulur.
@@ -35,9 +35,9 @@ cd BlueCaster
 pwsh ./build.ps1
 ```
 
-Ya da Dosya Gezgini'nde `build.bat` dosyasına çift tıklayın. `build.bat`, `build.ps1` betiğini çalıştırır ve sonunda bir tuşa basılmasını bekler. Anahtarlar betiğe aktarılır, örneğin `build.bat -Test`.
+Ya da Dosya Gezgini'nde `build.bat` dosyasına çift tıklayın. `build.bat`, `build.ps1` betiğini çalıştırır ve anahtarları betiğe aktarır (`build.bat -Test`). Anahtar verilmezse konsol penceresi bir tuşa basılana kadar açık kalır.
 
-`build.ps1` önce Rust'ın ve alt modüllerin mevcut olduğunu denetler. Ardından betik üç programı `target/release/` klasörüne derler:
+`build.ps1`, üç programı `target/release/` klasörüne derler:
 
 | Program | Görevi |
 |:--------|:-----|
@@ -48,12 +48,12 @@ Ya da Dosya Gezgini'nde `build.bat` dosyasına çift tıklayın. `build.bat`, `b
 {: .note }
 Üç programı da aynı klasörde tutun.
 
-### Anahtarlar
+### Anahtarlar {#switches}
 
 | Anahtar | Etkisi |
 |:-------|:-------|
 | `-Debug` | Dev profili, `target/debug/` |
-| `-Test` | Ayrıca [Testler](#tests) bölümündeki denetimleri çalıştırır |
+| `-Test` | Ayrıca `check_layers.py` dışında [Testler](#tests) bölümündeki denetimleri çalıştırır |
 | `-Decoder` | Ayrıca kod çözücü aracını derler |
 | `-Emu` | Ayrıca [öykünücü testini](#emu) çalıştırır; `-Emu -Codecs sbc,ldac` yalnızca bu codec'leri test eder |
 | `-Release -Arch x64` veya `-Release -Arch arm64` | Yalnızca sürüm betiğini çalıştırır, bkz. [Sürüm paketleri](#release-packages) |
@@ -64,7 +64,43 @@ Ya da Dosya Gezgini'nde `build.bat` dosyasına çift tıklayın. `build.bat`, `b
 cargo build --release -p bluecaster-core-exe -p bluecaster-driver -p bluecaster-ui
 ```
 
-## Depoyu `--recursive` olmadan kopyaladıysanız
+## Linux'ta derleme {#linux}
+
+Linux'ta komut satırı programı `bluecaster-core`'u ve yardımcı programı `bluecaster-hci-open`'ı derleyebilirsiniz. Pencere yoktur. Ubuntu 24.04 veya Debian'da gerekli paketleri yükleyin, ardından derleyin:
+
+```bash
+sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
+cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+```
+
+Ses yakalayan testler için `pipewire`, `pipewire-bin` ve `wireplumber` paketleri de gerekir. Testler, masaüstünüzün oturumundan ayrı, kendi PipeWire oturumlarında çalışır:
+
+```bash
+cargo build --release -p bluecaster-emu-test
+target/release/bluecaster-emu-pipewire cargo test -p audio-capture --test pipewire -- --test-threads 1
+```
+
+Programı `target/release/bluecaster-core --cli` komutuyla başlatın. Bağdaştırıcı erişiminin nasıl ayarlanacağı ve gönderilecek sesin nasıl seçileceği [kurulum kılavuzunda](setup#linux) açıklanır.
+
+## macOS'ta derleme {#macos}
+
+Uygulama için macOS 14.6 veya üzeri gerekir. Xcode'un komut satırı araçlarını (`xcode-select --install`) ve Rust'ı yükleyin, ardından derleyin:
+
+```bash
+export MACOSX_DEPLOYMENT_TARGET=14.6
+cargo build --release -p bluecaster-core-exe -p bluecaster-ui
+```
+
+`BlueCaster.app`'i bir `.dmg` dosyasında paketlemek için cargo-about'u yükleyin ve paketleme betiğini çalıştırın:
+
+```bash
+cargo install cargo-about --locked
+sh packaging/macos/build-bundle.sh
+```
+
+`.dmg` dosyası `target/dist` klasörüne kaydedilir. İmzalama ve kullanıcıların uygulamayı ilk açtıklarında ne gördükleri `installer/README.md` dosyasında açıklanır.
+
+## Depoyu `--recursive` olmadan kopyaladıysanız {#if-you-already-cloned-without---recursive}
 
 ```bash
 git submodule update --init --recursive
@@ -82,13 +118,26 @@ BlueCaster/
 │   │   ├── core/           bluecaster-core.exe: resident core, tray, IPC server, --cli
 │   │   ├── ui/             bluecaster.exe: the window and the tray flyout (GPUI)
 │   │   ├── driver/         bluecaster-driver.exe: WinUSB assign / restore (elevated)
-│   │   └── crates/         Libraries: btstack-sys, hci-transport, bt-host, codec, the codec -sys crates,
-│   │                       pipeline, audio-capture, win-sys, core (bluecaster-core), ipc, le-audio, lc3-sys,
-│   │                       aptx-adaptive (aptX Adaptive encoder), ui-model and ui-host (the window's logic)
+│   │   └── hci-open/       bluecaster-hci-open: takes over a controller from the kernel (Linux)
 │   ├── lang/               Localization (en.json is the source; tools/check_lang.py checks the others)
 │   └── resources/          Icon and manifest
+├── crates/                 Libraries, one folder per layer
+│   ├── audio/              audio-capture, audio-render, audio-devices, audio-driver-proto, pcm-link, resample, test-signal
+│   ├── codecs/             codec, codec-api, codec-sbc … codec-g722, a2dp-caps, a2dp-sink, aptx-adaptive (aptX Adaptive encoder), le-game-codec,
+│   │                       sbc-voice-sys and the encoders' -sys crates
+│   ├── processing/         pipeline, media-queue, le-stream, multi-output, chain-api, spatial-matrix, dsp, speaker-layout
+│   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
+│   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
+│   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
+│   ├── platform/           win-sys, mac-sys, linux-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
+│   ├── app/                core (bluecaster-core), ui-model and ui-host (the window's logic)
+│   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (patched third-party crates)
 ├── Cargo.toml              Cargo workspace
+├── drivers/                BlueCaster's own Windows drivers, in development, each a separate workspace
+│   ├── bluecaster-usb/     USB driver for the Bluetooth adapter
+│   └── bluecaster-audio/   Virtual audio cable
 ├── installer/              Release script, Inno Setup script, updater notes (installer/README.md)
+├── packaging/              Linux: udev rule and scripts for adapter access; macOS: app bundle script
 ├── compat/                 MSVC compatibility headers for the AOSP code
 ├── docs/                   Documentation (this site)
 ├── extern/                 Third-party C libraries (git submodules)
@@ -98,11 +147,21 @@ BlueCaster/
 │   ├── fdk-aac/            Fraunhofer AAC encoder
 │   ├── lhdcv5-enc/         LHDC V5 encoder
 │   ├── opus/               libopus (Opus encoder)
-│   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
+│   ├── ssc-enc/            SSC encoder (Samsung Scalable Codec)
+│   └── libldacdec/         LDAC decoder
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
-    ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
-    └── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
+    ├── bluecaster-emu/     Virtual Bluetooth adapters for tests without hardware
+    ├── bluecaster-emu-*/   Emulated Bluetooth devices, and the test runner (bluecaster-emu-test)
+    ├── bluecaster-lea-probe/ LE Audio kulaklığı gibi davranır; kaynağın yaptığı ayarları ve gönderdiği verileri kaydeder
+    ├── bluecaster-sink/   Linux çalıştıran ikinci bir bilgisayar için ölçüm amaçlı A2DP alıcısı
+    ├── bt-virtual-controller/ Virtual Bluetooth controllers, the library behind bluecaster-emu
+    ├── emu/                Scenarios and virtual machine scripts for the emulator tests
+    ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
+    ├── sign-update/        Signs the installer for in-app updates
+    ├── ui-shot/            Takes screenshots of the window's screens
+    ├── check_lang.py       Checks the language files
+    └── check_layers.py     Checks the dependencies between the crate layers
 ```
 
 ## Testler {#tests}
@@ -112,11 +171,12 @@ cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
+python tools/check_layers.py
 ```
 
 `cargo test --workspace` pencereyi de test eder. Ekranların kuralları, çeviriler ve biçimlendirme `ui-model` içindedir ve bu kodun testleri için pencere gerekmez.
 
-### Çekirdek veya bağdaştırıcı olmadan ekranlar
+### Çekirdek veya bağdaştırıcı olmadan ekranlar {#screens-without-a-core-or-an-adapter}
 
 `bluecaster.exe` programını şu ortam değişkenleriyle başlatın:
 
@@ -143,91 +203,84 @@ Betik, `target/dist` klasörüne şu dosyaları yazar:
 
 Uygulama içi güncelleştirmelerin imzalanması ve diğer ayrıntılar `installer/README.md` dosyasında açıklanır.
 
-## Donanım olmadan test (tools/emu) {#emu}
+## Donanım olmadan test {#emu}
 
-`tools/emu`, BlueCaster'dan her codec ile aynı bilgisayardaki sanal bir Bluetooth alıcısına akış yapar. Bağdaştırıcı veya kulaklık gerekmez.
+`bluecaster-emu-test`, BlueCaster'dan aynı bilgisayardaki öykünülmüş bir kulaklığa ses akışı yapar. Bluetooth bağdaştırıcısı veya kulaklık gerekmez.
 
-- Yalnızca Windows'da çalışır.
-- **Python 3.11 veya üzeri** gerekir.
+- Windows, Linux ve macOS'ta çalışır. Aşağıdaki komutlar Windows içindir.
 - Kod çözücü aracı için **CMake** gerekir (Visual Studio ile birlikte gelir).
 
 ```bash
-python tools/emu/setup_env.py                       # once: creates tools/emu/.venv with pinned packages
 cmake -S tools/a2dp_decode -B build/a2dp_decode     # once: the decoder tool
 cmake --build build/a2dp_decode --config Release
-cargo build --release -p bluecaster-core-exe
-python tools/emu/run_test.py                        # every codec and negotiation case
-python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a time
+cargo build --release -p bluecaster-core-exe -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-test
+target/release/bluecaster-emu-test "codecs/*"             # every codec
+target/release/bluecaster-emu-test "codecs/*" --jobs 8    # the same, 8 cases at a time
+target/release/bluecaster-emu-test sbc ldac               # only these cases
 ```
 
-### Nasıl çalışır
+### Nasıl çalışır {#how-it-works}
 
-1. `emu_sink.py`, aynı işlem içinde birbirine bağlı iki [Bumble](https://github.com/google/bumble) sanal denetleyicisi çalıştırır.
-   - BlueCaster, denetleyicilerden birine TCP (`127.0.0.1`) üzerinden H4 olarak bağlanır.
-   - Bumble tabanlı bir A2DP alıcısı diğer denetleyiciyi kullanır ve kendi HCI trafiğini kaydeder.
-   - Alıcı SBC (SBC XQ destekli), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive ve SSC sunar.
-2. `run_test.py`, her codec için `bluecaster-core.exe --cli` programını geliştirme seçenekleriyle çalıştırır:
-   - `--hci-tcp`: WinUSB yerine sanal denetleyici
-   - `--test-tone`: sistem sesi yerine solda 1 kHz / sağda 1,5 kHz
-   - `--duration`
-   - `--hci-capture`
-   - `BLUECASTER_CONFIG_DIR` ortam değişkeni, BlueCaster'ı ayrı bir ayarlar klasörüne yönlendirir. Böylece sanal alıcıyla eşleştirme, gerçek bağlantı anahtarlarınıza hiçbir zaman dokunmaz.
-3. Ardından `bluecaster_decode`, iki HCI yakalamasını da denetler (alıcı tarafını `--received` ile).
+```mermaid
+flowchart LR
+    subgraph emu["bluecaster-emu"]
+        c1["Sanal bağdaştırıcı 1"] <-->|"sanal bağlantı"| c2["Sanal bağdaştırıcı 2"]
+    end
+    core["bluecaster-core.exe<br>--cli"] <-->|"TCP üzerinden H4<br>(127.0.0.1)"| c1
+    c2 <--> sink["Öykünülmüş kulaklık<br>(bluecaster-emu-headset)"]
+    core -->|"bluecaster.pklg"| dec["bluecaster_decode"]
+    sink -->|"sink.pklg"| dec
+```
 
-### Bir codec ne zaman testi geçer
+1. `bluecaster-emu` iki sanal bağdaştırıcı sağlar: biri BlueCaster, diğeri öykünülmüş kulaklık içindir.
+2. `bluecaster-emu-test`, her senaryo için `bluecaster-core.exe --cli` programını başlatır. BlueCaster, sistem sesi yerine bir test sinyali (solda 1 kHz, sağda 1,5 kHz) çalar.
+3. `bluecaster_decode`, BlueCaster'ın gönderdiklerini ve kulaklığın aldıklarını denetler.
+
+Her senaryonun kendi ayar klasörü vardır. Testler gerçek eşleştirme anahtarlarınıza hiçbir zaman dokunmaz.
+
+### Bir codec ne zaman testi geçer {#when-a-codec-passes}
 
 Aşağıdaki koşulların tümü sağlandığında codec testi geçer:
 
-- istenen codec üzerinde anlaşılmıştır
-- `bluecaster_decode`, gönderen veya alan tarafta hiçbir sorun bulmaz
-- alıcı, BlueCaster'ın gönderdiği tüm medya paketlerini ve çerçeveleri almıştır ve istenen ses süresinin en az %90'ı gönderilmiştir
-- çözülen ses iki tarafta da aynıdır ve test sinyaliyle eşleşir (açık kaynak kod çözücüsü olmayan LDAC, LHDC V5 ve aptX Adaptive hariç)
+- BlueCaster ve kulaklık, istenen codec üzerinde anlaşmıştır.
+- `bluecaster_decode` iki tarafta da sorun bulmaz.
+- Kulaklık tüm paketleri almıştır ve istenen sürenin en az %90'ı gönderilmiştir.
+- Çözülen ses iki tarafta da aynıdır ve test sinyaliyle eşleşir. LDAC, LHDC V5 ve aptX Adaptive için açık kaynak kod çözücü olmadığından bunların sesi karşılaştırılmaz.
 
-### Seçenekler
+### Seçenekler {#options}
 
 | Seçenek | Açıklama |
 |:-------|:------------|
-| `--codecs sbc aac ...` | Yalnızca bu codec'leri (`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`) veya anlaşma senaryolarını (örnekleme hızları, düşük bitpool değerleri, SBC çerçeve yapılandırmaları, aptX Adaptive, SSC, ...; `-h` bunları listeler) test eder; varsayılan: tümü |
-| `--le-audio [case ...]` | Bunun yerine LE Audio senaryolarını çalıştırır (varsayılan: tümü) |
-| `--auracast [case ...]` | Bunun yerine Auracast senaryolarını çalıştırır (varsayılan: tümü) |
-| `--scan [case ...]` | Bunun yerine cihaz tarama senaryolarını çalıştırır (`eir`, `name-request`) |
-| `--link [case ...]` | Bunun yerine bağlantı senaryolarını çalıştırır (`disconnect`, `device-link`, `device-a2dp`, `device-stream`, `restart-on-link`) |
-| `--duration <s>` | Codec başına saniye cinsinden akış süresi (varsayılan 5) |
-| `--max-packet <bytes>` | BlueCaster'a aktarılır (en büyük medya paketi boyutu, bkz. [Kullanım](usage)) |
-| `--bluecaster <exe>` | Test edilecek çekirdek (varsayılan `target/release/bluecaster-core.exe`) |
-| `--decoder <exe>` | Kod çözücü aracı (varsayılan `<build-dir>/a2dp_decode/<config>/bluecaster_decode.exe`) |
-| `--build-dir <dir>`, `--config <cfg>` | Kod çözücü aracının derlendiği yer (varsayılan `build`, `Release`) |
-| `--base-port <port>` | İlk TCP bağlantı noktası (varsayılan 9101; LE Audio senaryoları +100 kullanır). Birden çok testi aynı anda çalıştırmak için değiştirin |
-| `--out <dir>` | Çıktı klasörü (varsayılan `tools/emu/out`) |
+| `<case> ...` | Yalnızca bu senaryoları çalıştırır. `*` herhangi bir metinle eşleşir, `"link/*"` bütün bir grubu seçer |
+| `--list` | Tüm senaryoları gruplara göre listeler |
+| `--jobs <n>` | Aynı anda çalıştırılacak senaryo sayısı (varsayılan 1) |
+| `--duration <s>` | Senaryo başına saniye cinsinden akış süresi (varsayılan 5) |
+| `--bluecaster <file>` | Test edilecek `bluecaster-core` |
+| `--decoder <file>` | Kod çözücü aracı (varsayılan `build/a2dp_decode/Release/bluecaster_decode.exe`) |
+| `--out <folder>` | Çıktı klasörü (varsayılan `tools/emu/out`) |
 
-### Sonuçlar
+`--help` tüm seçenekleri gösterir. Diğer gruplar LE Audio, Auracast, kulaklık mikrofonu, işitme cihazları, klavyeler ve daha fazlasını test eder. [Test programı notu](../emu-test-dev), her grubu ve gereken programları açıklar.
 
-- Her codec için `tools/emu/out/<codec>/` klasöründe yakalamalar (`bluecaster.pklg`, `sink.pklg`), günlükler, `bluecaster_decode` raporları ve çözülen WAV dosyaları bulunur.
-- Tüm codec'ler testi geçtiğinde çıkış kodu 0 olur.
+### Sonuçlar {#results}
+
+- `tools/emu/out/<case>/` klasöründe Bluetooth yakalamaları, günlükler, `bluecaster_decode` raporları ve çözülen WAV dosyaları bulunur.
+- Hiçbir senaryo başarısız olmadığında çıkış kodu 0 olur.
 
 {: .note }
-Sanal bağlantıda radyo yoktur. Test; kodlamayı, paketlemeyi, AVDTP / L2CAP sinyallemesini ve bağımsız bir Bluetooth yığınıyla (Bumble) birlikte çalışabilirliği denetler. Radyo koşullarını, gerçek donanımdaki zamanlamayı veya gerçek kulaklıkların sesi nasıl çaldığını denetlemez.
+Sanal bağlantı radyo sinyali kullanmaz. Testler, sinyal zayıfken BlueCaster'ın nasıl davrandığını veya gerçek kulaklıkların sesi nasıl çaldığını göstermez.
 
-Bumble paketleri yalnızca test araçlarıdır ve BlueCaster'ın parçası değildir (bkz. THIRD_PARTY_LICENSES.md).
+### Linux alıcısı {#linux-receiver}
 
-### Linux alıcısı (emu_vhci.py)
-
-`emu_vhci.py`, aynı işi Linux Bluetooth yığını için yapar.
-
-- Linux'ta `emu_vhci.py`, `/dev/vhci` üzerinden BlueZ'ye sanal bir bağdaştırıcı ekler.
-- Ardından ölçüm alıcısı `tools/linux_sink`, bu bağdaştırıcıyı gerçek bir bağdaştırıcı gibi kullanır.
-- Böylece alıcı donanım olmadan, isteğe bağlı olarak kaybolan veya geciktirilen medya paketleriyle (`--drop`, `--stall`) test edilir.
-- Bkz. `tools/linux_sink/README.md`.
+`bluecaster-emu`, Linux'un kendisine de sanal bir bağdaştırıcı sağlayabilir. Ölçüm alıcısı `tools/bluecaster-sink` bu bağdaştırıcıyı gerçek bir bağdaştırıcı gibi kullanır. Böylece alıcıyı donanım olmadan test edebilirsiniz. Bkz. `tools/bluecaster-sink/README.md`.
 
 ## Bağımlılıklar {#dependencies}
 
-- C kitaplıkları git alt modülleridir.
-- Rust crate'lerini Cargo indirir. Crate sürümleri `Cargo.lock` içinde sabitlenir ve `cargo deny check` lisanslarını denetler.
+Rust crate'lerini Cargo indirir. Crate sürümleri `Cargo.lock` içinde sabitlenir ve `cargo deny check` lisanslarını denetler.
 
 | Kitaplık | Yöntem | Sabitlenen sürüm | Lisans |
 |:--------|:-------|:---------------|:--------|
 | BTstack | git alt modülü | v1.8.3-39-g9edb5d82e | BTstack License (ticari olmayan kullanım koşulu içeren, BSD-3-Clause benzeri) |
-| Bluedroid SBC codec'i | kodlayıcı Rust'a taşındı; kod çözücü (testler, araçlar) BTstack'teki kopyadan | BTstack'teki gibi | Apache-2.0 |
+| Bluedroid SBC codec'i | kodlayıcı Rust'a taşındı; kod çözücü ve mikrofonun mSBC codec'i BTstack'teki kopyadan | BTstack'teki gibi | Apache-2.0 |
 | rijndael | BTstack ile birlikte gelir (`3rd-party/rijndael`) | BTstack'teki gibi | Kamu malı (Public domain) |
 | liblc3 (lc3-google) | BTstack ile birlikte gelir (`3rd-party/lc3-google`) | BTstack'teki gibi | Apache-2.0 |
 | micro-ecc | BTstack ile birlikte gelir (`3rd-party/micro-ecc`) | BTstack'teki gibi | BSD-2-Clause |

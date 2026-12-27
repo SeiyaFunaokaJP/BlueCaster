@@ -91,9 +91,12 @@ pub const EXIT_WRONG_FOLDER: i32 = 25;
 /// from the program's folder at run time: strings are built in, firmware,
 /// the VB-CABLE pack and the logs live in the data folders.
 pub const SERVICE_PROGRAMS: &[&str] = &[win_sys::service_files::CORE_EXE, win_sys::service_files::DRIVER_EXE];
-/// Folders copied with everything in them: the licences that go with the
-/// programs (data: compared, not signed)
-pub const SERVICE_DIRS: &[&str] = &["licenses"];
+/// Folders copied with everything in them (data: compared, not signed):
+/// the licences that go with the programs, and BlueCaster driver's package
+/// (`driver`, developer mode). The driver helper looks for the package
+/// beside itself, and in service mode the agent runs the helper of this
+/// folder. Windows checks the package's own signature when it installs it.
+pub const SERVICE_DIRS: &[&str] = &["licenses", "driver"];
 
 /// How long a stop may take before the tool gives up
 const STOP_WAIT: Duration = Duration::from_secs(30);
@@ -875,6 +878,9 @@ mod tests {
         }
         // The licences go into the package as licenses\
         assert!(ps1.contains("$licDir = Join-Path $docDir 'licenses'"));
+        // -DriverPackageDir puts BlueCaster driver's package into driver\
+        assert!(ps1.contains("$driverDir = Join-Path $pkgDir 'driver'"));
+        assert!(SERVICE_DIRS.contains(&"driver"));
         // [Files] installs the package folder and nothing else beside it
         let iss = std::fs::read_to_string(root.join("installer/BlueCaster.iss")).unwrap();
         let files: Vec<&str> = iss
@@ -1067,6 +1073,38 @@ mod tests {
         let cmd = scm.command_line.borrow().clone().unwrap();
         assert_eq!(cmd, format!("\"{}\" --service", d.dst().join("bluecaster-core.exe").display()));
         assert!(leftovers(&d.dst()).is_empty(), "{:?}", leftovers(&d.dst()));
+    }
+
+    /// A release with BlueCaster driver's package (build-release.ps1
+    /// -DriverPackageDir): the helper of the service folder looks for it
+    /// beside itself
+    #[test]
+    fn the_driver_package_follows_the_helper() {
+        let d = Dirs::new("driver-package");
+        let scm = FakeScm::default();
+        let v = FakeVerifier(Signature::Unsigned);
+        let files = ["bluecasterusb.inf", "bluecasterusb.sys", "bluecasterusb.cat"];
+        // Installed from a release without the package: no folder
+        setup(&d, &scm, &v, Policy::Unchecked).install().unwrap();
+        assert!(!d.dst().join("driver").exists());
+        // Updates bring it, and then replace it
+        for version in ["v1", "v2"] {
+            std::fs::create_dir_all(d.src().join("driver")).unwrap();
+            for f in files {
+                std::fs::write(d.src().join("driver").join(f), format!("{f} {version}")).unwrap();
+            }
+            setup(&d, &scm, &v, Policy::Unchecked).update().unwrap();
+            for f in files {
+                assert_eq!(read(d.dst().join("driver").join(f)), format!("{f} {version}"));
+            }
+            assert!(leftovers(&d.dst()).is_empty(), "{:?}", leftovers(&d.dst()));
+        }
+        let helper = d.dst().join(win_sys::service_files::DRIVER_EXE);
+        let inf = win_sys::driver::BindingMethod::own_driver_inf_beside(&helper).unwrap();
+        assert_eq!(read(inf), "bluecasterusb.inf v2");
+        // Removing the service removes the package with it
+        setup(&d, &scm, &v, Policy::Unchecked).remove(false).unwrap();
+        assert!(!d.dst().exists());
     }
 
     #[test]

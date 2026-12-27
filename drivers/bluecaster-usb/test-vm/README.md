@@ -1,4 +1,4 @@
-# Testing BlueCasterUsb in a VMware VM
+# Testing BlueCaster's drivers in a VMware VM
 
 A test-signed kernel driver needs test-signing mode, and test-signing mode
 needs Secure Boot off. These scripts keep both inside a VMware Workstation VM,
@@ -8,6 +8,10 @@ and a snapshot brings it back in seconds.
 Everything after the one-time setup runs from the host with `vm.ps1`: power,
 snapshots, signing, deploying, Driver Verifier and crash dumps. The script
 never loads a driver on the host. Every driver step runs in the guest over SSH.
+
+The scripts serve both drivers. This page describes the USB driver, which is
+the default. Add `-Driver audio` to a command to work on the
+[audio driver](../../bluecaster-audio/README.md#testing-in-the-vm) instead.
 
 > [!NOTE]
 > USB passthrough changes timing. Isochronous transfers (SCO voice) and link
@@ -31,10 +35,8 @@ never loads a driver on the host. Every driver step runs in the guest over SSH.
    **Enable secure boot** cleared (VM Settings > Options > Advanced). Install
    Windows with a local administrator account, then VMware Tools.
 
-   Windows 11 setup needs a TPM, and VMware encrypts every VM that has
-   one. `vmrun` cannot open an encrypted VM without its password, so remove
-   the TPM and the encryption once Windows is installed (see
-   [Encrypted VM](#encrypted-vm)).
+   Windows 11 setup needs a TPM. Remove the TPM and VMware's encryption once
+   Windows is installed (see [Encrypted VM](#encrypted-vm)).
 
 3. **Pass the test adapter through.** Shut the VM down and add these lines to
    its `.vmx` file, with the adapter's IDs from Device Manager:
@@ -78,17 +80,24 @@ never loads a driver on the host. Every driver step runs in the guest over SSH.
 # Build (see ../README.md), then sign, copy and stage the package in the guest
 .\vm.ps1 deploy
 
-# Bind the adapter (set AppDir in the config so bluecaster-driver.exe is copied too)
-.\vm.ps1 run 'C:\bc-test\app\bluecaster-driver.exe list'
-.\vm.ps1 run 'C:\bc-test\app\bluecaster-driver.exe assign <instance-id> --method driver'
+# Bind the adapter (set AppDir in the config so that deploy copies bluecaster-driver.exe too).
+# bluecaster-driver.exe has no console, so run it with Start-Process -Wait.
+.\vm.ps1 run 'Start-Process -Wait -NoNewWindow C:\bc-test\app\bluecaster-driver.exe list'
+.\vm.ps1 run 'Start-Process -Wait -NoNewWindow C:\bc-test\app\bluecaster-driver.exe assign,"<instance-id>",--method,driver,--out,C:\bc-test\assign.json'
 
 # Driver Verifier (restarts the guest)
 .\vm.ps1 verifier on
 
-# After a blue screen: the guest restarts automatically; fetch and analyze the dump
+# The bring-up checks (driver_bringup.exe in AppFiles, see below)
+.\vm.ps1 run 'C:\bc-test\app\driver_bringup.exe all'
+
+# Back to the adapter's own driver
+.\vm.ps1 run 'Start-Process -Wait -NoNewWindow C:\bc-test\app\bluecaster-driver.exe restore,"<instance-id>",--previous,"@C:\bc-test\assign.json"'
+
+# After a blue screen, the guest restarts automatically. Fetch and analyze the dump
 .\vm.ps1 dump
 
-# Guest broken: back to the clean snapshot
+# If the guest is broken, go back to the clean snapshot
 .\vm.ps1 revert
 ```
 
@@ -102,14 +111,24 @@ never loads a driver on the host. Every driver step runs in the guest over SSH.
 | `snapshot [name]`, `revert [name]` | Shuts the VM down and takes a snapshot; restores one and starts the VM |
 | `sign` | Signs the package's `.sys` and `.cat` with the test certificate, into `out\pkg` |
 | `deploy` | `sign`, copies the package (and `AppFiles`) to `C:\bc-test\app`, runs `pnputil /add-driver` |
+| `install`, `remove` | Audio driver only: `deploy`, then add the first cable, or update the existing ones; remove all cables, their records and the package |
 | `run <command>` | Runs a PowerShell command in the guest and returns its exit code |
-| `verifier on\|off\|query` | Driver Verifier (standard checks, I/O verification included) on `bluecasterusb.sys` |
+| `verifier on\|off\|query` | Driver Verifier (standard checks, I/O verification included) on the driver |
 | `dump` | Fetches `MEMORY.DMP` and minidumps into `out\dumps\<time>`, runs `!analyze -v` with kd |
 | `kd` | Live kernel debugging over KDNET |
 
 `dump` and `kd` need `kd.exe` from Debugging Tools for Windows (a Windows SDK
 feature). Set `Kd` in the config if it is not in the Windows Kits folder or on
 `PATH`.
+
+### The package beside a local app build
+
+`..\package-dev.ps1` builds the driver, signs it with `vm.ps1 sign` and puts the
+package into a `driver` folder beside `bluecaster-driver.exe` in
+`target\release`. A release that ships the driver has the same layout, so you
+can test the service set-up with the package in the VM. Copy the programs and
+the `driver` folder to the guest. `..\package-dev.ps1 -Remove` deletes the folder
+again. The package is only for the test VM. A release build refuses it.
 
 ## Encrypted VM
 
@@ -165,6 +184,48 @@ password but does not show it. To read it on the host:
 
 Run this yourself and keep the password out of scripts, logs and issue
 comments. `vm.ps1` never takes the password.
+
+## Bring-up checks
+
+`driver_bringup.exe` runs the steps of "First hardware bring-up" in
+[../README.md](../README.md) against the bound adapter and prints PASS or FAIL
+for each check. Build `driver_bringup.exe` from the repository root:
+
+```powershell
+cargo build --release -p win-sys --example driver_bringup
+```
+
+Then add `'examples\driver_bringup.exe'` to `AppFiles`, with `AppDir` set to
+the repository's `target\release`. Commands in the guest:
+
+| Command | What it checks |
+|---|---|
+| `all` | Open and descriptors, HCI over interface 0, close with transfers pending, SCO streams on interface 1, `CYCLE_PORT` |
+| `basic`, `hci`, `close`, `sco`, `cycle` | One of those steps (after the open checks) |
+| `hold <s>` | Keeps transfers pending for `<s>` seconds while you disable or unplug the adapter |
+| `sleep <s>` | Puts the guest to sleep with transfers pending. VMware suspends the whole VM when the guest sleeps; run `.\vm.ps1 start` to resume the VM |
+| `open-filtered` | Opens the device as a non-elevated process would; the device must refuse the open |
+
+With a protocol 1.1 driver, `hci` also checks reads that carry their
+completion time (`PIPE_READ_TIME`).
+
+With a protocol 1.2 driver, `basic`, `hci`, `sco`, `cycle` and `sleep` also
+check the driver's counters (`GET_STATS`). `sco` prints how many gaps the
+driver counted. The pauses described below should add some. If the count stays at 0
+there, the USB stack probably does not report the start frame.
+
+`sco` also reads after pauses of 5 to 300 ms, so that some reads lose every
+packet. These reads must succeed. The line shows how many reads lost every
+packet and with which USBD statuses. If none did, the check proves nothing.
+
+`driver_link_timing.exe` (`cargo build --release -p hci-transport
+--example driver_link_timing`, `examples\driver_link_timing.exe` in
+`AppFiles`) opens the adapter through the app's driver link and measures
+how late event reads are picked up: `driver_link_timing 1000 priority`.
+`normal` and `old` instead of `priority` compare thread priorities.
+
+VMware cannot unplug a USB device that the VM connected on its own
+(`vmrun disconnectNamedDevice` refuses). `cycle` stands in for an unplug.
 
 ## Notes
 

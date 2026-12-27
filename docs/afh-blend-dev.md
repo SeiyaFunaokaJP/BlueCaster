@@ -10,9 +10,12 @@ english_only: true
 **Blend** is an AFH policy alongside Auto, Off and Manual. Blend avoids the
 channels that Wi-Fi scans and the controller's own AFH map point at.
 
-- Available only in developer mode: `blend-mild`, `blend-medium`, `blend-strong`.
-- Without developer mode the core runs a saved `blend-*` as `auto`.
-- What users see is described in [Blend](advanced#afh-blend).
+- Available only in developer mode, with **Adapters > Developer > Blend mode for
+  avoiding Wi-Fi channels** on: `blend-mild`, `blend-medium`, `blend-strong`.
+- With developer mode or that switch off, the core runs a saved `blend-*` as `auto`.
+- BlueCaster's own stack (`bt-stack-host`) does not read the controller's AFH map
+  yet. On that stack, Blend decides from the Wi-Fi scan alone.
+- User documentation: [Blend](advanced#afh-blend).
 
 {: .warning }
 Blend is not the default. Blend must not become the default until the measurements below show that it helps.
@@ -37,9 +40,9 @@ specification's minimum of 20.
 
 | Part | Where |
 |:--|:--|
-| Code | `app/src/crates/bt-host/src/afh.rs` (`blend`, `ControllerHistory`) |
-| Tests | `app/src/crates/bt-host/tests/afh.rs` |
-| Scans | `app/src/crates/core/src/adapter.rs` (`WifiAfh`) |
+| Code | `crates/stack/bt-config/src/afh.rs` (`blend`, `ControllerHistory`) |
+| Tests | `crates/stack/bt-config/tests/afh.rs` |
+| Scans | `crates/app/core/src/adapter.rs` (`WifiAfh`) |
 
 ### Scores
 
@@ -112,7 +115,7 @@ known to work well and where it does not.
   - Start with the UB500 / RTL8761BU from the 2026-10-17 test, then every other
     adapter at hand: Intel, Broadcom, CSR.
   - Use a copy of the settings folder via `BLUECASTER_CONFIG_DIR`, never the real one.
-- **Receiver**: `tools/linux_sink` on a Linux PC, as in
+- **Receiver**: `tools/bluecaster-sink` on a Linux PC, as in
   [Peer Receiver Test](advanced#receiver).
   - BlueCaster is the central, so the host classification applies just as it
     does with headphones.

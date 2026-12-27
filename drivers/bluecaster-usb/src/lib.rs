@@ -1,9 +1,7 @@
 //! BlueCasterUsb: a KMDF function driver for one USB Bluetooth adapter, a
 //! checked pass-through to its USB pipes for BlueCaster's driver link.
 //!
-//! NEVER COMPILED: written without the Windows Driver Kit (see README.md,
-//! "Status"). Every call whose exact windows-drivers-rs spelling could not
-//! be checked carries an `UNVERIFIED:` note.
+//! Builds with the WDK (see README.md, "Status"); not yet run on hardware.
 //!
 //! The contract with the app is the `driver-proto` crate: device interface,
 //! IOCTL codes, request layouts, statuses, and the `check` functions every
@@ -15,7 +13,9 @@
 //! - [`ioctl`]: dispatch, cached facts, interface and pipe operations
 //! - [`transfer`]: control and bulk / interrupt transfers, request context
 //! - [`isoch`]: isochronous streams
-//! - [`descriptors`], [`status`]: pure helpers (descriptor parsing, status mapping)
+//! - [`driver_logic`] (its own crate, tested without the WDK): status
+//!   mapping, descriptor parsing, pipe table, request admission, stream
+//!   layout, slot bookkeeping
 //! - [`wdf`]: small wrappers over WDF calls
 
 #![no_std]
@@ -34,18 +34,17 @@ use wdk_alloc::WdkAllocator;
 #[global_allocator]
 static GLOBAL_ALLOCATOR: WdkAllocator = WdkAllocator;
 
-mod descriptors;
 mod device;
 mod file;
 mod ioctl;
 mod isoch;
-mod status;
 mod transfer;
 mod wdf;
 
 use core::mem::size_of;
 use core::ptr::null_mut;
 
+use driver_logic::{descriptors, status};
 use wdk_sys::{
     DRIVER_OBJECT, NTSTATUS, PCUNICODE_STRING, ULONG, WDF_DRIVER_CONFIG, WDFDRIVER, call_unsafe_wdf_function_binding,
 };

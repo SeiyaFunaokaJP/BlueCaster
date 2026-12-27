@@ -6,6 +6,8 @@
 //! processes these tests start are ended. Nothing here registers or starts
 //! a Windows service.
 
+#![cfg(windows)]
+
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -105,7 +107,13 @@ fn the_started_agent_is_accepted_and_its_channels_are_handles() {
     let capture = host
         .open_capture(
             &Source::TestTone,
-            &CaptureOptions { preferred_rate: Some(48_000), fill_silence: false, raw: false, silence_behind: false },
+            &CaptureOptions {
+                preferred_rate: Some(48_000),
+                fill_silence: false,
+                raw: false,
+                silence_behind: false,
+                low_latency: false,
+            },
         )
         .unwrap();
     let counted = Arc::new(Mutex::new(Counted::default()));

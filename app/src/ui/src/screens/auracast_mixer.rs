@@ -1,4 +1,4 @@
-//! The matrix mixers (Developer screen): which source speakers (columns FL
+//! The matrix mixers (Tools screen): which source speakers (columns FL
 //! FR FC LFE BL BR SL SR) make each output, plus a delay and polarity per
 //! output. Automatic from three levels (the LFE to the outputs marked full
 //! range), or each gain by hand; named presets. Solo and mute per row and
@@ -215,6 +215,21 @@ impl AuracastMixer {
         self.state = Some(st);
         self.sync_fields(window, cx);
         cx.notify();
+    }
+
+    /// Reads the mixer again (another core or the calibration set it)
+    pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((rear, sub)) = self.layout() {
+            self.load(rear, sub, window, cx);
+        }
+    }
+
+    /// Changes the mixer from elsewhere (classic surround's levels): heard
+    /// at once, saved
+    pub fn edit(&mut self, f: impl FnOnce(&mut AuracastMix), cx: &mut Context<Self>) {
+        let Some(mut mix) = self.mix().cloned() else { return };
+        f(&mut mix);
+        self.send(mix, cx);
     }
 
     /// The mixer's state as last read (None until then)
@@ -659,15 +674,24 @@ impl AuracastMixer {
         if !p.builtin {
             self.preset_name.update(cx, |s, cx| s.set_value(p.name.clone(), window, cx));
         }
-        // Solo and mute stay as they are (a preset has none)
+        // Solo and mute stay as they are (a preset has none). A built-in
+        // preset has no delays, levels or polarity either: the speakers'
+        // own stay (set by hand or by the calibration to where they stand).
+        // A saved preset brings its own.
         let mix = match self.mix().cloned() {
-            Some(cur) => AuracastMix {
-                solo_in: cur.solo_in,
-                mute_in: cur.mute_in,
-                solo_out: cur.solo_out,
-                mute_out: cur.mute_out,
-                ..p.mix
-            },
+            Some(cur) => {
+                let keep = p.builtin;
+                AuracastMix {
+                    solo_in: cur.solo_in,
+                    mute_in: cur.mute_in,
+                    solo_out: cur.solo_out,
+                    mute_out: cur.mute_out,
+                    delay_ms: if keep { cur.delay_ms } else { p.mix.delay_ms.clone() },
+                    out_db: if keep { cur.out_db } else { p.mix.out_db.clone() },
+                    invert: if keep { cur.invert } else { p.mix.invert.clone() },
+                    ..p.mix
+                }
+            }
             None => p.mix,
         };
         self.change(mix, window, cx);
@@ -1335,12 +1359,6 @@ impl AuracastMixer {
         );
 
         let tws = self.tws();
-        let live_hint = match (tws, st.live) {
-            (false, true) => t("ui.dev.auracast_mix_live"),
-            (false, false) => t("ui.dev.auracast_mix_next"),
-            (true, true) => t("ui.dev.tws_mix_live"),
-            (true, false) => t("ui.dev.tws_mix_next"),
-        };
         let enabled_row = tws.then(|| {
             ui::toggle(
                 "mix-enabled",
@@ -1356,7 +1374,6 @@ impl AuracastMixer {
         let section = ui::section(title, None, cx)
             .children(children)
             .children(enabled_row)
-            .child(ui::hint(live_hint, cx))
             .child(
                 ui::setting_cells(cx).child(ui::cell(t("ui.dev.auracast_mix_preset"), None, preset_select, cx)).child(
                     ui::cell(

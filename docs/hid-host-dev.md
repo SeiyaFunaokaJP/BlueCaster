@@ -9,8 +9,10 @@ english_only: true
 
 {: .note }
 Status: prototype for issue #413. Developer mode only, off by default.
-Verified on the emulator only. No real keyboard, mouse or adapter has been
-tested.
+Verified on the emulator only. No real keyboard or mouse has been tested.
+The Windows service has run in a virtual machine with a real adapter and
+headphones, but without Bluetooth keyboards or mice (2026-12-20 and 2026-12-21,
+see [the driver's README](https://github.com/SeiyaFunaokaJP/BlueCaster/blob/develop-v3.x/drivers/bluecaster-usb/README.md#headphones)).
 
 ## What the feature does
 
@@ -74,17 +76,30 @@ Turning the feature off:
 
 | Part | Where |
 | --- | --- |
-| Report descriptor parser, decoder, key map, `SendInput` | `app/src/crates/hid-input`, `win-sys/src/input_inject.rs` |
+| Report descriptor parser, decoder, key map | `crates/profiles/hid-input` |
+| `SendInput` | `crates/profiles/input-helper/src/local.rs`, `win-sys/src/input_inject.rs` |
 | Shared engine: allow-list, counters, release of held keys | `bt-host/src/hid.rs` |
 | Classic HID host (BTstack `hid_host`) | `bt-host/src/hid.rs`, `btstack-sys/csrc/shim.c` |
 | LE host (HID over GATT) as an LE module | `bt-host/src/le/modules/hogp.rs` |
 | Pairing with a number shown | `bt-host/src/hid/pairing.rs`, `btstack-sys/csrc/shim.c` |
 | Keyboard lights | `hid-input/src/leds.rs`, `bt-host/src/hid.rs`, `hogp.rs` |
-| Guard against held keys | `win-sys/src/hid_guard.rs`, `crates/core/src/hid.rs` |
-| Where input goes (this process, the input helper, or counted only) | `hid-input/src/sink.rs`, `crates/input-helper`, `win-sys/src/input_desktop.rs` |
-| Setting, device list, confirmation, keeping the stack up | `crates/core/src/hid.rs` |
-| IPC (`hid.*`), settings rules | `crates/ipc/src/protocol.rs`, `core/src/state.rs` |
+| Guard against held keys | `input-helper/src/windows/guard.rs`, `win-sys/src/hid_guard.rs`, `crates/app/core/src/hid.rs` |
+| Where input goes (this process, the input helper, or counted only) | `hid-types/src/lib.rs`, `crates/profiles/input-helper`, `win-sys/src/input_desktop.rs` |
+| Magic Keyboard shown in Windows as a USB keyboard (separate switch, one model only, needs usbip-win2) | `hci-transport/src/usb_hid.rs`, `crates/app/core/src/hid.rs` |
+| Setting, device list, confirmation, keeping the stack up | `crates/app/core/src/hid.rs` |
+| IPC (`hid.*`), settings rules | `crates/platform/ipc/src/protocol.rs`, `core/src/state.rs` |
 | UI | `ui/src/screens/hid_host.rs`, `hid_enable_dialog.rs` |
+
+Only BTstack uses the files in `bt-host` and `btstack-sys`.
+BlueCaster's own Bluetooth stack has separate code for these parts:
+
+| Part | Where |
+| --- | --- |
+| Shared engine, pairing with a number shown | `bt-stack-host/src/hid/engine.rs` |
+| Classic HID host | `bt-engine/src/hid.rs`, `bt-stack-host/src/hid/classic.rs` |
+| LE host (HID over GATT) | `bt-stack-host/src/hid/hogp.rs` |
+| Waiting for LE devices, connecting and pairing them | `bt-stack-host/src/hid/le.rs` |
+| Keyboard lights | `bt-stack-host/src/hid/mod.rs` |
 
 The code follows these rules:
 
@@ -106,7 +121,7 @@ mice only. No LE Audio service, scan entry or UI state appears.
 
 Two checks keep a change from leaving the user without a working keyboard
 or mouse. The checks work like Windows' "Keep these display settings?" prompt
-(`crates/core/src/hid/check.rs`).
+(`crates/app/core/src/hid/check.rs`).
 
 ### What counts as delivered
 
@@ -115,7 +130,7 @@ Input counts as delivered only when both hold:
 - the input came from a report of that very device
 - the sink passed the input on for real
 
-Each sink says what that means in `InputSink::delivered` (`hid-input/src/sink.rs`):
+Each sink says what that means in `InputSink::delivered` (`hid-types/src/lib.rs`):
 
 | Sink | Delivered when |
 | --- | --- |
@@ -149,6 +164,15 @@ After `hid.add`, a device that was not on the list is unconfirmed. Adding a
 device again that is already on the list starts no check.
 
 #### Countdown
+
+```mermaid
+stateDiagram-v2
+    [*] --> Unconfirmed: hid.add
+    Unconfirmed --> Countdown: ready for input
+    Unconfirmed --> Removed: not ready<br>within 120 s
+    Countdown --> Confirmed: input from this<br>device delivered
+    Countdown --> Removed: 30 s without input,<br>or the device stays away
+```
 
 - The countdown of 30 seconds starts when the device is ready for input
   (`HidEvent::Ready`). Pairing with a number comes first.
@@ -266,12 +290,16 @@ buttons still held if the core exits or crashes.
 ## Testing
 
 ```
-pwsh ./build.ps1 -Decoder
-python tools/emu/run_test.py --hid
+cargo build --release -p bluecaster-core-exe -p bluecaster-emu -p bluecaster-emu-peer -p bluecaster-emu-test
+target/release/bluecaster-emu-test "hid/*"
 ```
 
+The two `-helper` cases need a debug build of `bluecaster-core`
+([test runner](emu-test-dev.md)).
+
 The emulator test never types into the PC: over `--hci-tcp`, BlueCaster
-only decodes and counts input.
+only decodes and counts input. This also applies when the settings turn
+keyboards and mice on.
 
 The 18 cases cover:
 
@@ -296,6 +324,10 @@ Four more cases test the check of a device being added, with a countdown of
 | `hid-confirm`, `hid-le-confirm` | types | keeps the device |
 | `hid-confirm-silent`, `hid-le-confirm-silent` | sends nothing | removes the device and closes its link after the countdown |
 
+To script your own test, use the [debug peer](debug-peer.md). The debug peer is a
+keyboard and mouse that you control with commands. It also checks that
+BlueCaster passes on exactly the input it was sent.
+
 Other tests:
 
 - `cargo test -p bluecaster-core-exe --test hid_guard` tests the guard without
@@ -306,10 +338,13 @@ Other tests:
 
 ## Known limitations
 
+- With BlueCaster's own Bluetooth stack, keyboards and mice have been tested
+  only in the emulator, never with a real adapter.
 - Address resolution by the adapter is untested.
   - The emulator does not resolve addresses, so the tests covered only the
     background scan.
   - With LE Audio on, BlueCaster uses only the background scan.
+  - BlueCaster's own Bluetooth stack always uses the background scan.
 - Untested, because the emulator test never touches the PC's input:
   - reading the lock keys from Windows
   - passing real input to Windows
@@ -366,20 +401,20 @@ UAC prompts and administrator windows.
 | --- | --- |
 | 1 | audio capture in a second process (the agent); done |
 | 2 | all user-session work through the agent; done |
-| 3 | service data, pipes and request rules, logs and test switches |
-| 4 | the service, the user's session, the input helper |
-| 5 | the service as an add-on under Program Files |
+| 3 | service data, pipes and request rules, logs and test switches; done |
+| 4 | the service, the user's session, the input helper; written, but the input helper has not been tested on a real desktop |
+| 5 | the service as an add-on under Program Files; written, but the update and removal have not been run |
 
 ### Stage 1: capture agent
 
-Stage 1 is done. With `--capture-agent`, a second process captures the audio
-and passes it to the core through shared memory (`crates/pcm-link`,
+With `--capture-agent`, a second process captures the audio
+and passes it to the core through shared memory (`crates/audio/pcm-link`,
 `audio-capture/src/remote.rs`, `win-sys/src/shm.rs`). This second process is
 the agent (`bluecaster-core.exe --agent`).
 
 ### Stage 2: session host
 
-The foundation of stage 2 is done too: `crates/session-host`.
+The code is in `crates/platform/session-host`.
 
 - With `--session-agent`, the core serves the agent pipe
   `\\.\pipe\bluecaster-agent-<user SID><instance>`. `--capture-agent` still works.
@@ -408,7 +443,7 @@ The facade:
 - Stage 3 checks the connecting agent in one place: `authorize` (hub.rs).
 - Stage 4 starts the agent in the user's session in one place: `launch_agent` (hub.rs).
 
-Stage 2 is done. Every group of user-session work goes through the facade:
+Every group of user-session work goes through the facade:
 
 | Group | What runs in the agent |
 | --- | --- |
@@ -448,12 +483,15 @@ device and a muted output.
 Not verified:
 
 - the real tray in the agent
-- real elevation through the agent
 - real default device, volume and mute changes through the agent
 - the headset microphone played into a real output
 
-The core and the agent still run as the same user. The installed app does not
-use the agent yet.
+Real elevation through the agent has worked since then: on 2026-12-21, the
+service assigned and restored an adapter after the user confirmed the Windows
+prompt.
+
+Without the service, the installed app does not use the agent. The core does
+the user-session work itself.
 
 ### Service data (stage 3)
 
@@ -466,7 +504,7 @@ core keeps all its data in that folder instead of the user's folder.
 - In service mode, the core encrypts the pairing keys for its own account
   (`dpapi::Scope::Service`).
 - The window keeps its log in the user's folder.
-- `crates/core/src/service_data.rs` lists where each file lives.
+- `crates/app/core/src/service_data.rs` lists where each file lives.
 
 #### Moving the user's data
 
@@ -500,8 +538,8 @@ Adding a request without a class breaks the build.
 | Class | Requests |
 | --- | --- |
 | Open | Streaming, scanning, profiles, ordinary settings, developer mode's codec and stream overrides (codec settings, LE Audio presets and stream parameters, crossfeed, TWS, Measure, Services), the Volume Mixer, turning this feature off, the code for turning it on (`hid.code`), Exit (`app.close`) |
-| Needs an administrator | Turning this feature on, adding or removing a keyboard or mouse, developer mode itself and its settings that reach past the stream (logging, vendor protocols, MediaTek commands, LE keys for Windows, Peripherals, pairing keys, chip tools, AFH, Windows sharing), raw adapter commands, driver changes, VB-CABLE setup, reading pairing keys, captures and bundles |
-| Refused | Quitting the core, and any file path from the client |
+| Needs an administrator | Turning this feature on, adding or removing a keyboard or mouse, developer mode itself and its settings that reach past the stream (logging, vendor protocols, MediaTek commands, LE keys for Windows, Peripherals, pairing keys, chip tools, AFH, Windows sharing), raw adapter commands, driver changes, VB-CABLE setup, reading pairing keys, captures and bundles, turning on the A2DP sink tool, pairing another PC for the PC audio link, adding more headphones to a stream, connecting to a network receiver |
+| Refused | Quitting the core, backing up, restoring or resetting the settings, and any file path from the client |
 
 When a request needs an administrator:
 
@@ -520,18 +558,31 @@ When a request needs an administrator:
   `--report`) work only in debug builds. A release build given a test switch
   exits with code 2.
 
-Not verified in stage 3:
-
-- a real elevated request and the Windows prompt
-- a core running as SYSTEM or as a service account
-- the real `%ProgramData%` folder
-
-The tests simulate an elevated client, which only the test build allows.
+The tests simulate an elevated client, which only the test build allows. On
+2026-12-20, the service ran as SYSTEM in the test VM with its data in the real
+`%ProgramData%` folder, and accepted requests from an elevated `--request`. The
+prompt for `--request` itself has no recorded test: the prompts confirmed on
+2026-12-21 were for the driver helper.
 
 ### The service and the user's session (stage 4)
 
 `bluecaster-core.exe --service` is the service's entry point. Windows'
 service control manager starts it.
+
+```mermaid
+flowchart LR
+    subgraph s0["Session 0"]
+        svc["bluecaster-core.exe<br>--service<br>(LocalSystem)"]
+    end
+    subgraph con["Console session"]
+        ui["bluecaster.exe<br>(the window)"]
+        agent["Agent<br>(as the user)"]
+        helper["Input helper<br>(as SYSTEM)"]
+    end
+    svc <-->|"bluecaster-service"| ui
+    svc <-->|"bluecaster-service-agent"| agent
+    svc <-->|"pipe with a<br>random name"| helper
+```
 
 - The service runs the headless core in service mode, with the data folder
   `%ProgramData%\BlueCaster` (`core/src/service_host.rs`, `win-sys/src/service.rs`).
@@ -582,12 +633,14 @@ service control manager starts it.
 - Run `cargo test -p bluecaster-core-exe --test service_session`.
 - A test file stands for the console's session (`BLUECASTER_TEST_SESSIONS`,
   debug builds only).
-- Never tested: the real service, the agent started with another token, and
-  the install commands.
+- In the test VM (2026-12-20 and 2026-12-21), the real service was installed with
+  `--service-setup install`, stopped, restarted and started with Windows. Its agent
+  captured system audio in the signed-in user's session.
+- Not tested: fast user switching, and sleep and resume in the service.
 
 ### What the user gets in service mode (stage 4)
 
-The signed-in user cannot open the service's folder. Service mode handles that as follows.
+The signed-in user cannot open the service's folder.
 
 #### Files the user asked for
 
@@ -628,7 +681,7 @@ through the agent (group `handover`, `core/src/handover.rs`).
 - The UI cannot read the core's `verbose.json` and `settings.json`.
 - While the UI is connected to the service, the UI's log level follows the
   snapshot's `verbose` and developer mode's `dev_log.always_verbose`
-  (`crates/ui-host/src/logging.rs`).
+  (`crates/app/ui-host/src/logging.rs`).
 
 #### Exit
 
@@ -754,7 +807,8 @@ keyboards and mice add the service.
   (`win-sys/src/service_files.rs`).
 - The path comes from the known-folder API, never from an environment variable.
 - The folder holds its own copies of `bluecaster-core.exe`,
-  `bluecaster-driver.exe` and `licenses\` (`SERVICE_PROGRAMS` and
+  `bluecaster-driver.exe` and `licenses\`. Builds that include the BlueCaster
+  driver's package also copy `driver\` (`SERVICE_PROGRAMS` and
   `SERVICE_DIRS` in `core/src/service_setup.rs`).
 - `bluecaster-core.exe` runs as the service, the agent, the input helper and
   the elevated helper.
@@ -766,7 +820,7 @@ keyboards and mice add the service.
 
 `bluecaster-core.exe --service-setup <install|update|remove> [--remove-data]`
 (`core/src/service_setup.rs`) runs elevated from the per-user folder. The
-window starts the tool (`crates/ui-host/src/service.rs`), so Windows shows its
+window starts the tool (`crates/app/ui-host/src/service.rs`), so Windows shows its
 own prompt.
 
 - **Install and update**: the tool copies the files from its own folder into
@@ -817,7 +871,7 @@ own prompt.
 The app and the service must be the same version.
 
 - The service's version is the file version of its core
-  (`ipc::service_state::service_state`).
+  (`service_trust::service_state`).
 - In the handshake, the service refuses a window of another version (`core/src/server.rs`):
   - `ipc.service_needs_update` when the service is older
   - `ipc.app_older_than_service` when the app is older
@@ -832,9 +886,9 @@ every app update the service needs an update too.
 #### What the trust checks compare
 
 For the real service, every check requires the service folder's core, never
-"the core beside me" (`ipc::service_state::expected_core`).
+"the core beside me" (`service_trust::expected_core`).
 
-- The window, the agent and the elevated helper check that (`ipc::service_state::check_service_pipe`):
+- The window, the agent and the elevated helper check that (`service_trust::check_service_pipe`):
   - the pipe's server is the process the service control manager runs
   - the process runs in session 0, registered with that program
   - SYSTEM or the Administrators own the pipe
@@ -850,7 +904,7 @@ For the real service, every check requires the service folder's core, never
 
 - While the service is not added, the window starts and uses the per-user core as before.
 - Once the service is added, the window uses only the service pipe and never
-  starts a core of its own beside the service (`crates/ui-host/src/connection.rs`).
+  starts a core of its own beside the service (`crates/app/ui-host/src/connection.rs`).
 - If the service is stopped or has another version, the window shows a status instead.
 - While the tool adds or removes the service, the window waits for the new
   core instead of closing when the old core sends Bye.
@@ -858,7 +912,7 @@ For the real service, every check requires the service folder's core, never
 #### Finding the window
 
 The agent finds the user's `bluecaster.exe` through the folder that Setup's
-uninstall entry names (`ipc::service_state::UNINSTALL_KEY`, `InstallLocation`,
+uninstall entry names (`service_trust::UNINSTALL_KEY`, `InstallLocation`,
 `session-host/src/host/shell.rs`).
 
 #### Setup
@@ -878,9 +932,9 @@ The service pipe, its access rules and the new errors are documented in
 
 #### Still to do
 
-1. Run the test plan below on a test PC. None of the service code has run
-   as a Windows service yet, and none of the set-up tool's privileged steps
-   have run.
+1. Run the test plan below on a test PC. So far, only `--service-setup install`
+   and the service itself have run, in the test VM and without Bluetooth
+   keyboards or mice.
 2. Test the input helper as SYSTEM on real hardware: the sign-in screen,
    the lock screen, a UAC prompt and fast user switching.
 3. Sign the releases. This needs a certificate that Windows trusts. Until
@@ -904,7 +958,7 @@ The service pipe, its access rules and the new errors are documented in
 ### Testing the service by hand
 
 {: .warning }
-None of these steps have been run yet. Use a test PC or a virtual machine
+This plan has not been run as a whole yet. Use a test PC or a virtual machine
 with a spare adapter, and keep a USB keyboard and mouse connected the whole
 time. On a virtual machine, take a snapshot first: restoring the snapshot
 is the quickest undo for every step.
@@ -915,7 +969,7 @@ build) copies without checking.
 
 #### Checking the state
 
-These commands show the service's state without changing it:
+Read-only commands:
 
 ```
 sc qc BlueCaster
@@ -946,8 +1000,7 @@ The user's own folder is not affected.
 
 ### Test plan
 
-This is the shortest sequence that covers everything not yet run. Each
-step says what to look at and how to undo it.
+The shortest sequence that covers the whole feature.
 
 {: .note }
 Step 9 needs two builds with different versions: install the older one in
@@ -959,9 +1012,11 @@ step 1, and run the newer one's setup in step 9. The version comes from
      reports that the service does not exist, and there is no
      `BlueCaster Service` folder.
    - Undo: uninstall.
-2. **Add the service.** Turn on developer mode. On **Developer**, in
-   **Bluetooth keyboards and mice**, click **Add** in the row **Also on the
-   sign-in screen and in administrator windows**, then confirm.
+2. **Add the service.** Turn on developer mode. Open **Tools > Choose
+   tools** and turn on **Peripherals** (code, both check boxes, the wait).
+   On **Tools > Peripherals**, in **Bluetooth keyboards and mice**, click
+   **Add** in the row **Also on the sign-in screen and in administrator
+   windows**, then confirm.
    - Look at:
      - exactly one UAC prompt, for `bluecaster-core.exe` from the per-user folder
      - afterwards the row shows **Added**
@@ -975,11 +1030,9 @@ step 1, and run the newer one's setup in step 9. The version comes from
      - the window reconnects, and the agent's tray icon appears
      - headphones still play
    - Undo: step 11.
-3. **Turn on keyboards and mice and add one.** Open **Tools > Choose
-   tools** and turn on **Peripherals** (code, both check boxes, the wait).
-   Then turn on keyboards and mice on **Tools > Peripherals** (one UAC
-   prompt, no further confirmation). Add a Bluetooth
-   keyboard and a mouse. Type in Notepad.
+3. **Turn on keyboards and mice and add one.** Turn on keyboards and mice on
+   **Tools > Peripherals** (one UAC prompt, no further confirmation). Add a
+   Bluetooth keyboard and a mouse. Type in Notepad.
    - Look at: the text appears in Notepad, and the mouse moves the pointer.
    - Undo: turn the feature off.
 4. **Administrator window and UAC prompt.** Open an elevated Command
@@ -1064,7 +1117,6 @@ step 1, and run the newer one's setup in step 9. The version comes from
 
 {: .warning }
 Ctrl+Alt+Del from a Bluetooth keyboard works only if a Windows policy lets
-services send it, and BlueCaster never changes that policy. The policy's
-value name and numbers in `win-sys/src/input_desktop.rs` and in "The input
-helper" are unverified. Check them against Microsoft's documentation before
-relying on them.
+services send it, and BlueCaster never changes that policy. The value name and
+numbers in `win-sys/src/input_desktop.rs` match Windows' own policy template
+(`WinLogon.admx`): 0 none, 1 services, 2 Ease of Access apps, 3 both.

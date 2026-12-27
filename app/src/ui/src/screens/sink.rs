@@ -1,4 +1,4 @@
-//! Developer > Tools > A2DP sink: the PC as a Bluetooth speaker for a phone
+//! Tools > A2DP sink: the PC as a Bluetooth speaker for a phone
 //! or another PC (sink.start / sink.stop; the core's crate::sink). One
 //! switch turns it on, the output it plays to, what is connected and the
 //! stream's figures (Snapshot.sink, about once a second while on). While a
@@ -293,7 +293,8 @@ mod tests {
         h.on(cx, w, |_, cx| sink.update(cx, |s, cx| s.switch(true, cx)));
         h.settle(cx);
         let sent = |h: &Harness| h.calls("sink.start").last().unwrap()["codecs"].clone();
-        let default = json!(["sbc", "aac", "aptx", "aptxhd", "aptxll", "faststream", "opus05", "ssc"]);
+        let default =
+            json!(["sbc", "aac", "aptx", "aptxhd", "aptxll", "faststream", "opus05", "ssc", "ldac", "lhdcv5"]);
         assert_eq!(sent(&h), default);
         // Opus added, SBC cannot be taken out
         h.on(cx, w, |_, cx| {
@@ -305,7 +306,10 @@ mod tests {
         });
         h.on(cx, w, |_, cx| sink.update(cx, |s, cx| s.switch(true, cx)));
         h.settle(cx);
-        assert_eq!(sent(&h), json!(["sbc", "aac", "aptx", "aptxhd", "aptxll", "faststream", "opus", "opus05"]));
+        assert_eq!(
+            sent(&h),
+            json!(["sbc", "aac", "aptx", "aptxhd", "aptxll", "faststream", "opus", "opus05", "ldac", "lhdcv5"])
+        );
         // On: the screen shows what the running tool offers
         h.edit(cx, |s| {
             s["sink"] = json!({"visible": true, "connected": false, "streaming": false, "packets": 0, "lost": 0,

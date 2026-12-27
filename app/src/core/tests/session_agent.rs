@@ -4,6 +4,8 @@
 //! Each test uses its own instance (BLUECASTER_INSTANCE), so its own pipe.
 //! Only processes these tests start are ended.
 
+#![cfg(windows)]
+
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -166,8 +168,13 @@ fn the_core_starts_its_agent_and_a_new_one_after_a_kill() {
     let host = RemoteHost::new(hub.clone());
     let info = hub.wait_agent(WAIT).expect("the hub starts an agent");
     // Two captures at once: the stream's and a microphone uplink's
-    let opts =
-        |rate| CaptureOptions { preferred_rate: Some(rate), fill_silence: false, raw: false, silence_behind: false };
+    let opts = |rate| CaptureOptions {
+        preferred_rate: Some(rate),
+        fill_silence: false,
+        raw: false,
+        silence_behind: false,
+        low_latency: false,
+    };
     let music = host.open_capture(&Source::TestTone, &opts(48_000)).unwrap();
     let voice = host.open_capture(&Source::TestTone, &opts(16_000)).unwrap();
     let (m, v) = (Arc::new(Mutex::new(Counted::default())), Arc::new(Mutex::new(Counted::default())));

@@ -497,9 +497,18 @@ impl Render for VolumeControl {
                     .disabled(disabled)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx))),
             )
-            .child(div().flex_1().min_w_0().child(Slider::new(&self.slider).disabled(disabled).accessibility_label(
-                if disabled { format!("{}: {}", t("volume.label"), t("ui.volume.unknown")) } else { t("volume.label") },
-            )))
+            .child({
+                let slider = self.slider.clone();
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .on_scroll(move |ev, window, cx| ui::wheel::scroll_slider(&slider, disabled, ev, window, cx))
+                    .child(Slider::new(&self.slider).disabled(disabled).accessibility_label(if disabled {
+                        format!("{}: {}", t("volume.label"), t("ui.volume.unknown"))
+                    } else {
+                        t("volume.label")
+                    }))
+            })
             .child(div().min_w(px(48.)).text_right().text_color(p.text).child(if disabled {
                 "–".to_owned()
             } else {
@@ -1040,8 +1049,12 @@ pub fn quality_now(cx: &App) -> Option<LinkQuality> {
 /// Four bars and the quality's label; draw it from a view that redraws on
 /// [`CoreEvent::Link`] ([`QualityIndicator`] does)
 pub fn quality_indicator(cx: &App) -> AnyElement {
+    quality_bars("quality", quality_now(cx), cx)
+}
+
+/// Four bars and the label of a link quality (`q`: none known)
+pub fn quality_bars(id: &'static str, q: Option<LinkQuality>, cx: &App) -> AnyElement {
     let p = *cx.palette();
-    let q = quality_now(cx);
     let label = quality_label(q.as_ref());
     let (st, st_text) = match q.as_ref().map(|q| q.status) {
         Some(QualityStatus::Good) => (p.good, p.good_text),
@@ -1051,7 +1064,7 @@ pub fn quality_indicator(cx: &App) -> AnyElement {
     };
     let level = q.as_ref().map_or(0, |q| q.level);
     div()
-        .id("quality")
+        .id(id)
         .flex()
         .items_center()
         .gap(theme::S2)
@@ -1456,7 +1469,6 @@ pub fn error_panel(
             let (m, c) = (message_c.clone(), code.clone());
             ui::button(SharedString::from(format!("{id}-copy")), t("ui.error.copy"), ButtonKind::Subtle)
                 .icon(icon(IconName::Copy))
-                .tooltip(t("ui.error.copy_hint"))
                 .on_click(move |_, _, cx| copy_error(&m, c.as_deref(), cx))
         })
         .when(is_app_fault(&message.key, code.as_deref()), |d| {
@@ -1464,7 +1476,6 @@ pub fn error_panel(
             d.child(
                 ui::button(SharedString::from(format!("{id}-report")), t("ui.diag.report_github"), ButtonKind::Subtle)
                     .icon(icon(IconName::Open))
-                    .tooltip(t("ui.error.report_hint"))
                     .on_click(move |_, _, cx| report_error(&m, c.as_deref(), cx)),
             )
         });
@@ -1658,7 +1669,8 @@ fn winusb_go(a: AdapterInfo, mode: WinusbMode, on_close: OnWinusbClose, cx: &mut
 /// Opens the firmware folder (the shell creates it if it is not there yet)
 pub fn open_firmware_folder(cx: &mut App) {
     let Some(snap) = snap(cx) else { return };
-    host::open_folder(&format!("{}\\firmware", snap.config_dir), cx);
+    let folder = std::path::Path::new(&snap.config_dir).join("firmware");
+    host::open_folder(&folder.display().to_string(), cx);
 }
 
 /// The button that opens the firmware folder. None while the core runs as

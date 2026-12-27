@@ -14,6 +14,7 @@ use ui_host::update::Phase;
 
 use crate::app::{self, NoticeKind};
 use crate::core::{ConnStatus, Transport};
+use crate::offers::Offers;
 
 /// The UI's own version
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -108,6 +109,7 @@ struct Globals {
     state: Entity<HostState>,
     /// None with the demo core: nothing to update, no service to set up
     host: Option<Arc<ui_host::Host>>,
+    offers: Offers,
 }
 impl Global for Globals {}
 
@@ -117,7 +119,20 @@ pub fn init(host: Option<Arc<ui_host::Host>>, cx: &mut App) {
         None => UpdatePhase::Unavailable { reason: UpdateUnavailable::Portable },
     };
     let state = cx.new(|_| HostState { update });
-    cx.set_global(Globals { state, host });
+    // The tests see one system's screens wherever they run
+    let offers = if cfg!(test) { Offers::WINDOWS } else { crate::system::OFFERS };
+    cx.set_global(Globals { state, host, offers });
+}
+
+/// What this system has of the things a screen can offer
+pub fn offers(cx: &App) -> Offers {
+    cx.global::<Globals>().offers
+}
+
+/// The screens as on a system with only `offers`
+#[cfg(test)]
+pub fn set_offers(offers: Offers, cx: &mut App) {
+    cx.global_mut::<Globals>().offers = offers;
 }
 
 pub fn state(cx: &App) -> Entity<HostState> {
@@ -199,7 +214,7 @@ impl Transport for Connection {
 /// The windows have the Mica backdrop (Windows 11); also what Quick
 /// Settings need
 pub fn mica() -> bool {
-    crate::windows::mica_supported()
+    crate::system::mica_supported()
 }
 
 /// The licence texts shipped with the app (None in a development build)
@@ -253,32 +268,40 @@ pub fn reveal_path(path: &str, cx: &mut App) {
     on_shell_thread(move || ui_host::shell::reveal_path(Path::new(&path)), cx);
 }
 
-/// Saves `text` to a .txt file picked in the Save As dialog, `name`
+/// Saves `text` to a .txt file picked in the Save dialog, `name`
 /// suggested -> false when cancelled; the error's text when it failed
 pub fn save_text_file(name: &str, text: String, cx: &App) -> Task<Result<bool, String>> {
-    let rx = ui_host::shell::save_text_file(crate::windows::main_hwnd(cx), name.to_owned(), text);
-    cx.background_spawn(async move { rx.await.unwrap_or_else(|_| Err("the dialog did not open".into())) })
+    if let Err(e) = ui_host::shell::check_save(name, &text) {
+        return Task::ready(Err(e));
+    }
+    let pick = crate::system::pick_save_path(name, "txt", cx);
+    cx.background_spawn(async move {
+        let Some(path) = pick.await? else { return Ok(false) };
+        ui_host::shell::write_text(&path, &text).map(|()| true)
+    })
 }
 
 /// Reads a .txt file picked in the Open dialog -> its text, None when
 /// cancelled; the error's text when it failed
 pub fn open_text_file(cx: &App) -> Task<Result<Option<String>, String>> {
-    let rx = ui_host::shell::open_text_file(crate::windows::main_hwnd(cx));
-    cx.background_spawn(async move { rx.await.unwrap_or_else(|_| Err("the dialog did not open".into())) })
+    let pick = crate::system::pick_open_path("txt", cx);
+    cx.background_spawn(async move {
+        let Some(path) = pick.await? else { return Ok(None) };
+        ui_host::shell::read_text(&path).map(Some)
+    })
 }
 
-/// Asks where a settings backup goes (Save As, `name` suggested) -> the
-/// path, None when cancelled; the error's text when the dialog failed
+/// Asks where a settings backup goes (the Save dialog, `name` suggested)
+/// -> the path, None when cancelled; the error's text when the dialog
+/// failed
 pub fn pick_backup_save_path(name: &str, cx: &App) -> Task<Result<Option<PathBuf>, String>> {
-    let rx = ui_host::shell::pick_save_path(crate::windows::main_hwnd(cx), name.to_owned(), "zip");
-    cx.background_spawn(async move { rx.await.unwrap_or_else(|_| Err("the dialog did not open".into())) })
+    crate::system::pick_save_path(name, "zip", cx)
 }
 
-/// Asks for a settings backup to restore (Open, .zip files) -> its path,
+/// Asks for a settings backup to restore (the Open dialog) -> its path,
 /// None when cancelled
 pub fn pick_backup_open_path(cx: &App) -> Task<Result<Option<PathBuf>, String>> {
-    let rx = ui_host::shell::pick_open_path(crate::windows::main_hwnd(cx), "zip");
-    cx.background_spawn(async move { rx.await.unwrap_or_else(|_| Err("the dialog did not open".into())) })
+    crate::system::pick_open_path("zip", cx)
 }
 
 /// Puts `text` on the clipboard

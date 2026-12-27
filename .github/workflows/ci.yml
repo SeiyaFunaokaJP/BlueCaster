@@ -1,11 +1,13 @@
 # BlueCaster: checks on every pull request and push, the emulator end-to-end
-# test on pushes to develop-v2.x, develop-v3.x and main, nightly and on demand.
+# test on pushes to develop-v2.x, develop-v3.x and main, nightly and on demand,
+# and a short emulator set on pull requests.
 name: ci
 
 on:
   pull_request:
     paths:
       - "app/**"
+      - "crates/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "deny.toml"
@@ -13,13 +15,19 @@ on:
       - "extern/**"
       - "compat/**"
       - "tools/emu/**"
+      - "tools/bt-virtual-controller/**"
+      - "tools/bluecaster-emu*/**"
+      - "tools/bluecaster-lea-probe/**"
+      - "tools/bluecaster-sink/**"
       - "tools/a2dp_decode/**"
       - "tools/check_lang.py"
+      - "tools/check_layers.py"
       - ".github/workflows/ci.yml"
   push:
     branches: [develop-v2.x, develop-v3.x, main]
     paths:
       - "app/**"
+      - "crates/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "deny.toml"
@@ -27,8 +35,13 @@ on:
       - "extern/**"
       - "compat/**"
       - "tools/emu/**"
+      - "tools/bt-virtual-controller/**"
+      - "tools/bluecaster-emu*/**"
+      - "tools/bluecaster-lea-probe/**"
+      - "tools/bluecaster-sink/**"
       - "tools/a2dp_decode/**"
       - "tools/check_lang.py"
+      - "tools/check_layers.py"
       - ".github/workflows/ci.yml"
   schedule:
     - cron: "0 18 * * *" # 03:00 JST
@@ -73,7 +86,7 @@ jobs:
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-nextest
       - name: Unit tests
@@ -89,20 +102,20 @@ jobs:
       - name: No unsafe outside the FFI crates
         shell: pwsh
         run: |
-          # nusb: vendored 0.2.8 (third-party USB crate, one accessor added)
+          # nusb: vendored 0.2.8 (third-party USB crate, BlueCaster's changes in its SOURCE.txt)
           # gpui-pre-windows: vendored 0.3.14 (GPUI's Windows backend, resize on restore)
           # accesskit-windows: vendored 0.34.0 (UI Automation provider, catches panics)
-          $allowed = 'btstack-sys','ldac-sys','openaptx-sys','fdkaac-sys','lhdcv5-sys','opus-sys','ssc-sys','lc3-sys','win-sys','nusb','gpui-pre-windows','accesskit-windows'
-          # a counting GlobalAlloc (unsafe impl by definition) in a test
-          $allowedFiles = 'crates/pipeline/tests/le_no_alloc.rs'
-          $src = (Resolve-Path app/src).Path
-          $bad = Get-ChildItem $src -Recurse -Filter *.rs |
+          $allowed = 'btstack-sys','ldac-sys','ldacdec-sys','openaptx-sys','fdkaac-sys','lhdcv5-sys','lhdcv5-dec-sys','opus-sys','ssc-sys','lc3-sys','sbc-voice-sys','win-sys','mac-sys','linux-sys','hci-socket-sys','nusb','gpui-pre-windows','accesskit-windows'
+          # a counting GlobalAlloc (unsafe impl by definition) in four tests
+          $allowedFiles = 'crates/processing/pipeline/tests/le_no_alloc.rs','crates/processing/pipeline/tests/a2dp_no_alloc.rs','crates/processing/multi-output/tests/fanout_no_alloc.rs','crates/processing/spatial-matrix/tests/mixer_no_alloc.rs'
+          $repo = (Resolve-Path .).Path
+          $bad = Get-ChildItem crates, app/src -Recurse -Filter *.rs |
             Where-Object { $_.FullName -notmatch '\\target\\' } |
-            Where-Object { $allowedFiles -notcontains ([IO.Path]::GetRelativePath($src, $_.FullName) -replace '\\', '/') } |
+            Where-Object { $allowedFiles -notcontains ([IO.Path]::GetRelativePath($repo, $_.FullName) -replace '\\', '/') } |
             Where-Object {
-              # app/src/crates/<crate>/... or app/src/<core|driver|ui>/...
-              $parts = [IO.Path]::GetRelativePath($src, $_.FullName) -split '[\\/]'
-              $crate = if ($parts[0] -eq 'crates') { $parts[1] } else { $parts[0] }
+              # crates/<layer>/<crate>/... or app/src/<core|driver|ui>/...
+              $parts = [IO.Path]::GetRelativePath($repo, $_.FullName) -split '[\\/]'
+              $crate = $parts[2]
               $allowed -notcontains $crate
             } |
             Select-String -Pattern '\bunsafe\s*(\{|fn|impl|extern)' -List
@@ -120,14 +133,51 @@ jobs:
 
   advisories:
     # A new RustSec advisory would fail a pull request or push that has
-    # nothing to do with it: checked nightly and on demand instead
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # nothing to do with it: checked nightly and on demand, and on a pull
+    # request only when it changes the dependencies, so that an advisory it
+    # brings in shows before the merge
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A pull request is checked out as its merge into the base branch:
+          # the first parent is the base, the difference is the request
+          fetch-depth: 2
+      - name: Does the pull request change the dependencies?
+        id: scope
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "main=true" >> "$GITHUB_OUTPUT"
+            echo "drivers=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          if echo "$changed" | grep -qE '(^|/)(Cargo\.toml|Cargo\.lock|deny\.toml)$'; then
+            echo "main=true" >> "$GITHUB_OUTPUT"
+            echo "The dependencies change: advisories checked"
+          else
+            echo "main=false" >> "$GITHUB_OUTPUT"
+            echo "No manifest, lock file or deny.toml changes: nothing to check"
+          fi
+          echo "drivers=false" >> "$GITHUB_OUTPUT"
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        if: ${{ steps.scope.outputs.main == 'true' }}
         with:
           manifest-path: Cargo.toml
+          command: check advisories
+      # The kernel drivers' own workspaces (driver.yml checks their licences).
+      # Their files start no run of this workflow: nightly and on demand only
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        if: ${{ !cancelled() && steps.scope.outputs.drivers == 'true' }}
+        with:
+          manifest-path: drivers/bluecaster-usb/Cargo.toml
+          command: check advisories
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        if: ${{ !cancelled() && steps.scope.outputs.drivers == 'true' }}
+        with:
+          manifest-path: drivers/bluecaster-audio/Cargo.toml
           command: check advisories
 
   # The window (app/src/ui, GPUI) and its crates ui-model and ui-host are
@@ -138,6 +188,155 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 tools/check_lang.py
+
+  # Which crates may use which, and which may call Windows
+  # (docs/architecture.md, Crate Structure). Reads the manifests only
+  layers:
+    name: Layers
+    runs-on: ubuntu-latest
+    env:
+      # The runner's own Rust: nothing is built, so the version of
+      # rust-toolchain.toml need not be installed
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 tools/check_layers.py
+
+  # Everything but the Windows-only packages, then the core program itself:
+  # one stream from its command line to the emulated headphones
+  linux:
+    name: Check (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      NOT_ON_LINUX: >-
+        --exclude win-sys --exclude btstack-sys --exclude bt-host
+        --exclude bluecaster-driver --exclude bluecaster-ui
+        --exclude ui-host --exclude sign-update
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - name: Rust
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Tags of extern/opus
+        run: git -C extern/opus fetch --depth 1 --tags origin
+      - name: PipeWire
+        # The library to build with (its crate also needs libclang), and the
+        # daemons for the tests that capture sound
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libpipewire-0.3-dev libclang-dev pipewire pipewire-bin wireplumber \
+            dbus-daemon dbus-session-bus-common
+      - name: Clippy
+        # bt-store without its tests: they encrypt with Windows' own API
+        run: |
+          cargo clippy --workspace $NOT_ON_LINUX --exclude bt-store --all-targets --locked -- -D warnings
+          cargo clippy -p bt-store --locked -- -D warnings
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-nextest
+      - name: Unit tests
+        timeout-minutes: 20
+        run: cargo nextest run --workspace $NOT_ON_LINUX --exclude bt-store --locked --profile ci
+      - name: Audio capture (PipeWire)
+        # In a session of their own; the tests share its default device
+        timeout-minutes: 10
+        run: |
+          cargo build --release --locked -p bluecaster-emu-test
+          target/release/bluecaster-emu-pipewire \
+            cargo test --locked -p audio-capture --test pipewire -- --test-threads 1
+      - name: bluecaster_decode (decoder tool)
+        run: |
+          cmake -S tools/a2dp_decode -B build/a2dp_decode -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/a2dp_decode --parallel
+      - name: bluecaster-core
+        run: cargo build --release --locked -p bluecaster-core-exe
+      - name: bluecaster-emu-test codecs
+        # Emulated headphones. The last two capture what another program plays
+        # in a PipeWire session of the test's own
+        run: |
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-test
+          target/release/bluecaster-emu-test codecs/sbc codecs/aac codecs/sbc-system-sound codecs/sbc-own-device \
+            --decoder build/a2dp_decode/bluecaster_decode --out emu-out-codecs
+      - name: bluecaster-emu-test b2b, receiver, le-probe
+        # Two copies of the core on the virtual adapters, the measuring
+        # receiver, which decodes what it has a library for, and the LE Audio
+        # probe
+        if: ${{ !cancelled() }}
+        run: |
+          sudo apt-get install -y libsbc1 libfreeaptx0 libopus0
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-sink -p bluecaster-lea-probe -p bluecaster-emu-test
+          target/release/bluecaster-emu-test "b2b/*" "receiver/*" "le-probe/*" --out emu-out-b2b
+      # The emulated Share with Windows exists in debug builds only. The unit
+      # tests left most of this one behind
+      - name: bluecaster-core (debug)
+        run: cargo build --locked -p bluecaster-core-exe
+      - name: bluecaster-emu-test peer (Share with Windows)
+        # Emulated devices and the stand-in for Windows
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-peer -p bluecaster-emu-test
+          target/release/bluecaster-emu-test "peer/*" \
+            --bluecaster target/debug/bluecaster-core --out emu-out-peer
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: emu-out-linux
+          path: emu-out-*
+
+  # A few cases on every pull request, so a change that breaks the basic
+  # stream, the session agent or the voice link fails at the PR, not after
+  # the merge. The full set runs in the next job
+  emulator-pr:
+    name: Emulator short set
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+      - name: Rust
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # The cache the full job saves after a merge; a PR only reads it
+          shared-key: emulator
+          add-job-id-key: false
+          save-if: false
+      - name: bluecaster_decode (decoder tool)
+        run: |
+          cmake -S tools/a2dp_decode -B build/a2dp_decode -A x64
+          cmake --build build/a2dp_decode --config Release
+      - name: bluecaster-core.exe
+        run: cargo build --release --locked -p bluecaster-core-exe
+      - name: bluecaster-emu-test codecs, voice
+        # Emulated headphones, with their microphone in the voice cases
+        run: |
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-test
+          target/release/bluecaster-emu-test.exe codecs/sbc codecs/aac codecs/sbc-agent codecs/sbc-agent-killed voice/msbc voice/cvsd-agent-killed voice/msbc-agent --jobs 4 --decoder build/a2dp_decode/Release/bluecaster_decode.exe --out emu-out
+      - name: bluecaster-emu-test b2b
+        # Two copies of the core on the virtual adapters
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-test
+          target/release/bluecaster-emu-test.exe "b2b/*" --out emu-out-b2b
+      - name: bluecaster-emu-test hid, peer
+        # Emulated keyboards, mice and file transfer. Cases that need a debug build of the core skip themselves
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-peer -p bluecaster-emu-test
+          target/release/bluecaster-emu-test.exe "hid/*" "peer/*" --out emu-out-hid
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: emu-out
+          path: |
+            emu-out
+            emu-out-*
 
   emulator:
     name: Emulator end to end
@@ -151,11 +350,10 @@ jobs:
       - name: Rust
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
-      - name: Bumble environment
-        run: python tools/emu/setup_env.py
+          # Also read by the short set on pull requests
+          shared-key: emulator
+          add-job-id-key: false
       - name: bluecaster_decode (decoder tool)
         run: |
           cmake -S tools/a2dp_decode -B build/a2dp_decode -A x64
@@ -166,51 +364,36 @@ jobs:
       # that fails runs once more on its own at the end; one that then
       # passes is listed as "Passed only when run again" and does not fail
       # the step
-      - name: run_test.py
-        run: >
-          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --jobs 4
-          --bluecaster target/release/bluecaster-core.exe
-          --decoder build/a2dp_decode/Release/bluecaster_decode.exe
-          --out emu-out
-      # The other suites also run when an earlier one failed
-      - name: run_test.py --le-audio
-        if: ${{ !cancelled() }}
-        run: >
-          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --le-audio --jobs 4
-          --bluecaster target/release/bluecaster-core.exe
-          --decoder build/a2dp_decode/Release/bluecaster_decode.exe
-          --out emu-out-le
-      # Auracast: the broadcast layouts against one sink per broadcast
-      - name: run_test.py --auracast
-        if: ${{ !cancelled() }}
-        run: >
-          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --auracast --jobs 4
-          --bluecaster target/release/bluecaster-core.exe
-          --out emu-out-auracast
-      - name: run_test.py --link
-        if: ${{ !cancelled() }}
-        run: >
-          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --link --jobs 4
-          --bluecaster target/release/bluecaster-core.exe
-          --out emu-out-link
-      - name: run_test.py --voice
-        if: ${{ !cancelled() }}
-        run: >
-          tools/emu/.venv/Scripts/python.exe tools/emu/run_test.py --voice --jobs 4
-          --bluecaster target/release/bluecaster-core.exe
-          --decoder build/a2dp_decode/Release/bluecaster_decode.exe
-          --out emu-out-voice
-      - name: run_test.py --scan --le-pairing --asha
-        if: ${{ !cancelled() }}
-        shell: pwsh
+      - name: bluecaster-emu-test codecs
+        # Emulated headphones
         run: |
-          $py = 'tools/emu/.venv/Scripts/python.exe'
-          $failed = 0
-          foreach ($suite in 'scan', 'le-pairing', 'asha') {
-            & $py tools/emu/run_test.py "--$suite" --jobs 4 --bluecaster target/release/bluecaster-core.exe --out "emu-out-$suite"
-            if ($LASTEXITCODE -ne 0) { $failed++ }
-          }
-          exit $failed
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-test
+          target/release/bluecaster-emu-test.exe "codecs/*" --jobs 4 --decoder build/a2dp_decode/Release/bluecaster_decode.exe --out emu-out
+      # The other suites also run when an earlier one failed.
+      # The A2DP sink tool (with its child process on a second controller)
+      # and more headphones at once start further stacks and paths
+      - name: bluecaster-emu-test link, scan, multi, sink, receiver, voice, b2b
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-broadcast-sink -p bluecaster-sink -p bluecaster-emu-test
+          target/release/bluecaster-emu-test.exe "link/*" "scan/*" "multi/*" "sink/*" "receiver/*" "voice/*" "b2b/*" --jobs 4 --decoder build/a2dp_decode/Release/bluecaster_decode.exe --out emu-out-rust
+      - name: bluecaster-emu-test le-audio, le-probe, auracast, le-pairing, asha
+        # LE Audio headphones, the probe, broadcasts, pairing over LE and hearing aids
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-hearing-aid -p bluecaster-emu-le-headset -p bluecaster-emu-broadcast-sink -p bluecaster-lea-probe -p bluecaster-emu-test
+          target/release/bluecaster-emu-test.exe "le-audio/*" "le-probe/*" "auracast/*" "le-pairing/*" "asha/*" --jobs 4 --decoder build/a2dp_decode/Release/bluecaster_decode.exe --out emu-out-low-energy
+      - name: bluecaster-emu-test hid, peer, stack
+        # Keyboards, mice, file transfer and Share with Windows, on a debug build
+        # of the core (the stand-in for Windows exists only there), and
+        # BlueCaster's own Bluetooth stack
+        if: ${{ !cancelled() }}
+        run: |
+          cargo build --release --locked -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-peer -p bluecaster-emu-test
+          cargo build --release --locked -p bt-stack-host --example host_smoke
+          cargo build --locked -p bluecaster-core-exe
+          target/release/bluecaster-emu-test.exe "hid/*" "peer/*" --bluecaster target/debug/bluecaster-core.exe --out emu-out-devices
+          target/release/bluecaster-emu-test.exe "stack/*" --decoder build/a2dp_decode/Release/bluecaster_decode.exe --out emu-out-stack
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

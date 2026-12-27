@@ -1,0 +1,28 @@
+[package]
+name = "bluecaster-emu-host"
+description = "A small Bluetooth host for BlueCaster's emulated devices: written from the specifications, sharing no code with the stacks it is tested against"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# None of BlueCaster's crates: a mistake they shared would never show. The
+# cryptography is not BlueCaster's either
+[dependencies]
+aes.workspace = true
+cmac.workspace = true
+getrandom.workspace = true
+p256.workspace = true
+serde_json.workspace = true
+
+# The way to an adapter through Linux' own driver: system calls, no Bluetooth
+[target.'cfg(target_os = "linux")'.dependencies]
+hci-socket-sys.workspace = true
+rustix = { version = "1", features = ["event", "pipe"] }
+
+[dev-dependencies]
+# The tests put two hosts on its link, without sockets or threads
+bt-virtual-controller.workspace = true
+
+[lints]
+workspace = true

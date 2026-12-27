@@ -1,6 +1,6 @@
 # Third-Party Licenses
 
-This document lists all third-party components in BlueCaster 2.x,
+This document lists all third-party components in BlueCaster,
 along with their license information and compliance obligations.
 
 > **Important — non-commercial use only for the binaries**
@@ -20,25 +20,27 @@ repository. The Rust crates are pinned in `Cargo.lock`.
 | Component | Pinned version | License (SPDX) | Copyright | Usage | In |
 |-----------|----------------|----------------|-----------|-------|----|
 | libldac (AOSP) | `android-15.0.0_r36-4-geeee1a3` (commit `eeee1a3`) | Apache-2.0 | Sony Corporation | LDAC audio encoding | `bluecaster-core.exe` |
+| libldacdec | commit `7f3bd6c` | MIT | Dirk Helbig (hegdi) | LDAC decoding for the A2DP sink tool (developer mode), §28 | `bluecaster-core.exe` |
 | libopenaptx | 0.2.0 (tag `0.2.0`, commit `2459ed4`) | LGPL-2.1-or-later | Aurelien Jacobs, Pali Rohár | aptX / aptX HD / aptX LL audio encoding, and decoding for the A2DP sink tool (developer mode; also in `bluecaster_decode`, §14) | `bluecaster-core.exe` |
 | fdk-aac | `v3.0.0` (commit `a68a51a`) | FDK-AAC | Fraunhofer-Gesellschaft | AAC-LC audio encoding, and decoding for the A2DP sink tool (developer mode; also in `bluecaster_decode`, §14) | `bluecaster-core.exe` |
 | BTstack | `v1.8.3-39-g9edb5d82e` (master, commit `9edb5d82e`) | LicenseRef-BTstack (BSD-3-Clause-style **with a non-commercial clause**) | BlueKitchen GmbH; Matthias Ringwald | User-mode Bluetooth stack | `bluecaster-core.exe` |
-| Bluedroid SBC encoder, ported to Rust | ported from BTstack `9edb5d82e` (`3rd-party/bluedroid/encoder/`) | Apache-2.0 | Broadcom Corporation | SBC audio encoding (`app/src/crates/codec/src/sbc/`) | `bluecaster-core.exe` |
+| Bluedroid SBC encoder, ported to Rust | ported from BTstack `9edb5d82e` (`3rd-party/bluedroid/encoder/`) | Apache-2.0 | Broadcom Corporation | SBC audio encoding (`crates/codecs/codec-sbc/src/`, `crates/codecs/a2dp-caps/src/sbc.rs`) | `bluecaster-core.exe` |
 | Bluedroid SBC encoder and decoder (C, bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/bluedroid/`) | Apache-2.0 | Broadcom Corporation; The Android Open Source Project; Open Interface North America, Inc. | mSBC voice codec of the headset microphone, §5 | `bluecaster-core.exe` |
 | rijndael (bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/rijndael/`) | Public domain | Philip J. Erdelsky | AES (used by BTstack) | `bluecaster-core.exe` |
 | tinydir (bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/tinydir/`) | BSD-2-Clause | tinydir authors | Directory listing in BTstack's Broadcom chipset driver | `bluecaster-core.exe` |
 | liblc3 (lc3-google, bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/lc3-google/`) | Apache-2.0 | Google LLC | LC3 encoding for the experimental LE Audio support (decoding in `bluecaster_decode`, §14), §17 | `bluecaster-core.exe` |
 | micro-ecc (bundled in BTstack) | as in BTstack `9edb5d82e` (`3rd-party/micro-ecc/`) | BSD-2-Clause | Kenneth MacKay | P-256 for LE Secure Connections (experimental LE Audio), §18 | `bluecaster-core.exe` |
 | LHDC-V5-Encoder (C port of the AOSP LHDC V5 encoder) | commit `3f9d198` | Apache-2.0; `src/lhdcv5_fft.c` BSD-3-Clause | The Android Open Source Project; Mark Borgerding (KISS FFT) | LHDC V5 audio encoding, §8 | `bluecaster-core.exe` |
+| LHDC-V5-Decoder (LHDC V5 decoder) | commit `cf857ce` | Apache-2.0 | Ngoc Viet Ho (WillyBilly06) | LHDC V5 decoding for the A2DP sink tool (developer mode), §29 | `bluecaster-core.exe` |
 | libopus | 1.6.1 (tag `v1.6.1`, commit `22244de`) | BSD-3-Clause | Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon | Opus audio encoding, and decoding for the A2DP sink tool (developer mode; also in `bluecaster_decode`, §14), §16 | `bluecaster-core.exe` |
-| SSC encoder (samsung-ssc-encoder) | commit `94f1896` | BSD-3-Clause | William Ho; Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo (parts from libopus 1.1) | SSC (Samsung Scalable / Seamless Codec) audio encoding, developer mode only, and decoding for the A2DP sink tool (developer mode; also in `bluecaster_decode`, §14), §24 | `bluecaster-core.exe` |
-| aptx-adaptive (AKS-Logic/aptx-adaptive-linux, vendored) | upstream commit `25099004b2d3` (2026-10-22), crate 0.1.0 | MIT | Prateek Mittal (AKS-Logic) | aptX Adaptive encoding (experimental), §19 | `bluecaster-core.exe` |
-| HFreebuds (protocol description, packet cutting and test vectors) | commit `dab1f7e` | MIT | N2K02 | Huawei earbuds' sound quality and low latency modes (`app/src/crates/core/src/vendor/huawei.rs`), §20 | `bluecaster-core.exe` |
-| LHDC-Switch (protocol use, packet cutting and test vector) | commit `b33a758` | MIT | LHDC Switch contributors | OPPO earbuds' Hi-Res mode (`app/src/crates/core/src/vendor/oppo.rs`), §21 | `bluecaster-core.exe` |
-| vivo-tws (protocol description and packet cutting) | commit `1394938` | MIT | ex1side | vivo earbuds' game mode (`app/src/crates/core/src/vendor/vivo.rs`), §25 | `bluecaster-core.exe` |
-| SonyHeadphonesClient (protocol description) | branch `v1-compat` (December 2026) | MIT | mos9527, Amr Satrio and other contributors | Sony headphones' connection mode (`app/src/crates/core/src/vendor/sony.rs`), §26 | `bluecaster-core.exe` |
-| nada and nadamas (protocol descriptions) | as read in December 2026 | MIT | chukfinley (nada); SoaOaoS and ezvk (nadamas) | Nothing earbuds' hi-res codec setting (`app/src/crates/core/src/vendor/nothing.rs`), §27 | `bluecaster-core.exe` |
-| SpanDSP G.722 encoder, ported to Rust | `g722_encode.c` 1.14 (2006) | Public domain | Steve Underwood; CMU (Chengxiang Lu, Alex Hauptmann) | G.722 encoding for ASHA hearing aids (proof of concept, `app/src/crates/codec/src/g722.rs`), §23 | `bluecaster-core.exe` |
+| SSC encoder (samsung-ssc-encoder) | commit `94f1896` | BSD-3-Clause | William Ho; Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo (parts from libopus 1.1) | SSC (Samsung Scalable / Seamless Codec) audio encoding, and decoding for the A2DP sink tool (developer mode; also in `bluecaster_decode`, §14), §24 | `bluecaster-core.exe` |
+| aptx-adaptive (AKS-Logic/aptx-adaptive-linux, vendored) | upstream commit `25099004b2d3` (2026-10-22), crate 0.1.0 | MIT | Prateek Mittal (AKS-Logic) | aptX Adaptive encoding, §19 | `bluecaster-core.exe` |
+| HFreebuds (protocol description, packet cutting and test vectors) | commit `dab1f7e` | MIT | N2K02 | Huawei earbuds' sound quality and low latency modes (`crates/profiles/vendor-control/src/huawei.rs`), §20 | `bluecaster-core.exe` |
+| LHDC-Switch (protocol use, packet cutting and test vector) | commit `b33a758` | MIT | LHDC Switch contributors | OPPO earbuds' Hi-Res mode (`crates/profiles/vendor-control/src/oppo.rs`), §21 | `bluecaster-core.exe` |
+| vivo-tws (protocol description and packet cutting) | commit `1394938` | MIT | ex1side | vivo earbuds' game mode (`crates/profiles/vendor-control/src/vivo.rs`), §25 | `bluecaster-core.exe` |
+| SonyHeadphonesClient (protocol description) | branch `v1-compat` (December 2026) | MIT | mos9527, Amr Satrio and other contributors | Sony headphones' connection mode (`crates/profiles/vendor-control/src/sony.rs`), §26 | `bluecaster-core.exe` |
+| nada and nadamas (protocol descriptions) | as read in December 2026 | MIT | chukfinley (nada); SoaOaoS and ezvk (nadamas) | Nothing earbuds' hi-res codec setting (`crates/profiles/vendor-control/src/nothing.rs`), §27 | `bluecaster-core.exe` |
+| SpanDSP G.722 encoder, ported to Rust | `g722_encode.c` 1.14 (2006) | Public domain | Steve Underwood; CMU (Chengxiang Lu, Alex Hauptmann) | G.722 encoding for ASHA hearing aids (proof of concept, `crates/codecs/codec-g722/src/lib.rs`), §23 | `bluecaster-core.exe` |
 | Rust crates (GPUI, tokio, serde, windows, nusb, wasapi, tray-icon, ...) | `Cargo.lock` | Apache-2.0, MIT and other permissive licenses; MPL-2.0 for one (§9) | their authors | Everything written in Rust that is not BlueCaster's own | all three programs |
 | Fluent UI System Icons | as copied into `app/src/ui/src/ui/icons.rs` | MIT | Microsoft Corporation | Icons of the window | `bluecaster.exe` |
 | Lucide icons (bundled in the `gpui-kit-assets` crate) | Lucide 1.43.0, as in `gpui-kit-assets` 0.11.0 | ISC; the icons derived from Feather also MIT | Lucide Icons and Contributors; Cole Bemis (Feather) | Icons of the window's standard controls (§10) | `bluecaster.exe` |
@@ -75,16 +77,24 @@ The installer (`BlueCaster-<version>-win64-setup.exe`) installs, and the portabl
 | `licenses/third-party/lhdcv5-enc-LICENSE.txt` | LHDC V5 encoder license (Apache-2.0 text, `extern/lhdcv5-enc/LICENSE`); its KISS FFT notice is in §8 of this document |
 | `licenses/third-party/opus-COPYING.txt` | libopus license (BSD-3-Clause, `extern/opus/COPYING`) |
 | `licenses/third-party/ssc-enc-LICENSE.txt` | SSC encoder license (BSD-3-Clause, with the notice of its parts from libopus 1.1; `extern/ssc-enc/LICENSE`) |
-| `licenses/third-party/aptx-adaptive-LICENSE.txt` | aptX Adaptive encoder MIT license (`app/src/crates/aptx-adaptive/LICENSE`) |
+| `licenses/third-party/aptx-adaptive-LICENSE.txt` | aptX Adaptive encoder MIT license (`crates/codecs/aptx-adaptive/LICENSE`) |
 | `licenses/third-party/fluentui-system-icons.txt` | Fluent UI System Icons MIT license (`app/src/ui/LICENSES/fluentui-system-icons.txt`) |
 | `licenses/third-party/lucide-LICENSE.txt` | Lucide ISC license, with the MIT license of the icons derived from Feather (`LICENSE-LUCIDE` of the `gpui-kit-assets` crate) |
 | `licenses/third-party/rust-crates.txt` | The license texts of all Rust crates in the programs, each followed by the crates it covers (generated by `cargo-about` from `Cargo.lock`) |
+
+The macOS app (`BlueCaster.app`, made by `packaging/macos/build-bundle.sh`) contains
+`bluecaster` and `bluecaster-core`. Its `licenses` folder is in `Contents/Resources`, and
+its `rust-crates.txt` lists the crates of the macOS build. The app does not contain the
+BTstack Bluetooth stack, rijndael, tinydir or micro-ecc: on macOS, BlueCaster uses its own
+Bluetooth stack. The headset microphone's voice codecs still include three BTstack files
+(`btstack_sbc_bluedroid.c`, `btstack_sbc_plc.c` and `btstack_cvsd_plc.c`), so BTstack's
+non-commercial condition still applies and `BTstack-LICENSE.txt` is included.
 
 The tinydir (§7) and KISS FFT (§8) notices have no file of their own; their
 license texts are reproduced in this document.
 
 The installer itself is built with Inno Setup (`installer/BlueCaster.iss`,
-Inno Setup License, permissive). Its uninstaller removes the files above.
+Inno Setup License, permissive). Its uninstaller removes the installed files.
 
 Not distributed:
 
@@ -94,7 +104,7 @@ Not distributed:
   user downloads the files: through the download page BlueCaster links to, or
   with **Download Firmware**, where the user's PC fetches them from
   kernel.org at a pinned linux-firmware commit after the user confirms
-  (`app/src/crates/core/src/firmware.rs`). See
+  (`crates/app/core/src/firmware.rs`). See
   [linux-firmware WHENCE](https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/tree/WHENCE).
 - **Zadig** — not bundled; the documentation only links to <https://zadig.akeo.ie/>.
   BlueCaster assigns WinUSB with Windows' own SetupAPI and inbox `winusb.inf`, not
@@ -238,16 +248,17 @@ the NOTICE, or from the patent owners) is the user's responsibility.
 - **Source**: <https://github.com/bluekitchen/btstack>
 - **Version**: `v1.8.3-39-g9edb5d82e` (master, commit `9edb5d82e`)
 - **Path in project**: `extern/btstack/` (git submodule), built unmodified by
-  `app/src/crates/btstack-sys/build.rs`: `src/` (without the audio, LC3, HID,
+  `crates/stack/btstack-sys/build.rs`: `src/` (without the audio, LC3, HID,
   SLIP and UART transport files), the classic profiles A2DP / AVDTP / AVRCP / SDP
   from `src/classic/`, the LE part `src/ble/` (SM, ATT / GATT client and server,
   LE device database; for the experimental LE Audio support), the Windows run
   loop and TLV store (`platform/windows/btstack_tlv_windows.c`), the Realtek
   and Broadcom chipset drivers, and `3rd-party/rijndael` (§6),
-  `3rd-party/tinydir` (§7) and `3rd-party/micro-ecc` (§18); for the headset
-  microphone also the voice codec glue of `src/classic/` (`btstack_sbc_bluedroid.c`,
-  `btstack_sbc_plc.c`, `btstack_cvsd_plc.c`) and the Bluedroid SBC encoder and
-  decoder in `3rd-party/bluedroid` (§5).
+  `3rd-party/tinydir` (§7) and `3rd-party/micro-ecc` (§18). For the headset
+  microphone, `crates/codecs/sbc-voice-sys/build.rs` builds the voice codec glue of
+  `src/classic/` (`btstack_sbc_bluedroid.c`, `btstack_sbc_plc.c`,
+  `btstack_cvsd_plc.c`) and the Bluedroid SBC encoder and decoder in
+  `3rd-party/bluedroid` (§5), also unmodified.
   `btstack_config.h` and the C glue `csrc/shim.c` in that crate are BlueCaster's own.
   BTstack's HCI transport is BlueCaster's own Rust crate `hci-transport` (USB through
   `nusb`); BTstack's `hci_transport_h2_winusb.c` is not used
@@ -292,7 +303,7 @@ a commercial BTstack license from BlueKitchen GmbH.
 
 - **Source**: `extern/btstack/3rd-party/bluedroid/encoder/` (originally from AOSP
   Bluedroid), as contained in BTstack commit `9edb5d82e`
-- **Path in project**: `app/src/crates/codec/src/sbc/` — the fixed-point encoder
+- **Path in project**: `crates/codecs/codec-sbc/src/`, `crates/codecs/a2dp-caps/src/sbc.rs` — the fixed-point encoder
   translated from C to Rust. Each ported file carries the Broadcom copyright and
   the Apache-2.0 notice and states that it was ported
 - **License**: Apache License 2.0 (per the C file headers)
@@ -305,10 +316,10 @@ the BTstack license does not apply to it. The original C encoder
 (`3rd-party/bluedroid/encoder/srce/`) and the Bluedroid SBC **decoder**
 (`3rd-party/bluedroid/decoder/srce/`; Apache-2.0; Copyright (C) 2014 The
 Android Open Source Project and Copyright 2002-2007 Open Interface North
-America, Inc.) are compiled unmodified into `btstack-sys` as the mSBC voice
+America, Inc.) are compiled unmodified into `sbc-voice-sys` as the mSBC voice
 codec of the headset microphone (with BTstack's glue `btstack_sbc_bluedroid.c`
 and its packet loss concealment, §4), so they are in `bluecaster-core.exe`.
-The test that compares the Rust port bit for bit (`btstack-sys` feature
+The test that compares the Rust port bit for bit (`sbc-voice-sys` feature
 `sbc-reference`) uses the same C encoder. `bluecaster_decode` (§14) also uses the
 decoder. No NOTICE file is present in `3rd-party/bluedroid/`.
 
@@ -470,11 +481,11 @@ interoperability feature.
 ## 9. Rust Crates
 
 - **Where**: all three programs. The crates and their exact versions are in
-  `Cargo.lock`; BlueCaster's own crates (`app/src/crates/*`, `app/src/core`,
+  `Cargo.lock`; BlueCaster's own crates (`crates/*/*`, `app/src/core`,
   `app/src/ui`, `app/src/driver`) are `Apache-2.0 OR MIT` (§13),
-  except the vendored `app/src/crates/aptx-adaptive` (§19),
-  `app/src/crates/nusb`, `app/src/crates/gpui-pre-windows` and
-  `app/src/crates/accesskit-windows` (below)
+  except the vendored `crates/codecs/aptx-adaptive` (§19),
+  `crates/vendored/nusb`, `crates/vendored/gpui-pre-windows` and
+  `crates/vendored/accesskit-windows` (below)
 - **License texts**: `licenses/third-party/rust-crates.txt`, generated for each release by
   [cargo-about](https://github.com/EmbarkStudios/cargo-about)
   (`installer/build-release.ps1` with `about.toml` and `installer/about.hbs`):
@@ -493,19 +504,19 @@ tray-icon and muda (the tray), tokio, serde and serde_json, tracing, the
 `windows` crates (Microsoft's Win32 bindings), `nusb` (USB), `wasapi` (audio
 capture), rtrb (lock-free rings), ureq and rustls (the update check), reqwest
 and minisign-verify (in-app updates), semver, ts-rs. `nusb` 0.2.8 (Apache-2.0 OR MIT, Kevin Mehall) is built from a vendored copy,
-`app/src/crates/nusb`, with one added accessor (the WinUSB interface handle, for the
-isochronous SCO pipes); `app/src/crates/nusb/SOURCE.txt` says what was changed, and its
+`crates/vendored/nusb`, with one added accessor (the WinUSB interface handle, for the
+isochronous SCO pipes); `crates/vendored/nusb/SOURCE.txt` says what was changed, and its
 license files are unchanged. GPUI's Windows backend, `gpui-pre-windows` 0.3.14
 (Apache-2.0, Zed Industries), is also built from a vendored copy,
-`app/src/crates/gpui-pre-windows`, with one change (the drawing area matches the
+`crates/vendored/gpui-pre-windows`, with one change (the drawing area matches the
 window's size after a restore from the taskbar);
-`app/src/crates/gpui-pre-windows/SOURCE.txt` says what was changed, and the crate's
+`crates/vendored/gpui-pre-windows/SOURCE.txt` says what was changed, and the crate's
 license file is unchanged. AccessKit's Windows adapter, `accesskit_windows` 0.34.0
 (MIT OR Apache-2.0, the AccessKit contributors, with parts derived from Chromium
 under a BSD-3-Clause license), is built from a vendored copy,
-`app/src/crates/accesskit-windows`, with one change (a panic in a UI Automation
+`crates/vendored/accesskit-windows`, with one change (a panic in a UI Automation
 request fails that request instead of ending the window's process);
-`app/src/crates/accesskit-windows/SOURCE.txt` says what was changed, and the
+`crates/vendored/accesskit-windows/SOURCE.txt` says what was changed, and the
 license files beside it (`LICENSE-APACHE`, `LICENSE-MIT`, `LICENSE.chromium`)
 are the AccessKit repository's, unchanged. Crates under other licenses:
 
@@ -618,7 +629,7 @@ The BlueCaster project code itself (excluding third-party libraries) is licensed
 under **either the Apache License 2.0 or the MIT License, at your option**
 (SPDX `Apache-2.0 OR MIT`). See [`LICENSE`](LICENSE),
 [`LICENSE-APACHE`](LICENSE-APACHE) and [`LICENSE-MIT`](LICENSE-MIT) in the
-project root. The Rust SBC encoder in `app/src/crates/codec/src/sbc/` is a port
+project root. The Rust SBC encoder in `crates/codecs/codec-sbc/src/` (and `crates/codecs/a2dp-caps/src/sbc.rs`) is a port
 of Apache-2.0 code and carries its notices (§5).
 
 Versions up to and including v1.0.18-beta.2 were released under the MIT
@@ -668,74 +679,25 @@ notices) apply, in the same way as for `bluecaster-core.exe`.
 
 ---
 
-## 15. Test environment: tools/emu and tools/linux_sink (Python)
+## 15. Test tools: tools/bluecaster-sink and tools/bluecaster-lea-probe
 
-`tools/emu/` runs `bluecaster-core.exe --cli` against a virtual Bluetooth sink, and
-`tools/linux_sink/` is a measuring A2DP receiver run on a second PC (see
-[docs/building.md](docs/building.md) and [docs/usage.md](docs/usage.md)).
-Both are test tooling only:
+`tools/bluecaster-sink/` is the measuring A2DP receiver for a second PC (see
+[docs/advanced.md](docs/advanced.md#receiver)). `tools/bluecaster-lea-probe/`
+records what an LE Audio source sets up and sends. Both are test tools only:
 
-- **Nothing from them is linked into or shipped with the BlueCaster programs** or
-  the release. BlueCaster only talks to them over the network: to the virtual
-  controller over TCP (development CLI option `--hci-tcp`) and to the
-  receiver's statistics over TCP / UDP (JSON).
-- `tools/linux_sink/requirements.txt` (installed by `setup.sh`) holds the same pinned set for
-  `tools/linux_sink/.venv` (git-ignored; verified: `pip freeze` of it equals
-  the pinned set, Bumble 0.0.234 on Python 3.14 / Linux). On Linux,
-  `bluecaster_sink.py` also loads the distribution's libsbc, libfreeaptx and
-  libfdk-aac at run time if installed (ctypes, see below); they are not part
-  of this repository.
-- The packages are **not included in this repository**. `setup_env.py`
-  downloads them from PyPI into `tools/emu/.venv` (git-ignored), at the exact
-  versions pinned in `tools/emu/requirements.txt`. Their licenses apply to
-  that local environment.
-- The repository's own tools/emu and tools/linux_sink scripts are
-  `Apache-2.0 OR MIT` (§13). `emu_sink.py` and `emu_vhci.py` subclass Bumble's `Controller`, and
-  `bluecaster_sink.py` uses Bumble's API, without copying Bumble code.
+- **Neither is linked into or shipped with the BlueCaster programs** or the
+  release.
+- Their code is `Apache-2.0 OR MIT` (§13). Their Rust crates are covered by
+  `cargo deny check`.
+- `bluecaster-lea-probe` contains liblc3 (§17) to decode LC3 audio. On Linux, it
+  loads the distribution's ALSA library for playback (see below).
 
-This is the complete set that `setup_env.py` installs (`pip freeze` of
-`tools/emu/.venv` equals `requirements.txt`). It follows Bumble 0.0.234's own
-`Requires-Dist`; later Bumble versions have different dependencies.
+#### Libraries these tools load at run time
 
-| Package | Pinned version | License (SPDX) | Determined from | Required by |
-|---------|----------------|----------------|-----------------|-------------|
-| [Bumble](https://github.com/google/bumble) | 0.0.234 | Apache-2.0 | metadata `License-Expression`; Apache License 2.0 text in the wheel; sources state "Copyright Google LLC" | tools/emu (virtual controllers, link, A2DP sink), tools/linux_sink (host stack, A2DP sink) |
-| cffi | 2.1.1 | MIT-0; its extension module statically contains **libffi** (MIT) \*\*\* | metadata `License-Expression`; libffi symbols defined in `_cffi_backend` (Linux `nm -D`: `T ffi_...`; Windows: libffi strings) | cryptography |
-| click | 8.5.0 | BSD-3-Clause | metadata `License-Expression` | Bumble |
-| cryptography | 50.0.1 | Apache-2.0 OR BSD-3-Clause; its Rust extension statically contains **OpenSSL 4.0.2** (Apache-2.0, as all OpenSSL since 3.0) \*\*\* | metadata `License-Expression`; OpenSSL version string in `_rust.pyd` (Windows) and `_rust.abi3.so` (Linux) | Bumble |
-| importlib_resources | 7.1.0 | Apache-2.0 | metadata `License-Expression` | libusb-package |
-| libusb-package | 1.0.26.4 | Apache-2.0 (Python code); the bundled `libusb-1.0.dll` (Windows) / `libusb-1.0.so` (Linux) is LGPL-2.1 per the package ("licensed with LGPLv2.1"; upstream libusb sources say version 2.1 or later) | metadata `License: Apache 2.0`; Apache LICENSE file in the wheel; "License" section of the package description | Bumble (USB transport, not used by tools/emu) |
-| libusb1 | 3.4.0 | LGPL-2.1-or-later | metadata `License-Expression`; COPYING / COPYING.LESSER in the wheel | Bumble (USB transport, not used by tools/emu) |
-| platformdirs | 4.11.12 | MIT | metadata `License-Expression` | Bumble |
-| prompt_toolkit | 3.0.53 | BSD-3-Clause \* | LICENSE file in the wheel (metadata: classifier "BSD License" only) | Bumble |
-| pycparser | 3.0 | BSD-3-Clause | metadata `License-Expression` | cffi |
-| pyee | 14.0.0 | MIT | metadata `License: MIT` | Bumble |
-| pyserial | 3.5 | BSD \*\* | metadata `License: BSD` only; the wheel ships no license file | Bumble, pyserial-asyncio |
-| pyserial-asyncio | 0.6 | BSD-3-Clause \* | LICENSE.txt in the wheel (metadata: `License: BSD`) | Bumble |
-| pyusb | 1.3.1 | BSD-3-Clause \* | LICENSE file in the wheel (metadata: classifier "BSD License" only) | Bumble |
-| typing_extensions | 4.16.0 | PSF-2.0 | metadata `License-Expression` | cryptography, pyee |
-| wcwidth | 0.9.1 | MIT \* | LICENSE file in the wheel (metadata: classifier "MIT License" only) | prompt_toolkit |
-| websockets | 17.1 | BSD-3-Clause | metadata `License-Expression` | Bumble |
-
-\* The package metadata gives no SPDX expression; the SPDX identifier was
-determined from the license text shipped in the wheel (BSD-3-Clause: the three
-conditions including "Neither the name ..."; MIT: the MIT permission notice).
-
-\*\* Not normalized to an SPDX identifier: the metadata only says "BSD" and
-the wheel contains no license text. The upstream pySerial repository's
-LICENSE.txt is BSD-3-Clause.
-
-\*\*\* Statically linked into the wheel's binary by its upstream build; the
-wheel ships no license text of the bundled library. Checked in both the
-Windows (tools/emu) and the Linux (tools/linux_sink) wheels of the pinned
-versions.
-
-#### Libraries tools/linux_sink loads at run time
-
-`bluecaster_sink.py` decodes the received audio with the Linux distribution's
-shared libraries when they are installed (ctypes); without them it only
-checks frame headers. They are neither in this repository nor shipped with
-BlueCaster; the script works with whichever version the distribution provides.
+`bluecaster-sink` decodes the received audio with the Linux distribution's
+shared libraries when they are installed; without them it only checks frame
+headers. It is not linked against them. They are neither in this repository nor
+shipped with BlueCaster; the program works with whichever version the distribution provides.
 Licenses were verified for these versions (Ubuntu 26.04):
 
 | Library | Version checked | License (SPDX) | Determined from | Used for |
@@ -743,8 +705,13 @@ Licenses were verified for these versions (Ubuntu 26.04):
 | libsbc (BlueZ SBC) | 2.1 (package 2.1-1build1, `libsbc.so.1.3.1`) | LGPL-2.1-or-later | `SPDX-License-Identifier` in all 17 library sources of the upstream sbc-2.1 tarball (kernel.org), COPYING.LIB. The Debian copyright's `Files: *` GPL-2+ covers the command line tools (sbcdec, sbcenc, ...), not the library | SBC decoding |
 | libfreeaptx | 0.2.2 (package 0.2.2-1build1, `libfreeaptx.so.0.2.2`) | LGPL-2.1-or-later | headers of freeaptx.c / freeaptx.h in the upstream 0.2.2 tag; Debian copyright `Files: *` LGPL-2.1+ | aptX, aptX HD, aptX LL decoding |
 | libfdk-aac | 2.0.2 (package 2.0.2-3~ubuntu5, multiverse; not installed on the test PC) | Fraunhofer FDK AAC license (LicenseRef-FDK-AAC) | Debian copyright `Files: *` License: Fraunhofer-FDK-AAC-for-Android (read from the downloaded package) | AAC decoding (optional) |
+| libopus | the distribution's (`libopus.so.0`) | BSD-3-Clause | §16 | Opus decoding |
 
-When changing `requirements.txt`, re-check and update this table.
+`bluecaster-lea-probe` loads ALSA's library for `--play` in the same way:
+
+| Library | Version checked | License (SPDX) | Determined from | Used for |
+|---------|-----------------|----------------|-----------------|----------|
+| alsa-lib | 1.2.11 (Ubuntu 24.04, package 1.2.11-1ubuntu0.6, `libasound.so.2.0.0`) | LGPL-2.1-or-later | Debian copyright `Files: *` LGPL-2.1+ | Playback |
 
 ---
 
@@ -823,12 +790,13 @@ no terms of its own.
 - **License**: Apache License 2.0 (`LICENSE`, and the header of every source file)
 - **Copyright**: Copyright 2022 Google LLC
 - **SPDX**: `Apache-2.0`
-- **Usage**: LC3 encoding for the experimental LE Audio support (off by
-  default). The crate `lc3-sys` compiles all of `src/*.c` unmodified and links
+- **Usage**: LC3 encoding for the experimental LE Audio support.
+  The crate `lc3-sys` compiles all of `src/*.c` unmodified and links
   them statically into `bluecaster-core.exe`; `src/lc3.c` is compiled through a
   generated wrapper that only drops its `dllexport` (so that the executable
   exports no `lc3_*` functions). BTstack's `btstack_lc3_google.c` glue is not
-  used. LC3 decoding in `bluecaster_decode` (§14)
+  used. LC3 decoding in `bluecaster_decode` (§14) and in the test tool
+  `bluecaster-lea-probe` (§15)
 
 No NOTICE file is present.
 
@@ -853,7 +821,7 @@ Bluetooth product is covered by Bluetooth qualification (§12).
 - **SPDX**: `BSD-2-Clause`
 - **Usage**: P-256 key generation and Diffie-Hellman for LE Secure
   Connections pairing (BTstack `ENABLE_MICRO_ECC_P256`), compiled unmodified by
-  `app/src/crates/btstack-sys/build.rs` into `bluecaster-core.exe`; used only by
+  `crates/stack/btstack-sys/build.rs` into `bluecaster-core.exe`; used only by
   the experimental LE Audio support
 
 ### Obligations
@@ -867,12 +835,12 @@ Bluetooth product is covered by Bluetooth qualification (§12).
 
 - **Source**: <https://github.com/AKS-Logic/aptx-adaptive-linux>
 - **Version**: upstream commit `25099004b2d3` (2026-10-22); crate version 0.1.0
-- **Path in project**: `app/src/crates/aptx-adaptive/` (vendored copy of the
+- **Path in project**: `crates/codecs/aptx-adaptive/` (vendored copy of the
   upstream Rust encoder, with upstream's `LICENSE` and `LEGAL.md`)
 - **License**: MIT (`LICENSE`, shipped as `licenses/third-party/aptx-adaptive-LICENSE.txt`)
 - **Copyright**: Copyright (c) 2026 Prateek Mittal (AKS-Logic)
 - **SPDX**: `MIT`
-- **Usage**: aptX Adaptive encoding (experimental; R1 and R2 sinks, 48 kHz
+- **Usage**: aptX Adaptive encoding (R1 and R2 sinks, 48 kHz
   stereo), compiled as a Rust crate into `bluecaster-core.exe`
 
 ### License Text
@@ -921,7 +889,7 @@ says, users are responsible for whether its use is lawful where they are.
 
 - **Source**: <https://github.com/N2K02/HFreebuds>
 - **Version**: commit `dab1f7e`
-- **Path in project**: `app/src/crates/core/src/vendor/huawei.rs`: `Packets` is HFreebuds'
+- **Path in project**: `crates/profiles/vendor-control/src/huawei.rs`: `Packets` is HFreebuds'
   `FrameReader` ported to Rust, the rest is written in Rust from its description of the
   protocol; the test vectors are those of its `ProtocolTest`. `QUALITY_READ_CAPTURED` is
   the request the earbuds' official app sends, as HuaweiPods recorded it: a fixed message
@@ -955,7 +923,7 @@ SOFTWARE.
 
 - **Source**: <https://github.com/lldvm/LHDC-Switch>
 - **Version**: commit `b33a758`, `src/EarbudControl.cpp`
-- **Path in project**: `app/src/crates/core/src/vendor/oppo.rs`: `Packets` follows its
+- **Path in project**: `crates/profiles/vendor-control/src/oppo.rs`: `Packets` follows its
   `Framer`, the rest is written in Rust from how it uses the protocol (services, commands,
   feature and capability numbers, product IDs); `AA0700000001010000` is its self test's
   packet. Only that MIT-licensed file was used, none of the GPL projects it names as
@@ -1011,8 +979,8 @@ where the original has one, and `src/bt_hci_iso.c` states what was changed
 ## 23. SpanDSP G.722 encoder (ported to Rust)
 
 - **Source**: `g722_encode.c` of SpanDSP (revision 1.14, 2006), ported to Rust in
-  `app/src/crates/codec/src/g722.rs`. `tools/emu/g722.py` is a decoder written
-  after the same code, for the emulator checks only.
+  `crates/codecs/codec-g722/src/lib.rs`. `tools/bluecaster-emu-test/src/g722.rs`
+  is a decoder written after the same code, for the emulator checks only.
 - **License**: Public domain. The file's header says: "I place my own
   contributions to this code in the public domain for the benefit of all
   mankind". It is based on a G.722 codec of Carnegie Mellon University
@@ -1039,7 +1007,7 @@ No obligations. The authors are named here and in the source file.
   Maxwell, Mark Borgerding, Erik de Castro Lopo
 - **SPDX**: `BSD-3-Clause`
 - **Usage**: SSC (Samsung Scalable Codec / Samsung Seamless Codec) audio
-  encoding, offered in developer mode only. The crate `ssc-sys` compiles the
+  encoding. The crate `ssc-sys` compiles the
   9 C sources in `src/` unmodified and links them statically into
   `bluecaster-core.exe`. `bluecaster_decode` links the decoder copy in
   `tests/decoder` (§14).
@@ -1161,7 +1129,7 @@ is an interoperability feature.
 - **Source**: <https://github.com/ex1side/vivo-tws>
 - **Version**: commit `1394938`, `docs/superpowers/specs/2026-12-07-vivo-tws-design.md`
   and `crates/proto/src/frame.rs`
-- **Path in project**: `app/src/crates/core/src/vendor/vivo.rs`: `Packets` follows its
+- **Path in project**: `crates/profiles/vendor-control/src/vivo.rs`: `Packets` follows its
   `Decoder`; the service, channels, handshake, time answer and game mode commands come
   from its protocol description. The rest is written in Rust for BlueCaster
 - **License**: MIT
@@ -1193,7 +1161,7 @@ SOFTWARE.
 
 - **Source**: <https://github.com/mos9527/SonyHeadphonesClient>
 - **Version**: branch `v1-compat` (December 2026), its `libmdr` protocol description
-- **Path in project**: `app/src/crates/core/src/vendor/sony.rs`: the control services, the
+- **Path in project**: `crates/profiles/vendor-control/src/sony.rs`: the control services, the
   frame layout, escaping, checksum and acknowledgement rules, the two protocol generations,
   the function list and the connection mode and alert commands come from its protocol
   description. The code is written in Rust for BlueCaster
@@ -1227,7 +1195,7 @@ SOFTWARE.
 - **Source**: <https://github.com/chukfinley/nada> (its `docs/PROTOCOL.md`) and
   <https://github.com/ezvk/nadamas>
 - **Version**: as read in December 2026
-- **Path in project**: `app/src/crates/core/src/vendor/nothing.rs`: the control service, the
+- **Path in project**: `crates/profiles/vendor-control/src/nothing.rs`: the control service, the
   frame layout and CRC, the commands for the protocol version, session start, model code and
   hi-res codec setting, the setting's values, and that every frame must carry the CRC come from
   their protocol descriptions. The code is written in Rust for BlueCaster
@@ -1264,6 +1232,8 @@ SOFTWARE.
 | BlueCaster (project) | Apache-2.0 OR MIT | — | Project license (dual; user chooses) |
 | libldac | Apache-2.0 | Yes | Permissive; NOTICE must accompany binaries |
 | LHDC-V5-Encoder | Apache-2.0 AND BSD-3-Clause | Yes | Permissive; KISS FFT notice reproduced in §8 |
+| LHDC-V5-Decoder | Apache-2.0 | Yes | Permissive; full text shipped as `licenses/third-party/Apache-2.0.txt` (§29) |
+| libldacdec | MIT | Yes | Permissive; notice shipped as `licenses/third-party/libldacdec-LICENSE.txt` (§28) |
 | libopus | BSD-3-Clause | Yes | Permissive; notice shipped as `licenses/third-party/opus-COPYING.txt` (§16) |
 | SSC encoder | BSD-3-Clause | Yes | Permissive; notices shipped as `licenses/third-party/ssc-enc-LICENSE.txt` (§24) |
 | aptx-adaptive | MIT | Yes | Permissive; notice shipped as `licenses/third-party/aptx-adaptive-LICENSE.txt` (§19) |
@@ -1300,3 +1270,35 @@ LGPL-2.1 §6 as follows:
    rebuild `bluecaster-core.exe` against a modified libopenaptx (the `openaptx-sys`
    crate compiles `extern/libopenaptx/openaptx.c`). The source is offered from
    the same place (GitHub) as the binary, in the sense of LGPL-2.1 §6(d).
+
+## 28. libldacdec (reverse-engineered LDAC decoder)
+
+- **Source**: <https://github.com/hegdi/libldacdec>
+- **Pinned version**: commit `7f3bd6cc1586b764b02f2e4f20b16c7ff18758b9`
+- **License**: MIT (Copyright (c) 2021 Dirk Helbig)
+- **Path in project**: `extern/libldacdec/` (git submodule), built by
+  `crates/codecs/ldacdec-sys/` and used by `a2dp-sink` for the A2DP sink
+  tool's LDAC decoding (developer mode).
+
+`ldacdec-sys` adds bounds checks to the sources at build time. The MIT license
+text is in `extern/libldacdec/LICENSE` and is shipped as
+`licenses/third-party/libldacdec-LICENSE.txt`. This is a reverse-engineered
+decoder, not Sony's library.
+
+## 29. LHDC-V5-Decoder (LHDC V5 decoder)
+
+- **Source**: <https://github.com/WillyBilly06/LHDC-V5-Decoder>
+- **Pinned version**: commit `cf857ce1a1429965e161e54adbc3f293fd9ce273`
+- **License**: Apache License 2.0, as the License section of the repository's
+  README says. The repository has no license file, and its sources have no
+  license header. The full text is shipped as
+  `licenses/third-party/Apache-2.0.txt`.
+- **Path in project**: `crates/codecs/lhdcv5-dec-sys/decoder/` (a copy of the
+  repository's `decoder/` folder, unchanged), used by `a2dp-sink` for the A2DP
+  sink tool's LHDC V5 decoding (developer mode).
+
+The decoder is an independent implementation of Savitech's LHDC V5 codec;
+Apache-2.0 grants no rights to the LHDC codec itself or its trademarks.
+BlueCaster is a free, non-commercial application and is not certified by
+Savitech or the HWA alliance. Its LHDC V5 support is an interoperability
+feature.

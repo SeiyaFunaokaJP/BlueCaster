@@ -22,10 +22,10 @@ nav_order: 3
 - **Visual Studio 2022 или новее** (или её Build Tools) с рабочей нагрузкой «Разработка классических приложений на C++»: MSVC компилирует библиотеки на C (BTstack, кодеки)
 - **Git** (для подмодулей)
 - **PowerShell 7** (`pwsh`) для `build.ps1` / `build.bat` (`winget install Microsoft.PowerShell`)
-- **Python 3.11 или новее** для проверок (`tools/check_lang.py`) и [теста с эмулятором](#emu)
+- **Python 3.11 или новее** для проверок (`tools/check_lang.py`)
 - **Для сборки под ARM64**:
   - компонент Visual Studio «MSVC v143 - VS 2022 C++ ARM64 build tools»;
-  - на компьютере x64 также «C++ Clang Compiler for Windows». `ring` из rustls собирает свой код ARM64 с помощью clang; `installer/build-release.ps1` сам находит clang из Visual Studio;
+  - на компьютере x64 также «C++ Clang Compiler for Windows». `ring` из rustls собирает свой код ARM64 с помощью clang; `installer/build-release.ps1` сам находит clang из Visual Studio.
 
 ## Быстрая сборка {#quick-build}
 
@@ -35,9 +35,9 @@ cd BlueCaster
 pwsh ./build.ps1
 ```
 
-Или дважды щёлкните `build.bat` в проводнике. `build.bat` запускает `build.ps1` и в конце ждёт нажатия клавиши. Параметры передаются дальше, например `build.bat -Test`.
+Или дважды щёлкните `build.bat` в проводнике. `build.bat` запускает `build.ps1` и передаёт ему свои параметры (`build.bat -Test`). Без параметров окно консоли остаётся открытым, пока вы не нажмёте клавишу.
 
-Сначала `build.ps1` проверяет, что Rust и подмодули на месте. Затем скрипт собирает три программы в `target/release/`:
+`build.ps1` собирает три программы в `target/release/`:
 
 | Программа | Назначение |
 |:--------|:-----|
@@ -48,12 +48,12 @@ pwsh ./build.ps1
 {: .note }
 Все три программы должны лежать в одной папке.
 
-### Параметры
+### Параметры {#switches}
 
 | Параметр | Действие |
 |:-------|:-------|
 | `-Debug` | Профиль dev, `target/debug/` |
-| `-Test` | Дополнительно запускает проверки из раздела [Тесты](#tests) |
+| `-Test` | Дополнительно запускает проверки из раздела [Тесты](#tests), кроме `check_layers.py` |
 | `-Decoder` | Дополнительно собирает инструмент декодирования |
 | `-Emu` | Дополнительно запускает [тест с эмулятором](#emu); `-Emu -Codecs sbc,ldac` проверяет только эти кодеки |
 | `-Release -Arch x64` или `-Release -Arch arm64` | Запускает только скрипт выпуска, см. [Пакеты выпуска](#release-packages) |
@@ -64,7 +64,43 @@ pwsh ./build.ps1
 cargo build --release -p bluecaster-core-exe -p bluecaster-driver -p bluecaster-ui
 ```
 
-## Если вы уже клонировали без `--recursive`
+## Сборка в Linux {#linux}
+
+В Linux можно собрать программу командной строки `bluecaster-core` и её вспомогательную программу `bluecaster-hci-open`. Окна нет. В Ubuntu 24.04 или Debian установите нужные пакеты, затем запустите сборку:
+
+```bash
+sudo apt install build-essential cmake pkg-config libpipewire-0.3-dev libclang-dev
+cargo build --release -p bluecaster-core-exe -p bluecaster-hci-open
+```
+
+Тестам, которые захватывают звук, нужны ещё пакеты `pipewire`, `pipewire-bin` и `wireplumber`. Тесты работают в собственном сеансе PipeWire, отдельном от сеанса рабочего стола:
+
+```bash
+cargo build --release -p bluecaster-emu-test
+target/release/bluecaster-emu-pipewire cargo test -p audio-capture --test pipewire -- --test-threads 1
+```
+
+Программа запускается командой `target/release/bluecaster-core --cli`. Как настроить доступ к адаптеру и выбрать звук для передачи, описано в [руководстве по настройке](setup#linux).
+
+## Сборка в macOS {#macos}
+
+Для приложения нужна macOS 14.6 или новее. Установите инструменты командной строки Xcode (`xcode-select --install`) и Rust, затем запустите сборку:
+
+```bash
+export MACOSX_DEPLOYMENT_TARGET=14.6
+cargo build --release -p bluecaster-core-exe -p bluecaster-ui
+```
+
+Чтобы упаковать `BlueCaster.app` в файл `.dmg`, установите cargo-about и запустите скрипт упаковки:
+
+```bash
+cargo install cargo-about --locked
+sh packaging/macos/build-bundle.sh
+```
+
+Файл `.dmg` сохраняется в `target/dist`. О подписи и о том, что пользователи видят при первом запуске приложения, рассказано в `installer/README.md`.
+
+## Если вы уже клонировали без `--recursive` {#if-you-already-cloned-without---recursive}
 
 ```bash
 git submodule update --init --recursive
@@ -82,13 +118,26 @@ BlueCaster/
 │   │   ├── core/           bluecaster-core.exe: resident core, tray, IPC server, --cli
 │   │   ├── ui/             bluecaster.exe: the window and the tray flyout (GPUI)
 │   │   ├── driver/         bluecaster-driver.exe: WinUSB assign / restore (elevated)
-│   │   └── crates/         Libraries: btstack-sys, hci-transport, bt-host, codec, the codec -sys crates,
-│   │                       pipeline, audio-capture, win-sys, core (bluecaster-core), ipc, le-audio, lc3-sys,
-│   │                       aptx-adaptive (aptX Adaptive encoder), ui-model and ui-host (the window's logic)
+│   │   └── hci-open/       bluecaster-hci-open: takes over a controller from the kernel (Linux)
 │   ├── lang/               Localization (en.json is the source; tools/check_lang.py checks the others)
 │   └── resources/          Icon and manifest
+├── crates/                 Libraries, one folder per layer
+│   ├── audio/              audio-capture, audio-render, audio-devices, audio-driver-proto, pcm-link, resample, test-signal
+│   ├── codecs/             codec, codec-api, codec-sbc … codec-g722, a2dp-caps, a2dp-sink, aptx-adaptive (aptX Adaptive encoder), le-game-codec,
+│   │                       sbc-voice-sys and the encoders' -sys crates
+│   ├── processing/         pipeline, media-queue, le-stream, multi-output, chain-api, spatial-matrix, dsp, speaker-layout
+│   ├── profiles/           le-audio, auracast, voice-link, lan-audio, hid-types, hid-input, input-helper, link-api, vendor-control
+│   ├── stack/              bt-api, bt-config, bt-store, bt-host, btstack-sys, bt-stack-host, bt-stack, bt-engine, bt-proto
+│   ├── transport/          bt-hci, bt-chips, hci-transport, driver-proto, driver-logic, driver-info, hci-open-proto, hci-socket-sys
+│   ├── platform/           win-sys, mac-sys, linux-sys, os-api, os-host, ipc, service-trust, session-host, extern-version
+│   ├── app/                core (bluecaster-core), ui-model and ui-host (the window's logic)
+│   └── vendored/           nusb, gpui-pre-windows, accesskit-windows (patched third-party crates)
 ├── Cargo.toml              Cargo workspace
+├── drivers/                BlueCaster's own Windows drivers, in development, each a separate workspace
+│   ├── bluecaster-usb/     USB driver for the Bluetooth adapter
+│   └── bluecaster-audio/   Virtual audio cable
 ├── installer/              Release script, Inno Setup script, updater notes (installer/README.md)
+├── packaging/              Linux: udev rule and scripts for adapter access; macOS: app bundle script
 ├── compat/                 MSVC compatibility headers for the AOSP code
 ├── docs/                   Documentation (this site)
 ├── extern/                 Third-party C libraries (git submodules)
@@ -98,11 +147,21 @@ BlueCaster/
 │   ├── fdk-aac/            Fraunhofer AAC encoder
 │   ├── lhdcv5-enc/         LHDC V5 encoder
 │   ├── opus/               libopus (Opus encoder)
-│   └── ssc-enc/            SSC encoder (Samsung Scalable Codec)
+│   ├── ssc-enc/            SSC encoder (Samsung Scalable Codec)
+│   └── libldacdec/         LDAC decoder
 └── tools/
     ├── a2dp_decode/        bluecaster_decode: checks / decodes the media stream in an HCI capture (.pklg)
-    ├── emu/                End-to-end test against a virtual Bluetooth sink (Python)
-    └── linux_sink/         bluecaster_sink: measuring A2DP receiver on Linux (Python, Bumble)
+    ├── bluecaster-emu/     Virtual Bluetooth adapters for tests without hardware
+    ├── bluecaster-emu-*/   Emulated Bluetooth devices, and the test runner (bluecaster-emu-test)
+    ├── bluecaster-lea-probe/ Выдаёт себя за наушники LE Audio и записывает, что настраивает и передаёт источник
+    ├── bluecaster-sink/   Измерительный приёмник A2DP для второго ПК с Linux
+    ├── bt-virtual-controller/ Virtual Bluetooth controllers, the library behind bluecaster-emu
+    ├── emu/                Scenarios and virtual machine scripts for the emulator tests
+    ├── nrf5340-hci/        Firmware that turns an nRF5340 DK into an adapter for Auracast
+    ├── sign-update/        Signs the installer for in-app updates
+    ├── ui-shot/            Takes screenshots of the window's screens
+    ├── check_lang.py       Checks the language files
+    └── check_layers.py     Checks the dependencies between the crate layers
 ```
 
 ## Тесты {#tests}
@@ -112,11 +171,12 @@ cargo fmt --all --check
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 python tools/check_lang.py
+python tools/check_layers.py
 ```
 
 `cargo test --workspace` проверяет и окно. `ui-model` содержит правила экранов, переводы и форматирование, и для его тестов окно не нужно.
 
-### Экраны без ядра и адаптера
+### Экраны без ядра и адаптера {#screens-without-a-core-or-an-adapter}
 
 Запустите `bluecaster.exe` с такими переменными среды:
 
@@ -143,91 +203,84 @@ pwsh installer/build-release.ps1 -Arch x64
 
 Подпись обновлений внутри приложения и остальные подробности описаны в `installer/README.md`.
 
-## Тестирование без оборудования (tools/emu) {#emu}
+## Тестирование без оборудования {#emu}
 
-`tools/emu` передаёт звук из BlueCaster всеми кодеками на виртуальный приёмник Bluetooth на том же компьютере, без адаптера и наушников.
+`bluecaster-emu-test` передаёт звук из BlueCaster на эмулируемые наушники на том же компьютере. Ни адаптер Bluetooth, ни наушники не нужны.
 
-- Работает только в Windows.
-- Нужен **Python 3.11 или новее**.
+- Работает в Windows, Linux и macOS. Команды ниже приведены для Windows.
 - Для инструмента декодирования нужен **CMake** (входит в Visual Studio).
 
 ```bash
-python tools/emu/setup_env.py                       # once: creates tools/emu/.venv with pinned packages
 cmake -S tools/a2dp_decode -B build/a2dp_decode     # once: the decoder tool
 cmake --build build/a2dp_decode --config Release
-cargo build --release -p bluecaster-core-exe
-python tools/emu/run_test.py                        # every codec and negotiation case
-python tools/emu/run_test.py --jobs 8               # same, but 8 cases at a time
+cargo build --release -p bluecaster-core-exe -p bluecaster-emu -p bluecaster-emu-headset -p bluecaster-emu-test
+target/release/bluecaster-emu-test "codecs/*"             # every codec
+target/release/bluecaster-emu-test "codecs/*" --jobs 8    # the same, 8 cases at a time
+target/release/bluecaster-emu-test sbc ldac               # only these cases
 ```
 
-### Как это работает
+### Как это работает {#how-it-works}
 
-1. `emu_sink.py` запускает два виртуальных контроллера [Bumble](https://github.com/google/bumble), связанных внутри одного процесса.
-   - BlueCaster подключается к одному контроллеру как H4 через TCP (`127.0.0.1`).
-   - Другой контроллер использует приёмник A2DP на Bumble, который записывает свой трафик HCI.
-   - Приёмник предлагает SBC (с поддержкой SBC XQ), AAC, aptX, aptX HD, aptX LL, LDAC, LHDC V5, FastStream, Opus, Opus 05, aptX Adaptive и SSC.
-2. `run_test.py` запускает `bluecaster-core.exe --cli` для каждого кодека с параметрами для разработки:
-   - `--hci-tcp`: виртуальный контроллер вместо WinUSB;
-   - `--test-tone`: 1 kHz слева / 1,5 kHz справа вместо системного звука;
-   - `--duration`;
-   - `--hci-capture`;
-   - переменная среды `BLUECASTER_CONFIG_DIR` указывает BlueCaster отдельную папку настроек, поэтому сопряжение с виртуальным приёмником не затрагивает ваши настоящие ключи связи.
-3. Затем `bluecaster_decode` проверяет обе записи HCI (сторону приёмника — с `--received`).
+```mermaid
+flowchart LR
+    subgraph emu["bluecaster-emu"]
+        c1["Виртуальный адаптер 1"] <-->|"виртуальное<br>соединение"| c2["Виртуальный адаптер 2"]
+    end
+    core["bluecaster-core.exe<br>--cli"] <-->|"H4 через TCP<br>(127.0.0.1)"| c1
+    c2 <--> sink["Эмулируемые наушники<br>(bluecaster-emu-headset)"]
+    core -->|"bluecaster.pklg"| dec["bluecaster_decode"]
+    sink -->|"sink.pklg"| dec
+```
 
-### Когда кодек проходит тест
+1. `bluecaster-emu` предоставляет два виртуальных адаптера: один для BlueCaster, другой для эмулируемых наушников.
+2. `bluecaster-emu-test` запускает `bluecaster-core.exe --cli` для каждого случая. Вместо системного звука BlueCaster воспроизводит тестовый сигнал (1 кГц слева, 1,5 кГц справа).
+3. `bluecaster_decode` проверяет, что отправил BlueCaster и что получили наушники.
+
+У каждого случая своя папка настроек, поэтому тесты не затрагивают ваши настоящие ключи сопряжения.
+
+### Когда кодек проходит тест {#when-a-codec-passes}
 
 Кодек проходит тест, если выполнены все условия:
 
-- согласован запрошенный кодек;
-- `bluecaster_decode` не находит проблем ни на передающей, ни на принимающей стороне;
-- приёмник получил все медиапакеты и кадры, отправленные BlueCaster, и отправлено не менее 90% запрошенной длительности звука;
-- декодированный звук одинаков на обеих сторонах и совпадает с тестовым сигналом (кроме LDAC, LHDC V5 и aptX Adaptive, для которых нет декодера с открытым исходным кодом).
+- BlueCaster и наушники согласовали запрошенный кодек.
+- `bluecaster_decode` не находит проблем ни на одной из сторон.
+- Наушники получили все пакеты, и отправлено не менее 90% запрошенной длительности.
+- Декодированный звук одинаков на обеих сторонах и совпадает с тестовым сигналом. Для LDAC, LHDC V5 и aptX Adaptive нет декодера с открытым исходным кодом, поэтому их звук не сравнивается.
 
-### Параметры теста
+### Параметры теста {#options}
 
 | Параметр | Описание |
 |:-------|:------------|
-| `--codecs sbc aac ...` | Проверять только эти кодеки (`sbc sbcxq aac aptx aptxhd aptxll ldac lhdcv5 faststream opus opus05`) или случаи согласования (частоты дискретизации, низкие bitpool, конфигурации кадров SBC, aptX Adaptive, SSC, ...; `-h` выводит их список); по умолчанию: все |
-| `--le-audio [case ...]` | Вместо этого выполнить случаи LE Audio (по умолчанию: все) |
-| `--auracast [case ...]` | Вместо этого выполнить случаи Auracast (по умолчанию: все) |
-| `--scan [case ...]` | Вместо этого выполнить случаи поиска устройств (`eir`, `name-request`) |
-| `--link [case ...]` | Вместо этого выполнить случаи соединения (`disconnect`, `device-link`, `device-a2dp`, `device-stream`, `restart-on-link`) |
-| `--duration <s>` | Длительность передачи на кодек в секундах (по умолчанию 5) |
-| `--max-packet <bytes>` | Передаётся в BlueCaster (максимальный размер медиапакета, см. [Использование](usage)) |
-| `--bluecaster <exe>` | Проверяемое ядро (по умолчанию `target/release/bluecaster-core.exe`) |
-| `--decoder <exe>` | Инструмент декодирования (по умолчанию `<build-dir>/a2dp_decode/<config>/bluecaster_decode.exe`) |
-| `--build-dir <dir>`, `--config <cfg>` | Где собран инструмент декодирования (по умолчанию `build`, `Release`) |
-| `--base-port <port>` | Первый порт TCP (по умолчанию 9101; случаи LE Audio используют +100). Измените его, чтобы запускать несколько тестов одновременно |
-| `--out <dir>` | Папка результатов (по умолчанию `tools/emu/out`) |
+| `<case> ...` | Выполнить только эти случаи. `*` заменяет любой текст, а `"link/*"` выбирает целую группу |
+| `--list` | Показать все случаи по группам |
+| `--jobs <n>` | Сколько случаев выполнять одновременно (по умолчанию 1) |
+| `--duration <s>` | Длительность передачи на случай в секундах (по умолчанию 5) |
+| `--bluecaster <file>` | Проверяемый `bluecaster-core` |
+| `--decoder <file>` | Инструмент декодирования (по умолчанию `build/a2dp_decode/Release/bluecaster_decode.exe`) |
+| `--out <folder>` | Папка результатов (по умолчанию `tools/emu/out`) |
 
-### Результаты
+Все параметры показывает `--help`. Другие группы проверяют LE Audio, Auracast, микрофон гарнитуры, слуховые аппараты, клавиатуры и многое другое. Каждая группа и нужные ей программы описаны в [заметке о программе тестирования](../emu-test-dev).
 
-- Для каждого кодека в `tools/emu/out/<codec>/` лежат записи (`bluecaster.pklg`, `sink.pklg`), журналы, отчёты `bluecaster_decode` и декодированные файлы WAV.
-- Код выхода равен 0, если все кодеки прошли тест.
+### Результаты {#results}
+
+- В `tools/emu/out/<case>/` лежат записи Bluetooth, журналы, отчёты `bluecaster_decode` и декодированные файлы WAV.
+- Код выхода равен 0, если ни один случай не завершился ошибкой.
 
 {: .note }
-В виртуальном соединении нет радиоканала. Тест проверяет кодирование, упаковку в пакеты, сигнализацию AVDTP / L2CAP и совместимость с независимым стеком Bluetooth (Bumble). Условия радиосвязи, тайминги на реальном оборудовании и воспроизведение на настоящих наушниках он не проверяет.
+В виртуальном соединении нет радиоканала. Тесты не показывают, как BlueCaster работает при плохом приёме и как звучат настоящие наушники.
 
-Пакеты Bumble нужны только для тестов и не входят в BlueCaster (см. THIRD_PARTY_LICENSES.md).
+### Приёмник в Linux {#linux-receiver}
 
-### Приёмник в Linux (emu_vhci.py)
-
-`emu_vhci.py` делает то же самое для стека Bluetooth в Linux.
-
-- В Linux `emu_vhci.py` подключает к BlueZ виртуальный адаптер через `/dev/vhci`.
-- Затем измерительный приёмник `tools/linux_sink` использует этот адаптер как настоящий.
-- Так приёмник можно проверить без оборудования, при желании с потерянными или задержанными медиапакетами (`--drop`, `--stall`).
-- См. `tools/linux_sink/README.md`.
+`bluecaster-emu` может предоставить виртуальный адаптер и самой Linux. Измерительный приёмник `tools/bluecaster-sink` использует его как настоящий, поэтому приёмник можно проверить без оборудования. См. `tools/bluecaster-sink/README.md`.
 
 ## Зависимости {#dependencies}
 
-- Библиотеки на C подключены как подмодули git.
-- Крейты Rust загружает Cargo. Их версии зафиксированы в `Cargo.lock`, а `cargo deny check` проверяет их лицензии.
+Крейты Rust загружает Cargo. Их версии зафиксированы в `Cargo.lock`, а `cargo deny check` проверяет их лицензии.
 
 | Библиотека | Способ | Зафиксированная версия | Лицензия |
 |:--------|:-------|:---------------|:--------|
 | BTstack | подмодуль git | v1.8.3-39-g9edb5d82e | BTstack License (в духе BSD-3-Clause с условием о некоммерческом использовании) |
-| Кодек SBC из Bluedroid | кодировщик перенесён на Rust; декодер (тесты, инструменты) — из копии в BTstack | как в BTstack | Apache-2.0 |
+| Кодек SBC из Bluedroid | кодировщик перенесён на Rust; декодер и кодек mSBC для микрофона — из копии в BTstack | как в BTstack | Apache-2.0 |
 | rijndael | входит в BTstack (`3rd-party/rijndael`) | как в BTstack | Общественное достояние (Public Domain) |
 | liblc3 (lc3-google) | входит в BTstack (`3rd-party/lc3-google`) | как в BTstack | Apache-2.0 |
 | micro-ecc | входит в BTstack (`3rd-party/micro-ecc`) | как в BTstack | BSD-2-Clause |
