@@ -867,6 +867,7 @@ BlueCaster, yeni sürümleri en fazla günde bir kez GitHub Releases'ta denetler
 - **Daha sonra**, güncelleştirmeyi bir sonraki sürüm çıkana kadar Ayarlar'da tutar.
 - **Şimdi güncelleştir** imzalı güncelleştirmeyi indirir. Bir ses cihazı bağlıysa BlueCaster cihazın bağlantısı kesilene kadar bekler. BlueCaster ardından yeni sürümü yükler ve otomatik olarak yeniden başlar.
 - Taşınabilir kopyada bunun yerine **İndirme sayfasını aç** bulunur.
+- Linux ve macOS'ta BlueCaster yeni sürümleri bildirir ancak yükleyemez.
 
 ## Sorun giderme
 

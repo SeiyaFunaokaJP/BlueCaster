@@ -867,6 +867,7 @@ O BlueCaster verifica se há novas versões no GitHub Releases no máximo uma ve
 - **Mais tarde** mantém a atualização em Configurações até a próxima versão sair.
 - **Atualizar agora** baixa a atualização assinada. Se houver um dispositivo de áudio conectado, o BlueCaster espera até o dispositivo se desconectar. Depois, o BlueCaster instala a nova versão e reinicia automaticamente.
 - Uma cópia portátil mostra **Abrir página de download** no lugar.
+- No Linux e no macOS, o BlueCaster avisa quando há uma nova versão, mas não consegue instalá-la.
 
 ## Solução de problemas
 

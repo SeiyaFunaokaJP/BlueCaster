@@ -1801,7 +1801,7 @@
   "ui.update.failed": "Güncelleştirme yüklenemedi (%s). Yükleyiciyi sürüm sayfasından indirin.",
   "ui.update.portable": "Bu taşınabilir bir kopya. Yeni sürümü sürüm sayfasından alın.",
   "ui.update.unsigned": "Bu derleme otomatik olarak güncelleştirilemez. Yeni sürümü sürüm sayfasından alın.",
-  "ui.update.manual": "Yeni sürümü indirip geçerli sürümün yerine koyun.",
+  "ui.update.manual": "Yeni sürümü sürüm sayfasından alın.",
   "ui.update.open_releases": "Sürüm sayfasını aç",
   "ui.settings.advanced": "Gelişmiş",
   "ui.settings.developer_mode": "Geliştirici modu",

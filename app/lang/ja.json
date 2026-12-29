@@ -1801,7 +1801,7 @@
   "ui.update.failed": "更新をインストールできませんでした（%s）。リリースページからインストーラーをダウンロードしてください。",
   "ui.update.portable": "ポータブル版です。新しいバージョンはリリースページから入手してください。",
   "ui.update.unsigned": "このビルドは自動更新できません。新しいバージョンはリリースページから入手してください。",
-  "ui.update.manual": "新しいバージョンをダウンロードして、現在のアプリと置き換えてください。",
+  "ui.update.manual": "新しいバージョンはリリースページから入手してください。",
   "ui.update.open_releases": "リリースページを開く",
   "ui.settings.advanced": "詳細設定",
   "ui.settings.developer_mode": "開発者モード",

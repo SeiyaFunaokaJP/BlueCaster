@@ -224,6 +224,39 @@ async fn a_restarted_core_waits_for_the_one_before_it() {
     assert_eq!(second.ended().code(), Some(0));
 }
 
+/// It asks GitHub for a newer release when it starts, unless the setting is
+/// off. A proxy of the test's own gets the question, and nobody else.
+#[test]
+fn the_start_looks_for_an_update() {
+    let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", proxy.local_addr().unwrap());
+    let (tx, asked) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for connection in proxy.incoming().flatten() {
+            let mut line = String::new();
+            let _ = std::io::BufRead::read_line(&mut std::io::BufReader::new(connection), &mut line);
+            let _ = tx.send(line);
+        }
+    });
+    let start = |inst: &Instance| {
+        let mut command = inst.command(&["--background"]);
+        for name in ["ALL_PROXY", "HTTPS_PROXY", "https_proxy", "all_proxy"] {
+            command.env(name, &address);
+        }
+        command.env_remove("NO_PROXY").env_remove("no_proxy");
+        Core(command.stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("the core starts"))
+    };
+    let inst = Instance::new("update");
+    std::fs::write(inst.dir.join("settings.json"), "{}").unwrap();
+    let core = start(&inst);
+    let line = asked.recv_timeout(WAIT).expect("a question");
+    assert!(line.starts_with("CONNECT api.github.com:443"), "{line}");
+    drop(core);
+    let off = Instance::new("no-update");
+    let _core = start(&off);
+    assert!(asked.recv_timeout(Duration::from_secs(3)).is_err());
+}
+
 /// The core's balloon arrives at a desktop of the test's own, on a D-Bus of
 /// its own: the real desktop shows nothing
 #[cfg(target_os = "linux")]

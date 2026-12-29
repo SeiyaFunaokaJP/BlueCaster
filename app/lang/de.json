@@ -1801,7 +1801,7 @@
   "ui.update.failed": "Das Update konnte nicht installiert werden (%s). Laden Sie das Installationsprogramm von der Release-Seite herunter.",
   "ui.update.portable": "Dies ist eine portable Version. Laden Sie die neue Version von der Release-Seite herunter.",
   "ui.update.unsigned": "Dieser Build kann nicht automatisch aktualisiert werden. Laden Sie die neue Version von der Release-Seite herunter.",
-  "ui.update.manual": "Laden Sie die neue Version herunter und ersetzen Sie damit die vorhandene.",
+  "ui.update.manual": "Laden Sie die neue Version von der Release-Seite herunter.",
   "ui.update.open_releases": "Release-Seite öffnen",
   "ui.settings.advanced": "Erweitert",
   "ui.settings.developer_mode": "Entwicklermodus",

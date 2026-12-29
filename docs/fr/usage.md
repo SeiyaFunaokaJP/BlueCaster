@@ -867,6 +867,7 @@ BlueCaster consulte les GitHub Releases pour trouver les nouvelles versions, au 
 - **Plus tard** laisse la mise à jour dans les Paramètres jusqu'à la sortie de la version suivante.
 - **Mettre à jour maintenant** télécharge la mise à jour signée. Si un appareil audio est connecté, BlueCaster attend sa déconnexion. BlueCaster installe ensuite la nouvelle version et redémarre automatiquement.
 - Une copie portable propose **Ouvrir la page de téléchargement** à la place.
+- Sous Linux et macOS, BlueCaster vous signale une nouvelle version, mais ne peut pas l'installer.
 
 ## Dépannage
 

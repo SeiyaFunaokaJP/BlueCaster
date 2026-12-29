@@ -1801,7 +1801,7 @@
   "ui.update.failed": "無法安裝更新（%s）。請從發行頁面下載安裝程式。",
   "ui.update.portable": "這是免安裝版。請從發行頁面取得新版本。",
   "ui.update.unsigned": "此組建無法自動更新。請從發行頁面取得新版本。",
-  "ui.update.manual": "請下載新版本，然後取代目前的版本。",
+  "ui.update.manual": "請從發行頁面取得新版本。",
   "ui.update.open_releases": "開啟發行頁面",
   "ui.settings.advanced": "進階",
   "ui.settings.developer_mode": "開發人員模式",

@@ -107,6 +107,8 @@ pub fn run(args: &[String], usb: UsbSelector) -> i32 {
             }
         }
     });
+    // Its result is in the state for the window; Linux shows a notification
+    state.check_update_if_due();
     if !has("--background") && !has("--minimized") {
         let _ =
             writeln!(io::stdout(), "BlueCaster is running. To stop it, press Ctrl+C or run bluecaster-core --quit.");

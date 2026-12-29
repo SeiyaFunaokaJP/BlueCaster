@@ -1801,7 +1801,7 @@
   "ui.update.failed": "No se pudo instalar la actualización (%s). Descargue el instalador desde la página de versiones.",
   "ui.update.portable": "Esta es una copia portátil. Descargue la nueva versión desde la página de versiones.",
   "ui.update.unsigned": "Esta compilación no se puede actualizar automáticamente. Descargue la nueva versión desde la página de versiones.",
-  "ui.update.manual": "Descargue la nueva versión y reemplace la actual.",
+  "ui.update.manual": "Descargue la nueva versión desde la página de versiones.",
   "ui.update.open_releases": "Abrir la página de versiones",
   "ui.settings.advanced": "Avanzado",
   "ui.settings.developer_mode": "Modo de desarrollador",

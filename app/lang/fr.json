@@ -1801,7 +1801,7 @@
   "ui.update.failed": "La mise à jour n'a pas pu être installée (%s). Téléchargez le programme d'installation depuis la page des versions.",
   "ui.update.portable": "Cette copie est portable. Récupérez la nouvelle version sur la page des versions.",
   "ui.update.unsigned": "Cette version ne peut pas se mettre à jour automatiquement. Récupérez la nouvelle version sur la page des versions.",
-  "ui.update.manual": "Téléchargez la nouvelle version, puis remplacez la version actuelle.",
+  "ui.update.manual": "Récupérez la nouvelle version sur la page des versions.",
   "ui.update.open_releases": "Ouvrir la page des versions",
   "ui.settings.advanced": "Avancé",
   "ui.settings.developer_mode": "Mode développeur",

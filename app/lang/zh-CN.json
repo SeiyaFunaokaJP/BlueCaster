@@ -1801,7 +1801,7 @@
   "ui.update.failed": "无法安装更新（%s）。请从发布页面下载安装程序。",
   "ui.update.portable": "这是便携版。请从发布页面获取新版本。",
   "ui.update.unsigned": "此版本无法自动更新。请从发布页面获取新版本。",
-  "ui.update.manual": "请下载新版本，然后替换当前版本。",
+  "ui.update.manual": "请从发布页面获取新版本。",
   "ui.update.open_releases": "打开发布页面",
   "ui.settings.advanced": "高级",
   "ui.settings.developer_mode": "开发者模式",

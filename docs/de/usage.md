@@ -867,6 +867,7 @@ BlueCaster prüft GitHub Releases höchstens einmal am Tag auf neue Versionen (*
 - Mit **Später** bleibt das Update bis zur nächsten Version in den Einstellungen verfügbar.
 - **Jetzt aktualisieren** lädt das signierte Update herunter. Ist ein Audiogerät verbunden, wartet BlueCaster, bis das Gerät getrennt ist. Dann installiert BlueCaster die neue Version und startet automatisch neu.
 - Eine portable Kopie bietet stattdessen **Download-Seite öffnen**.
+- Unter Linux und macOS weist BlueCaster auf eine neue Version hin, kann sie aber nicht installieren.
 
 ## Fehlerbehebung
 

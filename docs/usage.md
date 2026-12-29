@@ -866,6 +866,7 @@ BlueCaster checks GitHub Releases for new versions, at most once a day (**Settin
 - **Later** keeps the update in Settings until the next version comes out.
 - **Update now** downloads the signed update. If an audio device is connected, BlueCaster waits until the device disconnects. BlueCaster then installs the new version and restarts automatically.
 - A portable copy has **Open download page** instead.
+- On Linux and macOS, BlueCaster tells you about a new version but cannot install it.
 
 ## Troubleshooting
 
