@@ -388,7 +388,7 @@ impl<P: Port> Link<P> {
             Ok(Reply::Answer(payload)) => match codec_list(&payload) {
                 Some(list) => Read::List(list),
                 None => {
-                    tracing::info!(target: LOG_TARGET, "Cambridge Audio: the {what} answered {payload:02X?}, not a codec list");
+                    tracing::info!(target: LOG_TARGET, "Cambridge Audio: the {what} answered {len} byte(s), not a codec list", len = payload.len());
                     Read::Missing
                 }
             },

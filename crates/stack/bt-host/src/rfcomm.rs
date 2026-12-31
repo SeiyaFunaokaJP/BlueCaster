@@ -21,7 +21,7 @@ use btstack_sys::{AclState, Stack};
 pub use bt_api::rfcomm::{MAX_SEND_BYTES, OPEN_DEADLINE, is_voice_service};
 use bt_api::rfcomm::{Refusal, RefusalReason};
 
-use crate::events::{addr_str, event_type, le16, u8_at};
+use crate::events::{event_type, le16, u8_at};
 
 /// BTstack's status when a channel of ours to that server channel exists
 /// already (bluetooth.h's RFCOMM_CHANNEL_ALREADY_REGISTERED)
@@ -123,7 +123,7 @@ pub(crate) struct Rfcomm {
 impl Rfcomm {
     pub fn open(&mut self, stack: &Stack, addr: [u8; 6], service: Service, sink: RfcommSink, reply: OpenReply) {
         if !matches!(stack.acl_state(&addr), AclState::Open(_)) {
-            tracing::info!("RFCOMM: no link to {}, not opening", addr_str(&addr));
+            tracing::info!("RFCOMM: no link to the device, not opening");
             let _ = reply.send(Err(RfcommError::NotConnected));
             return;
         }
@@ -133,7 +133,7 @@ impl Rfcomm {
             return;
         }
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        tracing::info!("RFCOMM: opening #{id} to {} for {service}", addr_str(&addr));
+        tracing::info!("RFCOMM: opening #{id} for {service}");
         let deadline = Instant::now() + OPEN_DEADLINE;
         self.opens.push_back(Open { id, addr, service, sink, reply: Some(reply), deadline, stage: Stage::Waiting });
         self.next(stack);

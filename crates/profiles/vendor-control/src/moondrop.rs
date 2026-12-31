@@ -514,7 +514,7 @@ impl<P: Port> Link<P> {
         let payload = self.read(CODECS, command)?;
         let on = setting(&payload);
         if on.is_none() {
-            tracing::info!(target: LOG_TARGET, "Moondrop: the {codec} setting answered {payload:02X?}, not a known value");
+            tracing::info!(target: LOG_TARGET, "Moondrop: the {codec} setting answered {len} byte(s), not a known value", len = payload.len());
         }
         on
     }
@@ -1259,7 +1259,7 @@ impl Noise {
                     }
                 }
                 _ => {
-                    tracing::info!(target: LOG_TARGET, "Moondrop: the noise mode answered {payload:02X?}");
+                    tracing::info!(target: LOG_TARGET, "Moondrop: the noise mode answered {len} byte(s)", len = payload.len());
                     if self.direct {
                         self.stop("the noise mode answered with no known mode");
                     }
@@ -1289,7 +1289,9 @@ impl Noise {
             },
             Read::EqCount => match *payload {
                 [n] if (1..=MAX_EQ_BANDS).contains(&n) => self.queue(Read::EqCurve(n)),
-                _ => tracing::info!(target: LOG_TARGET, "Moondrop: user bands {payload:02X?}, no equalizer"),
+                _ => {
+                    tracing::info!(target: LOG_TARGET, "Moondrop: user bands {len} byte(s), no equalizer", len = payload.len())
+                }
             },
             Read::EqCurve(n) => self.curve_read(&payload, n),
         }

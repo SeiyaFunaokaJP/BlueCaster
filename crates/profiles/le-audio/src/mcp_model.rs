@@ -376,7 +376,7 @@ pub fn control_point_check(info: &MediaInfo, value: &[u8]) -> Result<(u8, i32), 
         return Err(if inactive { RESULT_MEDIA_PLAYER_INACTIVE } else { RESULT_OPCODE_NOT_SUPPORTED });
     }
     if value.len() != if op == OP_MOVE_RELATIVE { 5 } else { 1 } {
-        tracing::debug!("MCP: {} with a wrong length: {value:02X?}", opcode_name(op));
+        tracing::debug!("MCP: {} with a wrong length: {} byte(s)", opcode_name(op), value.len());
         return Err(RESULT_COMMAND_CANNOT_BE_COMPLETED);
     }
     let param = if op == OP_MOVE_RELATIVE { i32::from_le_bytes([value[1], value[2], value[3], value[4]]) } else { 0 };

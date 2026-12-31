@@ -479,7 +479,7 @@ impl<'a> Link<'a> {
                         return Err(Wait::Closed);
                     }
                     if new && f.kind == TYPE_COMMAND && !f.payload.is_empty() {
-                        tracing::debug!(target: LOG_TARGET, "Sony: received {:02X?}", &f.payload[..f.payload.len().min(4)]);
+                        tracing::debug!(target: LOG_TARGET, "Sony: received {:02X?} ({} bytes)", f.payload.first(), f.payload.len());
                         if self.inbox.len() == MAX_INBOX {
                             self.inbox.pop_front();
                         }
@@ -1480,7 +1480,7 @@ impl Noise {
         let mode = s.mode(&f);
         if mode.is_none() {
             // The modes stay offered; the one in force is shown once known
-            tracing::info!(target: LOG_TARGET, "Sony: noise control bytes {f:02X?} are no mode of ours");
+            tracing::info!(target: LOG_TARGET, "Sony: noise control bytes {len} byte(s) are no mode of ours", len = f.len());
         }
         self.fields = f;
         out.status.noise = mode;

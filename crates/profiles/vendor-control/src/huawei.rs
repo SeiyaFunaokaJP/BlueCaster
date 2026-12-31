@@ -252,7 +252,7 @@ fn loggable(command: u16) -> bool {
 
 fn log_received(answer: &Answer) {
     if loggable(answer.command) {
-        tracing::debug!(target: LOG_TARGET, "Huawei: received {:04X} {:02X?}", answer.command, answer.params);
+        tracing::debug!(target: LOG_TARGET, "Huawei: received {:04X}, {} parameter(s)", answer.command, answer.params.len());
     } else {
         tracing::debug!(target: LOG_TARGET, "Huawei: received {:04X} ({} params)", answer.command, answer.params.len());
     }

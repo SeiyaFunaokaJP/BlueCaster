@@ -243,7 +243,7 @@ impl BtHost {
             ctx.stop_scan();
         });
         if let Some((_, r)) = &found {
-            tracing::info!("LE Audio: {} asks to connect again, advert {}", r.addr, r.advert_kind());
+            tracing::info!("LE Audio: a device asks to connect again, advert {}", r.advert_kind());
         }
         found
     }
@@ -266,8 +266,7 @@ impl BtHost {
         let start = Instant::now();
         let end = start + timeout;
         let mut found = None;
-        let shown = wants.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ");
-        tracing::debug!("LE Audio: find {shown} for {} ms", timeout.as_millis());
+        tracing::debug!("LE Audio: find {} device(s) for {} ms", wants.len(), timeout.as_millis());
         while found.is_none() && Instant::now() < end && !self.le_cancelled() {
             std::thread::sleep(FIND_POLL);
             let w = wants.clone();
@@ -282,10 +281,9 @@ impl BtHost {
                 .flatten();
         }
         tracing::debug!(
-            "LE Audio: find {shown}: {}",
-            found.as_ref().map_or("not found".to_string(), |(_, r)| format!(
-                "{} (type {}), advert {}",
-                r.addr,
+            "LE Audio: find: {}",
+            found.as_ref().map_or("not found".to_string(), |(i, r)| format!(
+                "device {i} of the list (address type {}), advert {}",
                 r.addr.addr_type,
                 r.advert_kind()
             ))
@@ -708,8 +706,7 @@ impl BtHost {
         }
         let plan = self.le_run(RUN_TIMEOUT, |ctx| ctx.broadcast_plan()).flatten().unwrap_or(plan);
         let groups = le_audio::broadcast::groups(&config);
-        let names: Vec<String> =
-            groups.iter().map(|g| format!("\"{}\" (Broadcast ID 0x{:06X})", g.name, g.broadcast_id)).collect();
+        let names: Vec<String> = groups.iter().map(|g| format!("Broadcast ID 0x{:06X}", g.broadcast_id)).collect();
         tracing::info!(
             "Auracast: broadcasting {}, {}: {summary}",
             names.join(" + "),

@@ -978,7 +978,7 @@ impl Qcy {
             self.transparency = value;
         }
         if mode.is_none() {
-            tracing::info!(target: LOG_TARGET, "{NAME}: noise control {value:02X?} not known");
+            tracing::info!(target: LOG_TARGET, "{NAME}: noise control {len} byte(s) not known", len = value.len());
         }
         out.status.noise = mode.filter(|m| self.modes().contains(m));
         self.offer(out);

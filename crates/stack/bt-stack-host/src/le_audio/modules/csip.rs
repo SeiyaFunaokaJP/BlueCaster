@@ -1036,7 +1036,7 @@ impl LeModule for CsipModule {
                 Box::new(move |ctx, status, v| {
                     let mut st = rc.borrow_mut();
                     let Some(x) = st.member(dev, con) else { return };
-                    tracing::debug!("CSIP: device {}: {field:?} read (0x{status:02X}): {v:02X?}", dev.0);
+                    tracing::debug!("CSIP: device {}: {field:?} read (0x{status:02X}), {} byte(s)", dev.0, v.len());
                     if let (0, Some(&b)) = (status, v.first()) {
                         match field {
                             Field::Size => x.size = b,

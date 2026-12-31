@@ -349,7 +349,7 @@ impl CallModel {
     /// A call comes in: its call index, None if the list is full
     pub fn incoming(&mut self, uri: &str, friendly_name: &str, target_uri: &str) -> Option<u8> {
         if self.calls.len() >= MAX_CALLS {
-            tracing::warn!("LE Audio: CCP: incoming call from {uri} refused, {MAX_CALLS} calls already");
+            tracing::warn!("LE Audio: CCP: incoming call refused, {MAX_CALLS} calls already");
             return None;
         }
         let index = self.allocate_index();
@@ -368,10 +368,8 @@ impl CallModel {
             self.friendly_index = index;
         }
         tracing::info!(
-            "LE Audio: CCP: incoming call {index} from {}{}{}",
-            call.uri,
-            if call.friendly_name.is_empty() { "" } else { " " },
-            call.friendly_name
+            "LE Audio: CCP: incoming call {index} from a caller {} a name",
+            if call.friendly_name.is_empty() { "without" } else { "with" }
         );
         self.calls.push(call);
         self.changes.calls = true;
@@ -579,7 +577,7 @@ impl CallModel {
     /// opcode's name.
     pub fn control_point(&mut self, backend: &mut dyn Backend, value: &[u8]) -> Result<CpOutcome, u8> {
         let Some(&opcode) = value.first() else { return Err(ATT_ERROR_INVALID_ATTRIBUTE_VALUE_LENGTH) };
-        tracing::debug!("LE Audio: CCP: control point write {value:02X?}");
+        tracing::debug!("LE Audio: CCP: control point write of {} byte(s)", value.len());
         let (call_index, result) = match opcode {
             OP_ACCEPT | OP_TERMINATE | OP_LOCAL_HOLD | OP_LOCAL_RETRIEVE => {
                 if value.len() != 2 {

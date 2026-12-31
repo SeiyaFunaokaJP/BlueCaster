@@ -13,7 +13,6 @@ use std::cell::RefCell;
 use std::ffi::c_int;
 
 use crate::callbacks::guard;
-use crate::stack::addr_str;
 use crate::{Stack, ctkd, ffi};
 
 thread_local! {
@@ -92,10 +91,9 @@ extern "C" fn bluecaster_rs_le_bond_evicted(index: c_int, addr_type: c_int, addr
         let stack = Stack::new();
         tracing::warn!(
             target: "le",
-            "all {} LE bonds are in use: the oldest one, of {} (type {addr_type}, index {index}), makes room for a new \
+            "all {} LE bonds are in use: the oldest one (address type {addr_type}, index {index}) makes room for a new \
              device and has to be paired again",
-            stack.le_device_db_max_count(),
-            addr_str(&a)
+            stack.le_device_db_max_count()
         );
         stack.delete_tlv_beside_bond(index);
         let addr_type = u8::try_from(addr_type).unwrap_or(u8::MAX);

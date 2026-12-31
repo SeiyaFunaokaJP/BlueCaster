@@ -172,7 +172,7 @@ impl LeCtx<'_> {
             if let Err(status) =
                 self.stack.broadcast_advertise(g.big_handle, g.sid, ADV_INTERVAL, PA_INTERVAL, &adv, &pa)
             {
-                tracing::warn!("Auracast: advertising \"{}\" failed (0x{status:02X})", g.name);
+                tracing::warn!("Auracast: advertising of broadcast {} failed (0x{status:02X})", i + 1);
                 for earlier in &groups[..i] {
                     self.stack.broadcast_advertise_stop(earlier.big_handle);
                 }
@@ -201,8 +201,7 @@ impl LeCtx<'_> {
             }
             all_params.push(params);
         }
-        let names: Vec<&str> = groups.iter().map(|g| g.name.as_str()).collect();
-        tracing::debug!("Auracast: advertising {names:?}, creating {} BIG(s): {}", groups.len(), describe(&plan));
+        tracing::debug!("Auracast: creating {} BIG(s): {}", groups.len(), describe(&plan));
         self.core.queue = Some(queue);
         self.core.status = Some(status);
         self.core.broadcast = Some(Broadcast {
@@ -257,10 +256,10 @@ impl LeCtx<'_> {
             done(false);
             return false;
         }
-        for g in &groups {
+        for (i, g) in groups.iter().enumerate() {
             let status = self.stack.broadcast_set_pa_data(g.big_handle, &group_base_ad(&plan, g));
             if status != ERROR_CODE_SUCCESS {
-                tracing::warn!("Auracast: the BASE of \"{}\" was not replaced (0x{status:02X})", g.name);
+                tracing::warn!("Auracast: the BASE of broadcast {} was not replaced (0x{status:02X})", i + 1);
             }
         }
         let params = big_params(&config, &plan, &groups);

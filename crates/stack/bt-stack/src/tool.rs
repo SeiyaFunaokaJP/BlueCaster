@@ -49,7 +49,7 @@ impl Observer for Nobody {
 /// wrong is in the report.
 pub fn run_tool(setup: ToolSetup) -> ProbeReport {
     let ToolSetup { tool, transport, usb, capture, firmware_dir } = setup;
-    tracing::debug!("chip tool on {transport:?}");
+    tracing::debug!("chip tool on {:?}", transport.kind());
     let (messages, inbox) = mpsc::channel();
     let (ready, _not_waited_for) = mpsc::channel();
     let (to, report) = mpsc::channel();

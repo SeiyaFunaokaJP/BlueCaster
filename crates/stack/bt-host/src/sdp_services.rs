@@ -12,7 +12,7 @@ pub use bt_config::SDP_SERVICES_DEADLINE as DEADLINE;
 use btstack_sys::consts::*;
 use btstack_sys::{AclState, Stack};
 
-use crate::events::{addr_str, event_type, le16, u8_at};
+use crate::events::{event_type, le16, u8_at};
 
 const ATTR_SERVICE_CLASS_ID_LIST: u16 = 0x0001;
 const ATTR_PROTOCOL_DESCRIPTOR_LIST: u16 = 0x0004;
@@ -61,7 +61,7 @@ impl SdpServices {
         }
         match stack.sdp_query_services(&addr) {
             ERROR_CODE_SUCCESS => {
-                tracing::info!("SDP: asking {} for its services", addr_str(&addr));
+                tracing::info!("SDP: asking the device for its services");
                 self.query = Some(Query { reply, deadline: Instant::now() + DEADLINE, values: BTreeMap::new() });
             }
             ERROR_CODE_COMMAND_DISALLOWED => {

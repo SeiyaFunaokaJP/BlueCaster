@@ -595,8 +595,7 @@ impl LinkTracker {
                     return false;
                 }
                 tracing::info!(
-                    "remote controller of {}: company 0x{company_id:04X} ({}), LMP version {lmp_version}, subversion 0x{lmp_subversion:04X}",
-                    addr_str(&acl.addr),
+                    "remote controller of the device: company 0x{company_id:04X} ({}), LMP version {lmp_version}, subversion 0x{lmp_subversion:04X}",
                     crate::chips::company_name(company_id).unwrap_or("unknown")
                 );
                 true
@@ -614,8 +613,7 @@ impl LinkTracker {
                 let f = RemoteFeatures(raw);
                 acl.d.remote_features = Some(f);
                 tracing::info!(
-                    "remote features of {}: {raw:02X?} (EDR 2 Mbps {}, 3 Mbps {}, largest packet {})",
-                    addr_str(&acl.addr),
+                    "remote features of the device: {raw:02X?} (EDR 2 Mbps {}, 3 Mbps {}, largest packet {})",
                     f.edr_2m(),
                     f.edr_3m(),
                     best_packet(&f)
@@ -632,10 +630,10 @@ impl LinkTracker {
                 if status != ERROR_CODE_SUCCESS {
                     if acl.central_asked.is_some() {
                         // The device stays the central: its piconet clock
-                        tracing::info!("role switch to central with {} failed (0x{status:02X})", addr_str(&addr));
+                        tracing::info!("role switch to central failed (0x{status:02X})");
                         self.central_answered(handle);
                     } else {
-                        tracing::debug!("role change of {} failed (0x{status:02X})", addr_str(&addr));
+                        tracing::debug!("role change failed (0x{status:02X})");
                     }
                     return false;
                 }
@@ -649,11 +647,7 @@ impl LinkTracker {
                 acl.d.central = Some(central);
                 acl.central_asked = None;
                 let read_clock = acl.clock_wanted && acl.d.piconet_clock.is_none();
-                tracing::info!(
-                    "role change: {} with {}",
-                    if central { "central" } else { "peripheral" },
-                    addr_str(&addr)
-                );
+                tracing::info!("role change: {}", if central { "central" } else { "peripheral" });
                 if read_clock {
                     self.queue(LinkRead::PiconetClock, handle);
                 }

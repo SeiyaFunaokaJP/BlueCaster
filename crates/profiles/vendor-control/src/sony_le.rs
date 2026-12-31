@@ -286,7 +286,7 @@ impl<'a> Link<'a> {
             Ok(p) => match mode(&p) {
                 Some(now) => Ok(now),
                 None => {
-                    tracing::info!(target: LOG_TARGET, "Sony LE: the earbuds did not take the change ({:02X?})", &p[2..]);
+                    tracing::info!(target: LOG_TARGET, "Sony LE: the earbuds did not take the change ({} byte(s))", p[2..].len());
                     self.mode()
                 }
             },

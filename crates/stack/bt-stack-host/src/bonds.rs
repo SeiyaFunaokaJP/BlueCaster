@@ -523,13 +523,12 @@ impl Bonds {
                 s.outcomes.retain(|o| o.0 != addr);
             });
             tracing::info!(
-                target: "le",
-                "CTKD: {} gave its LE keys (identity {}, type {}, IRK {})",
-                addr_str(&addr),
-                addr_str(&b.identity_addr),
-                b.identity_addr_type,
-                if is_none(&b.irk) { "none" } else { "received" }
-            );
+                            target: "le",
+                            "CTKD: {} gave its LE keys (identity type {}, IRK {})",
+            addr_str(&addr),
+                            b.identity_addr_type,
+                            if is_none(&b.irk) { "none" } else { "received" }
+                        );
             return;
         }
         let (outcome, status, reason) = match result {

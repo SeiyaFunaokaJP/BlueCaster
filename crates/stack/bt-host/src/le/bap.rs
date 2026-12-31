@@ -87,9 +87,9 @@ pub fn read_device(ctx: &mut LeCtx<'_>, dev: LeDeviceId, done: ReadDeviceDone) {
         d.find_chars(UUID_SERVICE_ASCS, UUID_CHR_SOURCE_ASE).into_iter().cloned().collect();
     let cp = d.find_char(UUID_SERVICE_ASCS, UUID_CHR_ASE_CONTROL_POINT).cloned();
     tracing::debug!(
-        "LE Audio: {}: reading PACS / ASCS: sink PAC {:04X?}, locations {:04X?}, available {:04X?}, supported {:04X?}, \
+        "LE Audio: device {}: reading PACS / ASCS: sink PAC {:04X?}, locations {:04X?}, available {:04X?}, supported {:04X?}, \
          sink ASE {:04X?}, source ASE {:04X?}, control point {:04X?}",
-        d.addr,
+        d.id,
         sink_pacs.iter().map(|c| c.value_handle).collect::<Vec<_>>(),
         locations.as_ref().map(|c| c.value_handle),
         available.as_ref().map(|c| c.value_handle),
@@ -156,9 +156,9 @@ pub fn read_device(ctx: &mut LeCtx<'_>, dev: LeDeviceId, done: ReadDeviceDone) {
         let h = chr.value_handle;
         let on_value = Rc::new(move |ctx: &mut LeCtx<'_>, v: &[u8]| {
             let Some(d) = ctx.device_on(dev, con) else { return };
-            tracing::debug!("LE Audio: {}: Sink PAC 0x{h:04X}: {v:02X?}", d.addr);
+            tracing::debug!("LE Audio: device {}: Sink PAC 0x{h:04X}: {v:02X?}", d.id);
             let Some(recs) = parse_pac_records(v) else {
-                tracing::warn!("LE Audio: {}: malformed Sink PAC ({} bytes)", d.addr, v.len());
+                tracing::warn!("LE Audio: device {}: malformed Sink PAC ({} bytes)", d.id, v.len());
                 return;
             };
             ctx.core.sink_pacs_by_char.insert((con, h), recs);
@@ -180,9 +180,9 @@ pub fn read_device(ctx: &mut LeCtx<'_>, dev: LeDeviceId, done: ReadDeviceDone) {
         let h = chr.value_handle;
         let on_value = Rc::new(move |ctx: &mut LeCtx<'_>, v: &[u8]| {
             let Some(d) = ctx.device_on(dev, con) else { return };
-            tracing::debug!("LE Audio: {}: Source PAC 0x{h:04X}: {v:02X?}", d.addr);
+            tracing::debug!("LE Audio: device {}: Source PAC 0x{h:04X}: {v:02X?}", d.id);
             let Some(recs) = parse_pac_records(v) else {
-                tracing::warn!("LE Audio: {}: malformed Source PAC ({} bytes)", d.addr, v.len());
+                tracing::warn!("LE Audio: device {}: malformed Source PAC ({} bytes)", d.id, v.len());
                 return;
             };
             ctx.core.source_pacs_by_char.insert((con, h), recs);
@@ -206,7 +206,7 @@ pub fn read_device(ctx: &mut LeCtx<'_>, dev: LeDeviceId, done: ReadDeviceDone) {
                 && v.len() >= 4
             {
                 d.source_locations = u32::from_le_bytes([v[0], v[1], v[2], v[3]]);
-                tracing::debug!("LE Audio: {}: source audio locations 0x{:08X}", d.addr, d.source_locations);
+                tracing::debug!("LE Audio: device {}: source audio locations 0x{:08X}", d.id, d.source_locations);
             }
         });
         read_and_listen(ctx, chr.value_handle, on_value, true);
@@ -218,7 +218,7 @@ pub fn read_device(ctx: &mut LeCtx<'_>, dev: LeDeviceId, done: ReadDeviceDone) {
                 && v.len() >= 4
             {
                 d.sink_locations = u32::from_le_bytes([v[0], v[1], v[2], v[3]]);
-                tracing::debug!("LE Audio: {}: sink audio locations 0x{:08X}", d.addr, d.sink_locations);
+                tracing::debug!("LE Audio: device {}: sink audio locations 0x{:08X}", d.id, d.sink_locations);
             }
         });
         read_and_listen(ctx, chr.value_handle, on_value, true);
@@ -232,8 +232,8 @@ pub fn read_device(ctx: &mut LeCtx<'_>, dev: LeDeviceId, done: ReadDeviceDone) {
                 d.available_sink_contexts = u16::from_le_bytes([v[0], v[1]]);
                 d.available_source_contexts = u16::from_le_bytes([v[2], v[3]]);
                 tracing::debug!(
-                    "LE Audio: {}: available contexts sink 0x{:04X} source 0x{:04X}",
-                    d.addr,
+                    "LE Audio: device {}: available contexts sink 0x{:04X} source 0x{:04X}",
+                    d.id,
                     d.available_sink_contexts,
                     d.available_source_contexts
                 );
@@ -251,8 +251,8 @@ pub fn read_device(ctx: &mut LeCtx<'_>, dev: LeDeviceId, done: ReadDeviceDone) {
                 d.supported_sink_contexts = u16::from_le_bytes([v[0], v[1]]);
                 d.supported_source_contexts = u16::from_le_bytes([v[2], v[3]]);
                 tracing::debug!(
-                    "LE Audio: {}: supported contexts sink 0x{:04X} source 0x{:04X}",
-                    d.addr,
+                    "LE Audio: device {}: supported contexts sink 0x{:04X} source 0x{:04X}",
+                    d.id,
                     d.supported_sink_contexts,
                     d.supported_source_contexts
                 );
@@ -299,9 +299,9 @@ pub fn read_device(ctx: &mut LeCtx<'_>, dev: LeDeviceId, done: ReadDeviceDone) {
         Box::new(move |ctx, _| {
             if let Some(d) = ctx.device_on(dev, con) {
                 tracing::info!(
-                    "LE Audio: {}: PACS {}, sink locations 0x{:08x}, contexts available 0x{:04x} supported 0x{:04x}; \
+                    "LE Audio: device {}: PACS {}, sink locations 0x{:08x}, contexts available 0x{:04x} supported 0x{:04x}; \
                      sink PAC: {}",
-                    d.addr,
+                    d.id,
                     if d.has_pacs { "yes" } else { "no" },
                     d.sink_locations,
                     d.available_sink_contexts,
@@ -309,8 +309,8 @@ pub fn read_device(ctx: &mut LeCtx<'_>, dev: LeDeviceId, done: ReadDeviceDone) {
                     le_audio::pacs_ascs::describe_pac_records(&d.sink_pacs)
                 );
                 tracing::info!(
-                    "LE Audio: {}: ASCS {}, {} sink ASE(s), {} ASE(s) in all, control point 0x{:04x}",
-                    d.addr,
+                    "LE Audio: device {}: ASCS {}, {} sink ASE(s), {} ASE(s) in all, control point 0x{:04x}",
+                    d.id,
                     if d.has_ascs { "yes" } else { "no" },
                     d.sink_ase_count(),
                     d.ases.len(),
@@ -318,9 +318,9 @@ pub fn read_device(ctx: &mut LeCtx<'_>, dev: LeDeviceId, done: ReadDeviceDone) {
                 );
                 if d.source_ase_count() > 0 || !d.source_pacs.is_empty() {
                     tracing::info!(
-                        "LE Audio: {}: microphone: {} source ASE(s), source locations 0x{:08x}, contexts available \
+                        "LE Audio: device {}: microphone: {} source ASE(s), source locations 0x{:08x}, contexts available \
                          0x{:04x} supported 0x{:04x}; source PAC: {}",
-                        d.addr,
+                        d.id,
                         d.source_ase_count(),
                         d.source_locations,
                         d.available_source_contexts,
@@ -338,19 +338,18 @@ pub fn read_device(ctx: &mut LeCtx<'_>, dev: LeDeviceId, done: ReadDeviceDone) {
 /// machine
 pub(crate) fn on_ase_value(ctx: &mut LeCtx<'_>, dev: LeDeviceId, con: u16, h: u16, v: &[u8]) {
     let Some(d) = ctx.device_on_mut(dev, con) else { return };
-    let addr = d.addr;
     let Some(ase) = d.ases.iter_mut().find(|a| a.value_handle == h) else { return };
     let mut parsed = ase.clone();
     if !parse_ase_value(v, &mut parsed) {
-        tracing::warn!("LE Audio: {addr}: malformed ASE value ({} bytes)", v.len());
+        tracing::warn!("LE Audio: device {dev}: malformed ASE value ({} bytes)", v.len());
         return;
     }
     let old = ase.state;
-    tracing::debug!("LE Audio: {addr}: ASE value 0x{h:04X} {v:02X?} -> {parsed:?}");
+    tracing::debug!("LE Audio: device {dev}: ASE value 0x{h:04X} {v:02X?} -> {parsed:?}");
     *ase = parsed;
     let (id, state, sink) = (ase.id, ase.state, ase.sink);
     if old != state {
-        tracing::info!("LE Audio: {addr} ASE {id} ({}): {}", if sink { "sink" } else { "source" }, state.name());
+        tracing::info!("LE Audio: device {dev} ASE {id} ({}): {}", if sink { "sink" } else { "source" }, state.name());
     }
     ctx.with_unicast(|u, env| u.on_ase_update(env, dev, id));
 }
@@ -1714,7 +1713,7 @@ impl Unicast {
             if state != AseState::Streaming {
                 // The server disabled / released it (e.g. the headset
                 // switched to another source)
-                tracing::warn!("LE Audio: {} ASE {ase_id} left Streaming ({})", d.addr, state.name());
+                tracing::warn!("LE Audio: device {} ASE {ase_id} left Streaming ({})", d.id, state.name());
                 let streams = |c: &CisPlan| {
                     self.cis_connected.contains(&c.cis_handle)
                         && env
@@ -1730,7 +1729,7 @@ impl Unicast {
                 // this device or another one): the sound plays on, without
                 // that microphone
                 if !sink && self.plan.as_ref().is_some_and(|p| p.sink_cis().any(&streams)) {
-                    tracing::warn!("LE Audio: {} microphone ASE {ase_id} ended, the sound plays on", d.addr);
+                    tracing::warn!("LE Audio: device {} microphone ASE {ase_id} ended, the sound plays on", d.id);
                     return;
                 }
                 // Another device still streaming plays on (an earbud that
@@ -1754,13 +1753,12 @@ impl Unicast {
         if v.len() < 2 {
             return;
         }
-        let addr = env.device(dev.0).map(|d| d.addr.to_string()).unwrap_or_default();
-        tracing::debug!("LE Audio: {addr}: ASE control point response {v:02X?} in {}", self.phase.name());
+        tracing::debug!("LE Audio: device {dev}: ASE control point response {v:02X?} in {}", self.phase.name());
         let (op, count) = (v[0], v[1]);
         if count == 0xFF {
             if v.len() >= 5 && v[3] != 0 {
                 tracing::warn!(
-                    "LE Audio: {addr}: ASE control point op 0x{op:02x} rejected: response 0x{:02x} reason 0x{:02x}",
+                    "LE Audio: device {dev}: ASE control point op 0x{op:02x} rejected: response 0x{:02x} reason 0x{:02x}",
                     v[3],
                     v[4]
                 );
@@ -1777,7 +1775,9 @@ impl Unicast {
             if code == 0 {
                 continue;
             }
-            tracing::warn!("LE Audio: {addr}: ASE {ase_id} op 0x{op:02x}: response 0x{code:02x} reason 0x{reason:02x}");
+            tracing::warn!(
+                "LE Audio: device {dev}: ASE {ase_id} op 0x{op:02x}: response 0x{code:02x} reason 0x{reason:02x}"
+            );
             let planned = self.plan.as_ref().is_some_and(|p| p.has_ase(dev.0, ase_id));
             let start_phase =
                 matches!(self.phase, Phase::ConfigCodec | Phase::CreateCig | Phase::ConfigQos | Phase::Enable);
@@ -1792,7 +1792,7 @@ impl Unicast {
                     let rejected: Vec<u8> = entries.iter().map(|e| e[0]).collect();
                     for e in entries.iter().skip(1) {
                         tracing::warn!(
-                            "LE Audio: {addr}: ASE {} op 0x{op:02x}: response 0x{:02x} reason 0x{:02x}",
+                            "LE Audio: device {dev}: ASE {} op 0x{op:02x}: response 0x{:02x} reason 0x{:02x}",
                             e[0],
                             e[1],
                             e[2]

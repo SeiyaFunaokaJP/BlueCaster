@@ -170,7 +170,7 @@ fn read_all(file: &Path) -> Vec<CachedDb> {
     });
     let Some(text) = read.ok().and_then(|bytes| String::from_utf8(bytes).ok()) else { return Vec::new() };
     parse(&text).unwrap_or_else(|| {
-        tracing::warn!(target: LOG_TARGET, "LE Audio: {} does not parse, services are discovered again", file.display());
+        tracing::warn!(target: LOG_TARGET, "LE Audio: the kept services do not parse, services are discovered again");
         Vec::new()
     })
 }
@@ -185,9 +185,7 @@ fn write(file: &Path, data: &[u8]) -> Result<(), ()> {
             let _ = std::fs::remove_file(&tmp);
         })
     });
-    written.map_err(
-        |e| tracing::warn!(target: LOG_TARGET, "LE Audio: cannot keep the services in {}: {e}", file.display()),
-    )
+    written.map_err(|e| tracing::warn!(target: LOG_TARGET, "LE Audio: cannot keep the services: {e}"))
 }
 
 /// One change of the list at a time: the stack's thread keeps a device's

@@ -182,10 +182,6 @@ impl Group {
         self.shared.count.store(self.devices.len(), Ordering::Release);
     }
 
-    fn addr(&self, id: LeDeviceId) -> Option<&str> {
-        self.devices.get(&id).map(|v| v.addr.as_str())
-    }
-
     /// The device, if it is still on the link `con`
     fn find(&mut self, id: LeDeviceId, con: u16) -> Option<&mut VcsDevice> {
         self.devices.get_mut(&id).filter(|v| v.con == con)
@@ -220,14 +216,14 @@ impl Group {
     fn on_state(&mut self, id: LeDeviceId, con: u16, value: &[u8], from_notification: bool, out: &mut Vec<GattOp>) {
         let Some(v) = self.devices.get_mut(&id).filter(|v| v.con == con) else { return };
         tracing::debug!(
-            "VCP: {}: Volume State {value:02X?} ({}), busy {}, want {:?}",
-            v.addr,
+            "VCP: device {}: Volume State {value:02X?} ({}), busy {}, want {:?}",
+            id,
             if from_notification { "notified" } else { "read" },
             v.busy(),
             v.want
         );
         let [setting, mute, counter, ..] = *value else {
-            warn!("VCP: {}: malformed Volume State ({} bytes)", v.addr, value.len());
+            warn!("VCP: device {}: malformed Volume State ({} bytes)", id, value.len());
             return;
         };
         let mute = mute != 0;
@@ -240,8 +236,8 @@ impl Group {
         v.counter = counter;
         if changed {
             info!(
-                "VCP: {}: Volume State {}/255 ({}/127){}, change counter {}{}",
-                v.addr,
+                "VCP: device {}: Volume State {}/255 ({}/127){}, change counter {}{}",
+                id,
                 v.setting,
                 to_level(v.setting),
                 if v.mute { ", muted" } else { "" },
@@ -261,12 +257,12 @@ impl Group {
             match self.target {
                 None => {
                     // The first device decides: Windows takes its volume over
-                    info!("VCP: group volume {}/255 ({}/127) from {}", setting, to_level(setting), v.addr);
+                    info!("VCP: group volume {}/255 ({}/127) from device {}", setting, to_level(setting), id);
                     self.target = Some(setting);
                     self.publish();
                 }
                 Some(target) if setting != target && v.want.is_none() => {
-                    info!("VCP: {}: setting it to the group volume {}/255", v.addr, target);
+                    info!("VCP: device {}: setting it to the group volume {}/255", id, target);
                     v.want = Some(target);
                 }
                 Some(_) => {}
@@ -281,7 +277,7 @@ impl Group {
             return;
         }
         if v.mute != old_mute {
-            info!("VCP: {} {} on the device", v.addr, if v.mute { "muted" } else { "unmuted" });
+            info!("VCP: device {} {} on the device", id, if v.mute { "muted" } else { "unmuted" });
         }
         self.follow_device(id, out);
     }
@@ -331,7 +327,7 @@ impl Group {
     fn sync(&mut self, id: LeDeviceId, out: &mut Vec<GattOp>) {
         let Some(v) = self.devices.get_mut(&id) else { return };
         if v.busy() || !v.known {
-            tracing::debug!("VCP: {}: sync deferred (busy {}, state known {})", v.addr, v.busy(), v.known);
+            tracing::debug!("VCP: device {}: sync deferred (busy {}, state known {})", id, v.busy(), v.known);
             return;
         }
         let sent = match v.want {
@@ -359,7 +355,7 @@ impl Group {
             Sent::Unmute => v.setting,
         };
         v.device_changed = false;
-        tracing::debug!("VCP: {}: {} -> control point 0x{:04X} {value:02X?}", v.addr, sent.name(), v.cp_handle);
+        tracing::debug!("VCP: device {}: {} -> control point 0x{:04X} {value:02X?}", id, sent.name(), v.cp_handle);
         out.push(GattOp::Write { id, con: v.con, handle: v.cp_handle, value });
     }
 
@@ -367,14 +363,14 @@ impl Group {
     /// Change Counter)
     fn write_done(&mut self, id: LeDeviceId, con: u16, status: u8, out: &mut Vec<GattOp>) {
         let Some(v) = self.find(id, con) else { return };
-        tracing::debug!("VCP: {}: control point write done (ATT 0x{status:02X})", v.addr);
+        tracing::debug!("VCP: device {}: control point write done (ATT 0x{status:02X})", id);
         if status == ATT_ERROR_HCI_DISCONNECT_RECEIVED {
             v.sent = None; // the link is going away; on_disconnected drops it
             return;
         }
         let Some(sent) = v.sent else { return };
         if status == ATT_ERROR_INVALID_CHANGE_COUNTER {
-            warn!("VCP: {}: {}: Invalid Change Counter (0x80), reading Volume State again", v.addr, sent.name());
+            warn!("VCP: device {}: {}: Invalid Change Counter (0x80), reading Volume State again", id, sent.name());
         }
         out.push(GattOp::ReadAfterWrite { id, con, handle: v.state_handle, write_status: status });
     }
@@ -418,20 +414,20 @@ impl Group {
         let what = sent.name();
         let mut retry = false;
         if status == 0 {
-            info!("VCP: {}: {} done", v.addr, what);
+            info!("VCP: device {}: {} done", id, what);
             v.retried = false;
         } else if status == ATT_ERROR_INVALID_CHANGE_COUNTER && device {
             // The counter moved because the volume was changed on the
             // device: that change is newer than the request, do not
             // overwrite it
-            info!("VCP: {}: {} not retried: the volume was changed on the device meanwhile", v.addr, what);
+            info!("VCP: device {}: {} not retried: the volume was changed on the device meanwhile", id, what);
             v.retried = false;
         } else if status == ATT_ERROR_INVALID_CHANGE_COUNTER && !v.retried {
-            info!("VCP: {}: {}: retrying with change counter {}", v.addr, what, v.counter);
+            info!("VCP: device {}: {}: retrying with change counter {}", id, what, v.counter);
             v.retried = true;
             retry = true;
         } else {
-            warn!("VCP: {}: {} failed: {} (0x{:02x})", v.addr, what, att_error_text(status), status);
+            warn!("VCP: device {}: {} failed: {} (0x{:02x})", id, what, att_error_text(status), status);
             v.retried = false;
         }
         if retry {
@@ -500,17 +496,11 @@ fn run(ctx: &mut LeCtx<'_>, ops: Vec<GattOp>) {
     }
 }
 
-/// The address of a VCS device for a callback's log line ("?" if gone)
-fn addr_of(ctx: &mut LeCtx<'_>, id: LeDeviceId) -> Option<String> {
-    ctx.module_mut::<VcpModule>().and_then(|m| m.group.addr(id).map(str::to_string))
-}
-
-fn log_flags(ctx: &mut LeCtx<'_>, id: LeDeviceId, value: &[u8]) {
+fn log_flags(id: LeDeviceId, value: &[u8]) {
     let Some(&flags) = value.first() else { return };
-    let Some(addr) = addr_of(ctx, id) else { return };
     info!(
-        "VCP: {}: Volume Flags 0x{:02x} ({})",
-        addr,
+        "VCP: device {}: Volume Flags 0x{:02x} ({})",
+        id,
         flags,
         if flags & 0x01 != 0 { "volume set by the user" } else { "default volume" }
     );
@@ -534,8 +524,8 @@ impl LeModule for VcpModule {
                 continue;
             }
             info!(
-                "VCP: {}: {} {}(not used)",
-                addr,
+                "VCP: device {}: {} {}(not used)",
+                dev,
                 if s.uuid16 == UUID_SERVICE_VOCS { "Volume Offset Control" } else { "Audio Input Control" },
                 if s.included_by == svc.start_handle { "included in VCS " } else { "" }
             );
@@ -545,12 +535,12 @@ impl LeModule for VcpModule {
         let flags = d.find_char(UUID_SERVICE_VCS, UUID_VOLUME_FLAGS).cloned();
         let con = d.acl;
         let (Some(state), Some(cp)) = (state, cp) else {
-            warn!("VCP: {}: Volume Control Service without Volume State / Control Point", addr);
+            warn!("VCP: device {}: Volume Control Service without Volume State / Control Point", dev);
             return;
         };
         info!(
-            "VCP: {}: Volume Control Service (Volume State 0x{:04x}, Control Point 0x{:04x})",
-            addr, state.value_handle, cp.value_handle
+            "VCP: device {}: Volume Control Service (Volume State 0x{:04x}, Control Point 0x{:04x})",
+            dev, state.value_handle, cp.value_handle
         );
         self.group.add(dev, VcsDevice::new(con, addr, state.value_handle, cp.value_handle));
 
@@ -567,10 +557,9 @@ impl LeModule for VcpModule {
             con,
             &state,
             false,
-            Some(Box::new(move |ctx, status| {
+            Some(Box::new(move |_, status| {
                 if status != 0 && status != ATT_ERROR_HCI_DISCONNECT_RECEIVED {
-                    let addr = addr_of(ctx, id).unwrap_or_else(|| "?".to_string());
-                    warn!("VCP: {addr}: Volume State notifications not enabled (0x{status:02x})");
+                    warn!("VCP: device {id}: Volume State notifications not enabled (0x{status:02x})");
                 }
             })),
         );
@@ -581,8 +570,7 @@ impl LeModule for VcpModule {
                 if status == 0 {
                     VcpModule::with_group(ctx, Some((id, con)), |g, out| g.on_state(id, con, value, false, out));
                 } else if status != ATT_ERROR_HCI_DISCONNECT_RECEIVED {
-                    let addr = addr_of(ctx, id).unwrap_or_else(|| "?".to_string());
-                    warn!("VCP: {addr}: reading Volume State failed (0x{status:02x})");
+                    warn!("VCP: device {id}: reading Volume State failed (0x{status:02x})");
                 }
             }),
         );
@@ -590,14 +578,14 @@ impl LeModule for VcpModule {
             gatt.read(
                 con,
                 flags.value_handle,
-                Box::new(move |ctx, status, value| {
+                Box::new(move |_, status, value| {
                     if status == 0 {
-                        log_flags(ctx, id, value);
+                        log_flags(id, value);
                     }
                 }),
             );
             if flags.properties & PROPERTY_NOTIFY != 0 {
-                gatt.listen(con, flags.value_handle, Box::new(move |ctx, value| log_flags(ctx, id, value)));
+                gatt.listen(con, flags.value_handle, Box::new(move |_, value| log_flags(id, value)));
                 gatt.subscribe(con, &flags, false, None);
             }
         }

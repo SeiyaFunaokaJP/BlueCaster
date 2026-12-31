@@ -361,7 +361,7 @@ impl<W: Wire> Link<W> {
             Ok(Reply::Data(data)) => match *data.as_slice() {
                 [role, mask] if role == model.role => Some(mask),
                 _ => {
-                    tracing::info!(target: LOG_TARGET, "FiiO: codec list answer {data:02X?} not as expected, left as it is");
+                    tracing::info!(target: LOG_TARGET, "FiiO: codec list answer {len} byte(s) not as expected, left as it is", len = data.len());
                     None
                 }
             },

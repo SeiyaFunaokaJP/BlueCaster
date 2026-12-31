@@ -8,8 +8,6 @@ pub use bt_store::le_import::{PendingLeBond, add, load, remove};
 use bt_store::saver::Saver;
 use btstack_sys::{LeBondAdded, Stack};
 
-use crate::events::addr_str;
-
 /// After le_init: adds the waiting bonds and removes the file once they are
 /// saved, without waiting for that (a bond SM
 /// could not take is not tried again: the device can still give its keys
@@ -21,7 +19,7 @@ pub(crate) fn apply(stack: &Stack, file: &Path, saver: Option<&Arc<Saver>>) {
     }
     for p in &pending {
         let added = stack.add_le_bond_of_classic(&p.classic, &p.bond);
-        tracing::info!(target: "le", "Windows' LE keys of {}: {added:?}", addr_str(&p.classic));
+        tracing::info!(target: "le", "Windows' LE keys of a device: {added:?}");
         if added == LeBondAdded::NoLe {
             return;
         }

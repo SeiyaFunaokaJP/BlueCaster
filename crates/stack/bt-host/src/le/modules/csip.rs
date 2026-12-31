@@ -527,17 +527,17 @@ fn sirk_of(ltk: Option<Key>, v: &[u8]) -> Result<(Key, bool), &'static str> {
 }
 
 /// The SIRK read finished (v1 on_sirk): m.sirk / m.ok
-fn on_sirk(ltk: Option<Key>, addr: &str, m: &mut Member, status: u8, v: &[u8]) {
+fn on_sirk(ltk: Option<Key>, dev: LeDeviceId, m: &mut Member, status: u8, v: &[u8]) {
     if status != 0 {
         tracing::warn!(
-            "CSIP: {addr}: reading the SIRK failed (0x{status:02x}{})",
+            "CSIP: device {dev}: reading the SIRK failed (0x{status:02x}{})",
             if status == ATT_ERROR_OOB_SIRK_ONLY { ", OOB SIRK only: not supported" } else { "" }
         );
         return;
     }
     match sirk_of(ltk, v) {
         Ok((sirk, encrypted)) => (m.sirk, m.encrypted_sirk, m.ok) = (sirk, encrypted, true),
-        Err(why) => tracing::warn!("CSIP: {addr}: {why}"),
+        Err(why) => tracing::warn!("CSIP: device {dev}: {why}"),
     }
 }
 
@@ -772,15 +772,17 @@ fn release_next(
             handle,
             vec![LOCK_UNLOCKED],
             Some(Box::new(move |ctx, status| {
-                let addr = addr_of(ctx, id);
                 if let Some(x) = rc.borrow_mut().member(id, con) {
                     x.lock = LOCK_UNLOCKED;
                     x.we_locked = false;
                 }
                 if status == 0 {
-                    tracing::info!("CSIP: {addr}: lock released");
+                    tracing::info!("CSIP: device {id}: lock released");
                 } else if status != ATT_DISCONNECTED {
-                    tracing::warn!("CSIP: {addr}: releasing the lock failed: {} (0x{status:02x})", lock_error(status));
+                    tracing::warn!(
+                        "CSIP: device {id}: releasing the lock failed: {} (0x{status:02x})",
+                        lock_error(status)
+                    );
                 }
                 release_next(ctx, rc, order, i + 1, done);
             })),
@@ -904,7 +906,7 @@ impl LeModule for CsipModule {
             let set = by_rsi.or_else(|| result.identity.and_then(|id| st.stored_set(&id.addr)));
             let Some(set) = set else { return };
             if by_rsi.is_some() {
-                tracing::debug!("CSIP: {} RSI {:02X?} resolves to coordinated set {set}", result.addr, result.rsi);
+                tracing::debug!("CSIP: an RSI heard resolves to coordinated set {set}");
             } else if result.set_id != Some(set as u32) {
                 // Its address beside its identity would tie the two
                 // together in the log: neither is written
@@ -948,8 +950,8 @@ impl LeModule for CsipModule {
         let of_set = [UUID_CHAR_SIRK, UUID_CHAR_SET_SIZE, UUID_CHAR_RANK]
             .map(|uuid| d.find_char(UUID_SERVICE_CSIS, uuid).cloned());
         tracing::debug!(
-            "CSIP: {}: CSIS SIRK {:04X?}, reads {:?}, lock {:04X?}",
-            d.addr,
+            "CSIP: device {}: CSIS SIRK {:04X?}, reads {:?}, lock {:04X?}",
+            d.id,
             sirk,
             reads.iter().map(|(h, f)| format!("{f:?}@0x{h:04X}")).collect::<Vec<_>>(),
             lock.as_ref().map(|l| l.value_handle)
@@ -983,7 +985,7 @@ impl LeModule for CsipModule {
             ctx.gatt().listen(
                 con,
                 lock.value_handle,
-                Box::new(move |ctx, v| {
+                Box::new(move |_, v| {
                     let Some(&value) = v.first() else { return };
                     tracing::debug!("CSIP: device {}: Set Member Lock notified {value}", dev.0);
                     let released = {
@@ -997,7 +999,7 @@ impl LeModule for CsipModule {
                         released
                     };
                     if released {
-                        tracing::info!("CSIP: {} released the lock BlueCaster held (lock timeout)", addr_of(ctx, dev));
+                        tracing::info!("CSIP: device {dev} released the lock BlueCaster held (lock timeout)");
                     }
                 }),
             );
@@ -1028,11 +1030,10 @@ impl LeModule for CsipModule {
             con,
             sirk,
             Box::new(move |ctx, status, v| {
-                let addr = addr_of(ctx, dev);
                 let ltk = link_key(ctx, dev, con);
                 let mut st = rc.borrow_mut();
                 let Some(x) = st.member(dev, con) else { return };
-                on_sirk(ltk, &addr, x, status, v);
+                on_sirk(ltk, dev, x, status, v);
                 let again = read_done(ctx, &mut st, dev);
                 drop(st);
                 if again {
@@ -1048,7 +1049,7 @@ impl LeModule for CsipModule {
                 Box::new(move |ctx, status, v| {
                     let mut st = rc.borrow_mut();
                     let Some(x) = st.member(dev, con) else { return };
-                    tracing::debug!("CSIP: device {}: {field:?} read (0x{status:02X}): {v:02X?}", dev.0);
+                    tracing::debug!("CSIP: device {}: {field:?} read (0x{status:02X}), {} byte(s)", dev.0, v.len());
                     if let (0, Some(&b)) = (status, v.first()) {
                         match field {
                             Field::Size => x.size = b,
@@ -1148,7 +1149,7 @@ impl LeGroupHooks for CsipHooks {
             have.retain(|s| {
                 let gone = s.id != me.id && !up.iter().any(|u| u.id == s.id);
                 if gone {
-                    tracing::warn!("CSIP: set member {} went down, left out", s.addr);
+                    tracing::warn!("CSIP: set member device {} went down, left out", s.id);
                 }
                 !gone
             });
@@ -1232,13 +1233,13 @@ impl CsipHooks {
                 ) {
                     Ok(id) => id,
                     Err(error) => {
-                        tracing::warn!("CSIP: set member {}: {error}", r.addr);
+                        tracing::warn!("CSIP: a set member was not connected: {error}");
                         continue;
                     }
                 };
                 let snap = if wait_member(host, id) { snapshot(host, id).filter(|s| s.set == set) } else { None };
                 let Some(s) = snap else {
-                    tracing::warn!("CSIP: {} is not a member of coordinated set {set} after all: not used", r.addr);
+                    tracing::warn!("CSIP: device {id} is not a member of coordinated set {set} after all: not used");
                     host.le_disconnect(id);
                     continue;
                 };
@@ -1419,8 +1420,8 @@ fn lock_set(host: &BtHost, set: usize, have: &[Snap], cancelled: &dyn Fn() -> bo
         });
         if error != ATT_ERROR_LOCK_DENIED {
             tracing::warn!(
-                "CSIP: coordinated set {set}: locking {} failed: {} (0x{error:02x}): streaming without the lock",
-                refused.addr,
+                "CSIP: coordinated set {set}: locking device {} failed: {} (0x{error:02x}): streaming without the lock",
+                refused.id,
                 lock_error(error)
             );
             return;
@@ -1430,9 +1431,9 @@ fn lock_set(host: &BtHost, set: usize, have: &[Snap], cancelled: &dyn Fn() -> bo
         }
         let wait = LOCK_BACKOFF_MS * attempt + jitter_ms();
         tracing::info!(
-            "CSIP: coordinated set {set}: Lock Denied by {} (another coordinator holds it): released, trying again in \
+            "CSIP: coordinated set {set}: Lock Denied by device {} (another coordinator holds it): released, trying again in \
              {wait} ms",
-            refused.addr
+            refused.id
         );
         let mut t = 0;
         while t < wait && !cancelled() {

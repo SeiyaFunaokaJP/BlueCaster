@@ -68,12 +68,11 @@ impl LeModule for BasModule {
         }
         let Some(d) = ctx.device(dev) else { return };
         let Some(chr) = d.find_char(UUID_SERVICE_BAS, UUID_BATTERY_LEVEL).cloned() else {
-            tracing::debug!("BAS: {}: no Battery Level", d.addr);
+            tracing::debug!("BAS: device {}: no Battery Level", dev.0);
             return;
         };
         let con = d.acl;
-        let addr = d.addr.to_string();
-        info!("BAS: {addr}: Battery Level (0x{:04x})", chr.value_handle);
+        info!("BAS: device {}: Battery Level (0x{:04x})", dev.0, chr.value_handle);
         let gatt = ctx.gatt();
         gatt.listen(con, chr.value_handle, Box::new(move |ctx, value| BasModule::on_level(ctx, dev, value)));
         // Notifications are optional in BAS: a refusal is no problem

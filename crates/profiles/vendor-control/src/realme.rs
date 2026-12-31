@@ -1052,13 +1052,15 @@ impl Realme {
                         }
                     }
                 } else {
-                    tracing::info!(target: LOG_TARGET, "{}: product not read ({payload:02X?}), no noise control", self.name);
+                    tracing::info!(target: LOG_TARGET, "{}: product not read ({len} byte(s)), no noise control", self.name, len = payload.len());
                     self.no_noise_control();
                 }
             }
             EQ_READ => match read_preset(self.presets, &payload) {
                 Some(preset) => self.eq_shown(preset, status),
-                None => tracing::info!(target: LOG_TARGET, "{}: equalizer preset not read ({payload:02X?})", self.name),
+                None => {
+                    tracing::info!(target: LOG_TARGET, "{}: equalizer preset not read ({len} byte(s))", self.name, len = payload.len())
+                }
             },
             EQ_WRITE => self.eq_written(&payload, now),
             NOISE_READ => self.noise_read(&payload, status),
@@ -1066,7 +1068,7 @@ impl Realme {
             FEATURES_READ => self.multipoint_read(&payload, now, status),
             FEATURE_WRITE => self.multipoint_written(&payload, now, status),
             BATTERY_READ if !read_batteries(&payload, status) => {
-                tracing::debug!(target: LOG_TARGET, "{}: battery read {payload:02X?}", self.name);
+                tracing::debug!(target: LOG_TARGET, "{}: battery read {len} byte(s)", self.name, len = payload.len());
             }
             _ => {}
         }
@@ -1075,12 +1077,12 @@ impl Realme {
     fn noise_read(&mut self, payload: &[u8], status: &mut BudsStatus) {
         self.noise_misses = 0;
         let Some(value) = read_value(payload) else {
-            tracing::info!(target: LOG_TARGET, "{}: noise mode not read ({payload:02X?})", self.name);
+            tracing::info!(target: LOG_TARGET, "{}: noise mode not read ({len} byte(s))", self.name, len = payload.len());
             return;
         };
         // A product not known: its values may mean other modes
         let Some(table) = self.table else {
-            tracing::info!(target: LOG_TARGET, "{}: noise read {payload:02X?}, product not known, no noise control", self.name);
+            tracing::info!(target: LOG_TARGET, "{}: noise read {len} byte(s), product not known, no noise control", self.name, len = payload.len());
             self.noise = false;
             return;
         };
@@ -1091,7 +1093,7 @@ impl Realme {
         // Read, but not a mode known: the modes stay offered, none shown
         let Some(mode) = value.and_then(|v| table.mode(v)) else {
             if first || status.noise.is_some() {
-                tracing::info!(target: LOG_TARGET, "{}: noise mode not known ({payload:02X?})", self.name);
+                tracing::info!(target: LOG_TARGET, "{}: noise mode not known ({len} byte(s))", self.name, len = payload.len());
             }
             status.noise = None;
             return;

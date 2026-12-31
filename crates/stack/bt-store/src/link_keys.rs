@@ -242,7 +242,7 @@ impl FileLinkKeyStore {
             }
         }
         self.save();
-        tracing::info!(target: LOG_TARGET, "link keys: stored the key of {}", bt_api::addr_str(addr));
+        tracing::info!(target: LOG_TARGET, "link keys: stored the key of a device");
         tracing::debug!(target: LOG_TARGET, "link keys: key type {key_type}, {} stored in all", self.entries.len());
         // The shared file keeps the latest key of each device
         if let Some(shared) = &self.shared {
@@ -255,7 +255,7 @@ impl FileLinkKeyStore {
         self.drop_entry(addr);
         // A forgotten or newly paired device has no use for an older key
         if self.remove_replaced(addr).is_some() {
-            tracing::debug!(target: LOG_TARGET, "link keys: dropped the replaced key of {}", bt_api::addr_str(addr));
+            tracing::debug!(target: LOG_TARGET, "link keys: dropped the replaced key of a device");
         }
     }
 
@@ -269,7 +269,7 @@ impl FileLinkKeyStore {
             self.derived.retain(|a| a != addr);
             self.entries.retain(|e| &e.addr != addr);
             self.save();
-            tracing::info!(target: LOG_TARGET, "link keys: deleted the key of {}", bt_api::addr_str(addr));
+            tracing::info!(target: LOG_TARGET, "link keys: deleted the key of a device");
             // The shared file's copy goes with it if it is this pairing's
             // (another adapter's key of the device stays, and so does one
             // this adapter only copied from the shared file)
@@ -416,8 +416,7 @@ impl LinkKeyStore for FileLinkKeyStore {
     fn get(&mut self, addr: &[u8; 6]) -> Option<([u8; 16], i32)> {
         let found = self.entries.iter().find(|e| &e.addr == addr).map(|e| (e.key, e.key_type));
         tracing::debug!(target: LOG_TARGET,
-            "link keys: lookup for {}: {}",
-            bt_api::addr_str(addr),
+            "link keys: lookup: {}",
             match &found {
                 Some((_, t)) => format!("found (type {t})"),
                 None => "none".into(),
@@ -445,7 +444,7 @@ impl LinkKeyStore for FileLinkKeyStore {
         }
         kept.entries.push(LinkKeyEntry { addr: *addr, key: *key, key_type });
         kept.save();
-        tracing::info!(target: LOG_TARGET, "link keys: kept the replaced key of {}", bt_api::addr_str(addr));
+        tracing::info!(target: LOG_TARGET, "link keys: kept the replaced key of a device");
     }
 
     fn take_replaced(&mut self, addr: &[u8; 6]) -> Option<([u8; 16], i32)> {

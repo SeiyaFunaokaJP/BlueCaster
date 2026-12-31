@@ -695,7 +695,7 @@ impl<'a> LeCtx<'a> {
             con,
             chr.value_handle,
             Box::new(move |ctx, value| {
-                tracing::info!("LE Audio: device {}: Service Changed {value:02X?}", id.0);
+                tracing::info!("LE Audio: device {}: Service Changed, {} byte(s)", id.0, value.len());
                 ctx.forget_kept_services(id, "Service Changed");
                 // Set up with handles that may be gone: again, with a
                 // discovery

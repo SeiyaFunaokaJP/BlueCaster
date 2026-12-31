@@ -197,6 +197,18 @@ enum Reply {
     Empty,
 }
 
+impl Reply {
+    /// For the log: no value read from the headphones
+    fn name(&self) -> String {
+        match self {
+            Reply::Value(v) => format!("{} byte(s)", v.len()),
+            Reply::Status => "success, no value".into(),
+            Reply::Refused(status) => format!("status {status:#04X}"),
+            Reply::Empty => "nothing".into(),
+        }
+    }
+}
+
 /// The frame as an answer to `command`
 fn reply(f: &Frame, command: u16) -> Option<Reply> {
     if f.command != command || !matches!(f.kind, ANSWER | NOTICE) {
@@ -332,7 +344,7 @@ impl<'a> Link<'a> {
                 // The value may follow in a notice
                 Ok(Reply::Status) => {}
                 Ok(r) => {
-                    tracing::info!(target: LOG_TARGET, "Technics: read {command:#06X} answered {r:?}");
+                    tracing::info!(target: LOG_TARGET, "Technics: read {command:#06X} answered {}", r.name());
                     return None;
                 }
                 Err(Wait::Timeout) => {
@@ -349,7 +361,7 @@ impl<'a> Link<'a> {
         let value = self.read(MODE_READ)?;
         let m = mode(&value);
         if m.is_none() {
-            tracing::info!(target: LOG_TARGET, "Technics: connection mode {value:02X?} is not one known, left as it is");
+            tracing::info!(target: LOG_TARGET, "Technics: connection mode {len} byte(s) is not one known, left as it is", len = value.len());
         }
         m
     }
@@ -711,7 +723,7 @@ impl Buds {
                     }
                 },
                 _ => {
-                    tracing::info!(target: LOG_TARGET, "Technics: the model read answered {r:?}, nothing more is sent");
+                    tracing::info!(target: LOG_TARGET, "Technics: the model read answered {}, nothing more is sent", r.name());
                     self.gate = Gate::Wrong;
                 }
             },

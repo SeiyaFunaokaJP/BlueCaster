@@ -182,7 +182,7 @@ impl<'a> Link<'a> {
         let deadline = Instant::now() + ANSWER_TIMEOUT;
         loop {
             while let Some(p) = self.received.pop_front() {
-                tracing::debug!(target: LOG_TARGET, "vivo: received {:04X}/{:04X} {:02X?}", p.vendor, p.command, p.payload);
+                tracing::debug!(target: LOG_TARGET, "vivo: received {:04X}/{:04X}, {} byte(s)", p.vendor, p.command, p.payload.len());
                 if p.vendor == VIVO && p.command == TIME_ASKED && !self.channel.send(time_answer()) {
                     return Err(Read::Closed);
                 }

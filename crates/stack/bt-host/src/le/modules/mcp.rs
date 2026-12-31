@@ -231,7 +231,7 @@ impl McpModule {
         let Some(&op) = value.first() else { return Err(ATT_ERROR_INVALID_ATTRIBUTE_VALUE_LENGTH) };
         let mi = self.backend.info();
         tracing::info!("MCP: control point {} (0x{op:02x}) from 0x{con:04x}", opcode_name(op));
-        tracing::debug!("MCP: control point value {value:02X?}, media state 0x{:02X}", mi.state);
+        tracing::debug!("MCP: control point value of {} byte(s), media state 0x{:02X}", value.len(), mi.state);
         // The IPC clients get the button, also when it is refused below
         if value.len() == 1
             && let (Some(button), Some(events)) = (mcp_button(op), &self.events)
@@ -443,11 +443,11 @@ impl LeModule for McpModule {
     fn on_att_read(&mut self, _ctx: &mut LeCtx<'_>, read: &AttRead) -> Result<Vec<u8>, u8> {
         let r = self.read_value(read.con, read.handle, read.offset);
         tracing::debug!(
-            "MCP: read 0x{:04X} offset {} by 0x{:04X}: {:02X?}",
+            "MCP: read 0x{:04X} offset {} by 0x{:04X}: {:?} byte(s)",
             read.handle,
             read.offset,
             read.con,
-            r.as_deref()
+            r.as_ref().map(Vec::len)
         );
         r
     }
@@ -457,7 +457,7 @@ impl LeModule for McpModule {
             return Err(ATT_ERROR_WRITE_NOT_PERMITTED);
         }
         // A receiver of the broadcast not let to control the player
-        if let Some(addr) = ctx.silenced_peer(write.con) {
+        if ctx.silenced_peer(write.con).is_some() {
             if write.handle == self.h.cp
                 && let Some(&op) = write.value.first()
             {
@@ -470,18 +470,14 @@ impl LeModule for McpModule {
                 };
                 if let Some(state) = own {
                     tracing::info!(
-                        "MCP: {} from {} kept to it (Auracast receiver not let to control the player)",
+                        "MCP: {} from 0x{:04x} kept to it (Auracast receiver not let to control the player)",
                         opcode_name(op),
-                        crate::addr_str(&addr)
+                        write.con
                     );
                     self.show_own_state(write.con, state);
                     (self.reply_later)(write.con, op, le_audio::mcp_model::RESULT_SUCCESS);
                 } else {
-                    tracing::info!(
-                        "MCP: {} from {} ignored (Auracast receiver)",
-                        opcode_name(op),
-                        crate::addr_str(&addr)
-                    );
+                    tracing::info!("MCP: {} from 0x{:04x} ignored (Auracast receiver)", opcode_name(op), write.con);
                     (self.reply_later)(write.con, op, RESULT_COMMAND_CANNOT_BE_COMPLETED);
                 }
             }
@@ -504,7 +500,7 @@ impl LeModule for McpModule {
             && let (Some(&op), Some(addr)) = (write.value.first(), ctx.peer_identity(write.con))
             && mcp_button(op).is_some()
         {
-            tracing::info!("MCP: {} from {} handed to the core's player", opcode_name(op), crate::addr_str(&addr));
+            tracing::info!("MCP: {} from 0x{:04x} handed to the core's player", opcode_name(op), write.con);
             forward(addr, op);
             (self.reply_later)(write.con, op, le_audio::mcp_model::RESULT_SUCCESS);
             return Ok(());

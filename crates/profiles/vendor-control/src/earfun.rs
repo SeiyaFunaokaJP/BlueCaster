@@ -974,7 +974,7 @@ impl Noise {
     fn eq_acked(&mut self, payload: &[u8], now: Instant, out: &mut Out) {
         let Some(w) = self.eq_write.as_mut() else { return };
         if payload != [EQ_TAKEN] {
-            tracing::warn!(target: LOG_TARGET, "EarFun: the earbuds refused an equalizer band ({payload:02X?})");
+            tracing::warn!(target: LOG_TARGET, "EarFun: the earbuds refused an equalizer band ({len} byte(s))", len = payload.len());
             self.eq_ended(None, now, out);
             return;
         }

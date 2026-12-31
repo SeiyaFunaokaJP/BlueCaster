@@ -309,7 +309,7 @@ impl Stack {
         // SAFETY: on the BTstack thread after sdp_init; the shim copies
         // both (6 and 16 bytes).
         let status = unsafe { ffi::bluecaster_sdp_query_rfcomm(addr.as_ptr(), uuid128.as_ptr()) };
-        tracing::debug!(target: "btstack", "sdp query rfcomm {} {uuid128:02X?}: 0x{status:02X}", addr_str(addr));
+        tracing::debug!(target: "btstack", "sdp query rfcomm {uuid128:02X?}: 0x{status:02X}");
         status
     }
 
@@ -322,7 +322,7 @@ impl Stack {
         // SAFETY: on the BTstack thread after sdp_init; the shim copies the
         // 6 bytes.
         let status = unsafe { ffi::bluecaster_sdp_query_services(addr.as_ptr()) };
-        tracing::debug!(target: "btstack", "sdp query services {}: 0x{status:02X}", addr_str(addr));
+        tracing::debug!(target: "btstack", "sdp query services: 0x{status:02X}");
         status
     }
 
@@ -334,7 +334,7 @@ impl Stack {
         // SAFETY: on the BTstack thread after rfcomm_init; addr is 6 bytes,
         // cid writable.
         let status = unsafe { ffi::bluecaster_rfcomm_create_channel(addr.as_ptr(), server_channel, &mut cid) };
-        tracing::debug!(target: "btstack", "rfcomm create channel {} #{server_channel}: 0x{status:02X}, cid 0x{cid:04X}", addr_str(addr));
+        tracing::debug!(target: "btstack", "rfcomm create channel #{server_channel}: 0x{status:02X}, cid 0x{cid:04X}");
         if status == 0 { Ok(cid) } else { Err(status) }
     }
 
@@ -430,7 +430,7 @@ impl Stack {
     pub fn hfp_ag_connect(&self, addr: &[u8; 6]) -> u8 {
         // SAFETY: on the BTstack thread after hfp_ag_init; 6 bytes.
         let status = unsafe { ffi::bluecaster_hfp_ag_connect(addr.as_ptr()) };
-        tracing::debug!(target: "btstack", "hfp_ag_connect {}: 0x{status:02X}", addr_str(addr));
+        tracing::debug!(target: "btstack", "hfp_ag_connect: 0x{status:02X}");
         status
     }
 
@@ -715,7 +715,7 @@ impl Stack {
     pub fn realtek_setup(&self, product_id: u16, folder: &str, firmware_file: Option<&str>, config_file: Option<&str>) {
         tracing::debug!(
             target: "btstack",
-            "realtek setup: product ID 0x{product_id:04X}, folder {folder}, firmware file of its own {}, config file of its own {}",
+            "realtek setup: product ID 0x{product_id:04X}, firmware file of its own {}, config file of its own {}",
             firmware_file.is_some(),
             config_file.is_some()
         );
@@ -744,7 +744,7 @@ impl Stack {
 
     /// Registers the Broadcom chipset driver with a PatchRAM (.hcd) file
     pub fn set_chipset_bcm(&self, hcd_path: &str) {
-        tracing::debug!(target: "btstack", "chipset: Broadcom driver registered, PatchRAM {hcd_path}");
+        tracing::debug!(target: "btstack", "chipset: Broadcom driver registered with a PatchRAM file");
         let p = keep_path(hcd_path);
         // SAFETY: on the BTstack thread after hci_init; p outlives BTstack.
         unsafe {
@@ -1119,7 +1119,7 @@ impl Stack {
     pub fn remote_name_request(&self, addr: &[u8; 6], page_scan_repetition_mode: u8, clock_offset: u16) -> i32 {
         // SAFETY: on the BTstack thread; addr is 6 bytes.
         let r = unsafe { ffi::gap_remote_name_request(addr.as_ptr(), page_scan_repetition_mode, clock_offset) };
-        tracing::debug!(target: "btstack", "remote name request {}: {r}", addr_str(addr));
+        tracing::debug!(target: "btstack", "remote name request: {r}");
         r
     }
 
@@ -1128,7 +1128,7 @@ impl Stack {
     pub fn cmd_remote_name_request(&self, addr: &[u8; 6]) -> u8 {
         // SAFETY: on the BTstack thread; addr is 6 bytes.
         let status = unsafe { ffi::bluecaster_cmd_remote_name_request(addr.as_ptr()) };
-        tracing::debug!(target: "btstack", "remote name request (connected) {}: 0x{status:02X}", addr_str(addr));
+        tracing::debug!(target: "btstack", "remote name request (connected): 0x{status:02X}");
         status
     }
 
@@ -1137,12 +1137,12 @@ impl Stack {
     pub fn cmd_remote_name_request_cancel(&self, addr: &[u8; 6]) -> u8 {
         // SAFETY: on the BTstack thread; addr is 6 bytes.
         let status = unsafe { ffi::bluecaster_cmd_remote_name_request_cancel(addr.as_ptr()) };
-        tracing::debug!(target: "btstack", "remote name request cancel {}: 0x{status:02X}", addr_str(addr));
+        tracing::debug!(target: "btstack", "remote name request cancel: 0x{status:02X}");
         status
     }
 
     pub fn ssp_confirmation_response(&self, addr: &[u8; 6]) {
-        tracing::debug!(target: "btstack", "SSP confirmation response to {}", addr_str(addr));
+        tracing::debug!(target: "btstack", "SSP confirmation response");
         // SAFETY: on the BTstack thread; addr is 6 bytes.
         unsafe { ffi::gap_ssp_confirmation_response(addr.as_ptr()) };
     }
@@ -1162,7 +1162,7 @@ impl Stack {
     }
 
     pub fn drop_link_key(&self, addr: &[u8; 6]) {
-        tracing::debug!(target: "btstack", "dropping the link key of {}", addr_str(addr));
+        tracing::debug!(target: "btstack", "dropping a link key");
         let mut a = *addr;
         // SAFETY: on the BTstack thread; a is a writable copy of 6 bytes.
         unsafe { ffi::gap_drop_link_key_for_bd_addr(a.as_mut_ptr()) };
@@ -1176,7 +1176,7 @@ impl Stack {
 
     /// Stores a link key again, e.g. one dropped by [`Stack::drop_link_key`]
     pub fn store_link_key(&self, addr: &[u8; 6], key: &[u8; 16], key_type: i32) {
-        tracing::debug!(target: "btstack", "storing the link key of {} again", addr_str(addr));
+        tracing::debug!(target: "btstack", "storing a link key again");
         LINK_KEYS.with(|s| {
             if let Some(s) = s.borrow_mut().as_mut() {
                 s.put(addr, key, key_type);
@@ -1380,7 +1380,7 @@ impl Stack {
         let mut cid = 0u16;
         // SAFETY: on the BTstack thread; pointers valid during the call.
         let status = unsafe { ffi::avrcp_connect(a.as_mut_ptr(), &mut cid) };
-        tracing::debug!(target: "btstack", "avrcp connect {}: 0x{status:02X}, cid 0x{cid:04X}", addr_str(addr));
+        tracing::debug!(target: "btstack", "avrcp connect: 0x{status:02X}, cid 0x{cid:04X}");
         if status == 0 { Ok(cid) } else { Err(status) }
     }
 

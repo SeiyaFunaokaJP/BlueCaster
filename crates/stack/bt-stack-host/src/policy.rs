@@ -130,7 +130,7 @@ impl StackHost {
         self.canceller.clear();
         tracing::info!("connecting to {}", addr_str(&addr));
         if self.has_devices_stream(addr) {
-            tracing::info!("{} connected A2DP itself, connecting over it", addr_str(&addr));
+            tracing::info!("the device connected A2DP itself, connecting over it");
         }
         self.attempt(addr)
     }
@@ -179,7 +179,7 @@ impl StackHost {
                 absent
             });
             if restored {
-                tracing::info!("pairing again failed: the dropped link key of {} is stored again", addr_str(&addr));
+                tracing::info!("pairing again failed: the dropped link key is stored again");
             }
         }
         if result.is_err() && cancelled() {
@@ -325,7 +325,7 @@ impl StackHost {
             return Err(ReconnectError::Failed);
         }
         if self.has_devices_stream(addr) {
-            tracing::info!("{} connected A2DP itself, starting the stream on it", addr_str(&addr));
+            tracing::info!("the device connected A2DP itself, starting the stream on it");
         } else {
             tracing::info!("reconnecting to {}", addr_str(&addr));
         }

@@ -8,7 +8,7 @@ use std::ffi::c_int;
 
 use crate::consts::*;
 use crate::events::Characteristic;
-use crate::stack::{INIT_ATT, INIT_LE, addr_str, initialized, mark};
+use crate::stack::{INIT_ATT, INIT_LE, initialized, mark};
 use crate::{Stack, att, ffi, transport};
 
 /// gap_connection_type_t
@@ -238,7 +238,7 @@ impl Stack {
     pub fn le_connect(&self, addr: &[u8; 6], addr_type: u8) -> u8 {
         // SAFETY: on the BTstack thread; addr is 6 bytes (copied).
         let status = unsafe { ffi::bluecaster_gap_connect(addr.as_ptr(), addr_type) };
-        tracing::debug!(target: "le", "LE connect {} (type {addr_type}): 0x{status:02X}", addr_str(addr));
+        tracing::debug!(target: "le", "LE connect (address type {addr_type}): 0x{status:02X}");
         status
     }
 
@@ -306,7 +306,7 @@ impl Stack {
         if !self.le_initialized() {
             return;
         }
-        tracing::debug!(target: "le", "deleting the LE bond of {} (type {addr_type})", addr_str(addr));
+        tracing::debug!(target: "le", "deleting an LE bond (address type {addr_type})");
         // SAFETY: on the BTstack thread after le_init; addr copied.
         unsafe { ffi::bluecaster_gap_delete_bonding(addr_type, addr.as_ptr()) }
     }
@@ -365,7 +365,7 @@ impl Stack {
         let mut a = *addr;
         // SAFETY: on the BTstack thread after le_init; a is a writable copy.
         let r = unsafe { ffi::sm_address_resolution_lookup(addr_type, a.as_mut_ptr()) };
-        tracing::debug!(target: "le", "SM: address resolution lookup {} (type {addr_type}): {r}", addr_str(addr));
+        tracing::debug!(target: "le", "SM: address resolution lookup (type {addr_type}): {r}");
         r
     }
 
@@ -1092,7 +1092,7 @@ impl Stack {
                 &mut handle,
             )
         };
-        tracing::debug!(target: "le", "broadcast advertising (slot {slot}, SID {sid}, adv {adv:02X?}, periodic {pa:02X?}): 0x{status:02X}, handle {handle}");
+        tracing::debug!(target: "le", "broadcast advertising (slot {slot}, SID {sid}, adv {} byte(s), periodic {} byte(s)): 0x{status:02X}, handle {handle}", adv.len(), pa.len());
         if status == ERROR_CODE_SUCCESS { Ok(handle) } else { Err(status) }
     }
 
@@ -1118,7 +1118,7 @@ impl Stack {
         // SAFETY: on the BTstack thread after le_init; the shim copies the
         // data into its static buffer.
         let status = unsafe { ffi::bluecaster_broadcast_set_pa_data(slot, pa.as_ptr(), len) };
-        tracing::debug!(target: "le", "broadcast periodic data (slot {slot}, {pa:02X?}): 0x{status:02X}");
+        tracing::debug!(target: "le", "broadcast periodic data (slot {slot}, {len} byte(s)): 0x{status:02X}");
         status
     }
 

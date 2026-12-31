@@ -230,7 +230,7 @@ impl McpModule {
         let Some(&op) = value.first() else { return Err(error::INVALID_LENGTH) };
         let mi = self.backend.info();
         tracing::info!("MCP: control point {} (0x{op:02x}) from 0x{con:04x}", opcode_name(op));
-        tracing::debug!("MCP: control point value {value:02X?}, media state 0x{:02X}", mi.state);
+        tracing::debug!("MCP: control point value of {} byte(s), media state 0x{:02X}", value.len(), mi.state);
         // The IPC clients get the button, also when it is refused below
         if value.len() == 1
             && let (Some(button), Some(events)) = (mcp_button(op), &self.events)
@@ -442,11 +442,11 @@ impl LeModule for McpModule {
     fn on_att_read(&mut self, _ctx: &mut LeCtx<'_>, read: &AttRead) -> Result<Vec<u8>, u8> {
         let r = self.read_value(read.con, read.handle, read.offset);
         tracing::debug!(
-            "MCP: read 0x{:04X} offset {} by 0x{:04X}: {:02X?}",
+            "MCP: read 0x{:04X} offset {} by 0x{:04X}: {:?} byte(s)",
             read.handle,
             read.offset,
             read.con,
-            r.as_deref()
+            r.as_ref().map(Vec::len)
         );
         r
     }

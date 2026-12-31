@@ -302,6 +302,17 @@ enum Reply {
     Empty,
 }
 
+impl Reply {
+    /// For the log: no value read from the earbuds
+    fn name(&self) -> String {
+        match self {
+            Reply::Done(v) => format!("{} byte(s)", v.len()),
+            Reply::Refused(status) => format!("status {status:#04X}"),
+            Reply::Empty => "nothing".into(),
+        }
+    }
+}
+
 /// The packet as the answer to `command`: SoundPEATS' vendor id and the
 /// command with the top bit set, nothing else
 fn reply(p: &Packet, command: u16) -> Option<Reply> {
@@ -582,7 +593,7 @@ impl<'a> Link<'a> {
             None if self.channel.closed() => return Identified::Closed,
             None => return Identified::No,
             Some(r) => {
-                tracing::info!(target: LOG_TARGET, "SoundPEATS: the firmware string was not read ({r:?}), nothing written");
+                tracing::info!(target: LOG_TARGET, "SoundPEATS: the firmware string was not read ({}), nothing written", r.name());
                 return Identified::No;
             }
         };
@@ -670,7 +681,7 @@ impl<'a> Link<'a> {
         let r = self.read(request)?;
         let value = switch_value(&r);
         if value.is_none() {
-            tracing::info!(target: LOG_TARGET, "SoundPEATS: {name} was not read ({r:?}), nothing written");
+            tracing::info!(target: LOG_TARGET, "SoundPEATS: {name} was not read ({}), nothing written", r.name());
         }
         value
     }
@@ -1050,7 +1061,9 @@ impl Noise {
                     self.count = Some(n);
                     self.queue(Request::Gaia(MUSIC, EQ_CURVE_READ, GaiaArg::Bands(n)));
                 }
-                _ => tracing::info!(target: LOG_TARGET, "SoundPEATS: user bands {payload:02X?}, no equalizer"),
+                _ => {
+                    tracing::info!(target: LOG_TARGET, "SoundPEATS: user bands {len} byte(s), no equalizer", len = payload.len())
+                }
             },
             (_, EQ_CURVE_READ) if answer => self.curve_read(payload),
             _ => {}
@@ -1149,7 +1162,7 @@ impl Noise {
                             self.back_again = None;
                         }
                     }
-                    None => tracing::info!(target: LOG_TARGET, "SoundPEATS: the noise mode answered {r:?}"),
+                    None => tracing::info!(target: LOG_TARGET, "SoundPEATS: the noise mode answered {}", r.name()),
                 }
             }
             NOISE_WRITE => {

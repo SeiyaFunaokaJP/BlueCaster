@@ -376,7 +376,7 @@ impl Stack {
         let (ending, ended) = mpsc::channel();
         let (sink, media) = media_queue(&messages, setup.stats.clone());
         let host = Arc::new(Inbox { messages: messages.clone(), running: AtomicBool::new(true) });
-        tracing::debug!("starting on {:?}", setup.transport);
+        tracing::debug!("starting on {:?}", setup.transport.kind());
         let loading = if setup.loader.is_some() { loader::LOADER_TIMEOUT } else { Duration::ZERO };
         let thread = std::thread::Builder::new()
             .name("bt-stack".into())

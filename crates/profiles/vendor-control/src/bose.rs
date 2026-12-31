@@ -695,7 +695,7 @@ impl Bmap {
                     && g.mode(&f.payload).is_none()
                 {
                     // The modes stay offered; the one in force is none of them
-                    tracing::info!(target: LOG_TARGET, "Bose: noise control reports {:02X?}, no mode of ours", f.payload);
+                    tracing::info!(target: LOG_TARGET, "Bose: noise control reports {} byte(s), no mode of ours", f.payload.len());
                 }
                 if let Some(r) = self.read_of(f.function) {
                     *r = Read::Status(f.payload);

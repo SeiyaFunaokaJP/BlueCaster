@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use bt_api::{Links, addr_str};
+use bt_api::Links;
 use bt_stack::{BdAddr, status};
 
 use crate::StackHost;
@@ -19,7 +19,7 @@ impl StackHost {
             return false;
         }
         if let Err(e) = self.stack.disconnect(BdAddr(addr)) {
-            tracing::warn!("the link to {} did not go down ({e})", addr_str(&addr));
+            tracing::warn!("the link to the device did not go down ({e})");
         }
         true
     }
@@ -59,7 +59,7 @@ impl Links for StackHost {
     fn release_classic_link(&self, addr: [u8; 6]) -> bool {
         let released = self.end_link(addr);
         if released {
-            tracing::info!("{}: closed its classic link", addr_str(&addr));
+            tracing::info!("closed the device's classic link");
         }
         released
     }

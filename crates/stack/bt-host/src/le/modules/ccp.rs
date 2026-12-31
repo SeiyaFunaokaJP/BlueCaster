@@ -319,7 +319,7 @@ impl CcpModule {
     /// A Call Control Point write from `con`: Err with an ATT error (wrong
     /// length: nothing is notified), else what to send
     fn control_point(&mut self, con: u16, value: &[u8]) -> Result<CpReply, u8> {
-        tracing::debug!("LE Audio: CCP: control point value {value:02X?} from 0x{con:04X}");
+        tracing::debug!("LE Audio: CCP: control point value of {} byte(s) from 0x{con:04X}", value.len());
         let out = self.model.control_point(self.backend.as_mut(), value)?;
         tracing::info!(
             "LE Audio: CCP: control point {} (0x{:02x}) call {} from 0x{con:04x} -> {}",
@@ -548,11 +548,11 @@ impl LeModule for CcpModule {
     fn on_att_read(&mut self, _ctx: &mut LeCtx<'_>, read: &AttRead) -> Result<Vec<u8>, u8> {
         let r = self.read(read.con, read.handle, read.offset);
         tracing::debug!(
-            "LE Audio: CCP: read 0x{:04X} offset {} by 0x{:04X}: {:02X?}",
+            "LE Audio: CCP: read 0x{:04X} offset {} by 0x{:04X}: {:?} byte(s)",
             read.handle,
             read.offset,
             read.con,
-            r.as_deref()
+            r.as_ref().map(Vec::len)
         );
         r
     }

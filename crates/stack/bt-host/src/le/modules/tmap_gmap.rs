@@ -360,7 +360,7 @@ fn wait_reads(shared: &SharedState, ids: Vec<LeDeviceId>, done: LeDone) {
 }
 
 /// BTstack thread: all reads of `id` finished -> log, wake the waiters
-fn finish_if_done(ctx: &mut LeCtx<'_>, shared: &SharedState, id: LeDeviceId) {
+fn finish_if_done(shared: &SharedState, id: LeDeviceId) {
     let summary = {
         let mut s = lock(shared);
         let Some(st) = s.devices.get_mut(&id) else { return };
@@ -371,8 +371,7 @@ fn finish_if_done(ctx: &mut LeCtx<'_>, shared: &SharedState, id: LeDeviceId) {
         st.info.summary()
     };
     if !summary.is_empty() {
-        let addr = ctx.device(id).map_or_else(|| "?".to_string(), |d| d.addr.to_string());
-        tracing::info!("LE Audio: {addr}: {summary}");
+        tracing::info!("LE Audio: device {id}: {summary}");
     }
     wake_waiters(shared);
 }
@@ -414,7 +413,7 @@ fn read_u(ctx: &mut LeCtx<'_>, shared: &SharedState, id: LeDeviceId, con: u16, r
                 }
                 st.pending = st.pending.saturating_sub(1);
             }
-            finish_if_done(ctx, &shared, id);
+            finish_if_done(&shared, id);
         }),
     );
 }
@@ -469,13 +468,13 @@ impl LeModule for TmapGmapModule {
 
     fn on_gatt_ready(&mut self, ctx: &mut LeCtx<'_>, id: LeDeviceId) {
         let Some(dev) = ctx.device(id) else { return };
-        let (con, addr) = (dev.acl, dev.addr);
+        let con = dev.acl;
         let tmap = dev.find_char(UUID_SERVICE_TMAS, UUID_CHR_TMAP_ROLE).map(|c| c.value_handle);
         let gmap = dev.find_char(UUID_SERVICE_GMAS, UUID_CHR_GMAP_ROLE).map(|c| c.value_handle);
         let ugt = gmap.and(dev.find_char(UUID_SERVICE_GMAS, UUID_CHR_UGT_FEATURES).map(|c| c.value_handle));
         lock(&self.shared).devices.insert(id, DeviceState::default());
         tracing::debug!(
-            "LE Audio: {addr}: TMAP Role {:04X?}, GMAP Role {:04X?}, UGT Features {:04X?}",
+            "LE Audio: device {id}: TMAP Role {:04X?}, GMAP Role {:04X?}, UGT Features {:04X?}",
             tmap,
             gmap,
             ugt
@@ -499,9 +498,9 @@ impl LeModule for TmapGmapModule {
             read_u(ctx, &self.shared, id, con, RoleRead { handle, size: 1, what: "UGT Features", apply });
         }
         if tmap.is_none() && gmap.is_none() {
-            tracing::info!("LE Audio: {addr}: no TMAS / GMAS (neither TMAP nor GMAP)");
+            tracing::info!("LE Audio: device {id}: no TMAS / GMAS (neither TMAP nor GMAP)");
         }
-        finish_if_done(ctx, &self.shared, id);
+        finish_if_done(&self.shared, id);
     }
 
     fn on_disconnected(&mut self, _ctx: &mut LeCtx<'_>, id: LeDeviceId, _reason: u8) {

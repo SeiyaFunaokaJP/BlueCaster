@@ -284,9 +284,10 @@ impl LeDevice {
         self.acl != CON_HANDLE_INVALID
     }
 
-    /// For the log: the address, but not a keyboard's or mouse's
+    /// For the log, which has no address: the device's number, but not a
+    /// keyboard's or mouse's
     pub fn shown(&self) -> String {
-        if self.hid { "a keyboard or mouse".into() } else { self.addr.to_string() }
+        if self.hid { "a keyboard or mouse".into() } else { format!("device {}", self.id) }
     }
 
     /// The first service with this UUID (primary or secondary)
@@ -813,7 +814,7 @@ impl<'a> LeCtx<'a> {
             // SM checks it against the IRKs of all bonds (software AES); the
             // answer is SM_EVENT_IDENTITY_RESOLVING_SUCCEEDED / _FAILED
             let status = self.stack.sm_address_resolution_lookup(BD_ADDR_TYPE_LE_RANDOM, &addr.addr);
-            tracing::trace!("LE Audio: RPA {addr} resolution lookup ({status})");
+            tracing::trace!("LE Audio: private address resolution lookup ({status})");
             if status != 0 && status != BTSTACK_BUSY as i32 {
                 e.done = true;
             }
@@ -902,11 +903,7 @@ impl<'a> LeCtx<'a> {
         if self.hid_listed(&key.addr) || self.hid_listed(&addr.addr) {
             tracing::debug!("LE Audio: new device {} (a keyboard or mouse)", id.0);
         } else {
-            tracing::debug!(
-                "LE Audio: new device {} for {addr} (identity {:?})",
-                id.0,
-                resolved.map(|r| r.to_string())
-            );
+            tracing::debug!("LE Audio: new device {} (identity resolved: {})", id.0, resolved.is_some());
         }
         let mut d = LeDevice::new(id, key);
         d.identity_known = resolved.is_some();
@@ -958,7 +955,7 @@ impl<'a> LeCtx<'a> {
         if from.hid {
             tracing::info!("LE Audio: a keyboard or mouse is device {other}: link moved to it");
         } else {
-            tracing::info!("LE Audio: {} is {identity} (device {}): link moved to it", from.peer_addr, other);
+            tracing::info!("LE Audio: device {dev} is device {other}: link moved to it");
         }
         if let Some(o) = self.device_mut(other) {
             o.addr = identity;
@@ -1275,7 +1272,7 @@ impl<'a> LeCtx<'a> {
     /// HiSyncId), whatever its address
     pub(crate) fn find_hearing_aid(&self, advert: HearingAidAdvert) -> Option<LeScanResult> {
         let r = self.core.scan_results.iter().find(|r| r.connectable && r.hearing_aid == Some(advert))?;
-        tracing::info!("ASHA: the hearing aid advertises as {} now (found by its HiSyncId)", r.addr);
+        tracing::info!("ASHA: the hearing aid has another address now (found by its HiSyncId)");
         Some(r.clone())
     }
 
@@ -1293,7 +1290,11 @@ impl<'a> LeCtx<'a> {
         options: ConnectOptions,
     ) {
         let ConnectOptions { open, bare, link, no_retry, keys_only } = options;
-        tracing::debug!("LE Audio: connect request {addr} (type {}) name “{name}”", addr.addr_type);
+        tracing::debug!(
+            "LE Audio: connect request (address type {}, {})",
+            addr.addr_type,
+            if name.is_empty() { "no name" } else { "named" }
+        );
         // BTstack has one LE connect at a time: also not while a keyboard or
         // mouse found by its private address is being connected (seconds)
         if self.core.connect.is_some() || self.core.hid_direct.is_some() {
@@ -1321,7 +1322,7 @@ impl<'a> LeCtx<'a> {
         }
         let in_progress = d.connected();
         tracing::debug!(
-            "LE Audio: device {} connect: target {target}, link {} (acl 0x{:04X}, encrypted {}, secured {})",
+            "LE Audio: device {} connect: link {} (acl 0x{:04X}, encrypted {}, secured {})",
             id.0,
             if in_progress { "in setup" } else { "down" },
             d.acl,
@@ -1333,11 +1334,7 @@ impl<'a> LeCtx<'a> {
             d.pair_refused = 0;
             d.last_error = 0;
             if target != addr || d.addr != addr {
-                tracing::info!(
-                    "LE Audio: device {id} ({}): connecting with {target} (address type {})",
-                    d.addr,
-                    target.addr_type
-                );
+                tracing::info!("LE Audio: device {id}: connecting with {target} (address type {})", target.addr_type);
             }
         }
         self.core.connect = Some(ConnectAttempt {
@@ -1365,7 +1362,7 @@ impl<'a> LeCtx<'a> {
         self.stop_background();
         self.connect_link(link);
         let status = self.stack.le_connect(&target.addr, target.addr_type);
-        tracing::debug!("LE Audio: gap_connect {target} -> 0x{status:02X}");
+        tracing::debug!("LE Audio: gap_connect -> 0x{status:02X}");
         if status != ERROR_CODE_SUCCESS
             && let Some(c) = self.core.connect.take()
         {
@@ -1471,7 +1468,7 @@ impl<'a> LeCtx<'a> {
         }
         self.connect_link(link);
         let status = self.stack.le_connect(&target.addr, target.addr_type);
-        tracing::debug!("LE Audio: gap_connect {target} -> 0x{status:02X}");
+        tracing::debug!("LE Audio: gap_connect -> 0x{status:02X}");
         if status == ERROR_CODE_SUCCESS {
             return true;
         }
@@ -1490,10 +1487,10 @@ impl<'a> LeCtx<'a> {
         }
         let hid = self.hid_listed_link(&addr.addr);
         tracing::debug!(
-            "LE Audio: LE connection complete 0x{status:02X}: handle 0x{handle:04X}, {} (type {}), role {role}, attempt {:?}",
-            if hid || self.core.hid_direct.is_some() { "a keyboard or mouse".to_string() } else { addr.to_string() },
+            "LE Audio: LE connection complete 0x{status:02X}: handle 0x{handle:04X}, {} (type {}), role {role}, attempt for device {:?}",
+            if hid || self.core.hid_direct.is_some() { "a keyboard or mouse" } else { "a device" },
             addr.addr_type,
-            attempt.map(|(d, t)| (d.0, if hid { String::new() } else { t.to_string() }))
+            attempt.map(|(d, _)| d.0)
         );
         // Any outcome ends BTstack's background connection (it is started
         // again below, for the devices still away)
@@ -1547,9 +1544,7 @@ impl<'a> LeCtx<'a> {
             // given up (timeout / cancel) that completed before the cancel
             // did. Nobody manages the link: drop it.
             if status == ERROR_CODE_SUCCESS {
-                tracing::warn!(
-                    "LE Audio: unexpected LE connection 0x{handle:04x} with {addr} (role {role}): disconnecting"
-                );
+                tracing::warn!("LE Audio: unexpected LE connection 0x{handle:04x} (role {role}): disconnecting");
                 self.stack.disconnect(handle);
             }
             self.refresh_background();
@@ -1599,7 +1594,7 @@ impl<'a> LeCtx<'a> {
         d.gatt_ready = false;
         d.ready = false;
         d.services.clear();
-        tracing::info!("LE Audio sink: {addr} connected (handle 0x{handle:04x})");
+        tracing::info!("LE Audio sink: device {dev} connected (handle 0x{handle:04x})");
         self.core.gatt.attach(handle);
         self.stack.gatt_listen(handle);
         if let Some(link) = self.core.sink.as_mut() {
@@ -2021,8 +2016,8 @@ impl<'a> LeCtx<'a> {
             // No usable Database Hash, but Service Changed tells of changes
             (Some((_, db)), _) if db.hash.is_none() => {
                 tracing::info!(
-                    "LE Audio: {}: kept services used (Service Changed, no Database Hash), discovery skipped",
-                    db.address
+                    "LE Audio: device {}: kept services used (Service Changed, no Database Hash), discovery skipped",
+                    id.0
                 );
                 if let Some(d) = self.device_on_mut(id, con) {
                     d.services_kept = true;
@@ -2042,14 +2037,14 @@ impl<'a> LeCtx<'a> {
                         let same = status == 0 && db.hash.is_some_and(|h| value == h);
                         if same && !lacks_audio(&db.services) {
                             tracing::info!(
-                                "LE Audio: {}: services unchanged (Database Hash), discovery skipped",
-                                db.address
+                                "LE Audio: device {}: services unchanged (Database Hash), discovery skipped",
+                                id.0
                             );
                             ctx.services_known(id, con, db.services, None);
                         } else {
                             tracing::info!(
-                                "LE Audio: {}: Database Hash {} (0x{status:02x}), discovering the services",
-                                db.address,
+                                "LE Audio: device {}: Database Hash {} (0x{status:02x}), discovering the services",
+                                id.0,
                                 if status != 0 {
                                     "not read"
                                 } else if same {
@@ -2075,7 +2070,7 @@ impl<'a> LeCtx<'a> {
             return;
         };
         if super::gatt_cache::remove(&file, &addr, self.core.saver.as_ref()) {
-            tracing::info!("LE Audio: {addr}: kept services dropped ({why})");
+            tracing::info!("LE Audio: device {id}: kept services dropped ({why})");
         }
     }
 
@@ -2090,7 +2085,7 @@ impl<'a> LeCtx<'a> {
             con,
             chr.value_handle,
             Box::new(move |ctx, value| {
-                tracing::info!("LE Audio: device {}: Service Changed {value:02X?}", id.0);
+                tracing::info!("LE Audio: device {}: Service Changed, {} byte(s)", id.0, value.len());
                 ctx.forget_kept_services(id, "Service Changed");
                 // Set up with handles that may be gone: again, with a
                 // discovery
@@ -2164,20 +2159,20 @@ impl<'a> LeCtx<'a> {
                         let hash = <[u8; 16]>::try_from(value).ok().filter(|_| status == 0);
                         match hash {
                             Some(_) => {
-                                tracing::info!("LE Audio: {}: services kept with their Database Hash", db.address);
+                                tracing::info!("LE Audio: device {}: services kept with their Database Hash", id.0);
                                 let db = super::gatt_cache::CachedDb { hash, ..db };
                                 super::gatt_cache::store(&file, db, ctx.core.saver.as_ref());
                             }
                             None => tracing::info!(
-                                "LE Audio: {}: no usable Database Hash (0x{status:02x}, {} bytes): {kept_without}",
-                                db.address,
+                                "LE Audio: device {}: no usable Database Hash (0x{status:02x}, {} bytes): {kept_without}",
+                                id.0,
                                 value.len()
                             ),
                         }
                     }),
                 ),
                 None => {
-                    tracing::info!("LE Audio: {}: no Database Hash: {kept_without}", db.address);
+                    tracing::info!("LE Audio: device {}: no Database Hash: {kept_without}", id.0);
                 }
             }
         }
@@ -2188,7 +2183,8 @@ impl<'a> LeCtx<'a> {
         let chars: usize = d.services.iter().map(|s| s.chars.len()).sum();
         tracing::info!(
             "LE Audio: {}: {} services, {chars} characteristics ({})",
-            d.shown(),
+            // The emulator suite reads this line with its address
+            if d.hid { d.shown() } else { d.addr.to_string() },
             d.services.len(),
             service_list(&d.services)
         );
@@ -2971,18 +2967,20 @@ impl UnicastEnv for LeCtx<'_> {
     fn cp_write(&mut self, device: u32, value: Vec<u8>, what: &'static str) {
         let Some(d) = self.core.devices.get(device as usize) else { return };
         if d.ase_cp_handle == 0 {
-            tracing::error!("LE Audio: {} has no ASE control point", d.addr);
+            tracing::error!("LE Audio: device {device} has no ASE control point");
             return;
         }
-        let (addr, acl, cp) = (d.addr, d.acl, d.ase_cp_handle);
-        tracing::debug!("LE Audio: {addr}: ASE control point ({what}) 0x{cp:04X} <- {value:02X?}");
+        let (acl, cp) = (d.acl, d.ase_cp_handle);
+        tracing::debug!("LE Audio: device {device}: ASE control point ({what}) 0x{cp:04X} <- {value:02X?}");
         self.core.gatt.write(
             acl,
             cp,
             value,
             Some(Box::new(move |_, status| {
                 if status != 0 {
-                    tracing::warn!("LE Audio: {addr}: ASE control point write ({what}) failed (ATT 0x{status:02x})");
+                    tracing::warn!(
+                        "LE Audio: device {device}: ASE control point write ({what}) failed (ATT 0x{status:02x})"
+                    );
                 }
             })),
         );
@@ -3076,8 +3074,7 @@ impl UnicastEnv for LeCtx<'_> {
     }
 
     fn member_lost(&mut self, device: u32, why: &str) {
-        let addr = self.core.devices.get(device as usize).map(|d| d.addr.to_string()).unwrap_or_default();
-        tracing::warn!("LE Audio: {addr} left the stream ({why}), the others play on");
+        tracing::warn!("LE Audio: device {device} left the stream ({why}), the others play on");
         self.device_left(device);
     }
 

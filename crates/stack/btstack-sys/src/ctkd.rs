@@ -245,7 +245,7 @@ impl Stack {
         let index =
             unsafe { ffi::le_device_db_add(c_int::from(bond.identity_addr_type), addr.as_mut_ptr(), irk.as_mut_ptr()) };
         let Ok(index) = usize::try_from(index) else {
-            tracing::warn!(target: "le", "the LE bond of {} could not be put back: no room", addr_str(&addr));
+            tracing::warn!(target: "le", "an LE bond could not be put back: no room");
             return false;
         };
         // SAFETY: as above; index is the slot le_device_db_add returned.
@@ -261,7 +261,7 @@ impl Stack {
                 c_int::from(bond.secure_connection),
             );
         }
-        tracing::info!(target: "le", "the LE bond of {} put back", addr_str(&addr));
+        tracing::info!(target: "le", "an LE bond put back");
         true
     }
 
@@ -281,7 +281,7 @@ impl Stack {
         let index =
             unsafe { ffi::le_device_db_add(c_int::from(bond.identity_addr_type), addr.as_mut_ptr(), irk.as_mut_ptr()) };
         let Ok(index) = usize::try_from(index) else {
-            tracing::warn!(target: "le", "Windows' LE keys of {}: no room for the bond", addr_str(classic));
+            tracing::warn!(target: "le", "Windows' LE keys of a device: no room for the bond");
             return LeBondAdded::Failed;
         };
         // SAFETY: as above; index is the slot le_device_db_add returned.
@@ -300,9 +300,7 @@ impl Stack {
         note_bond(self, classic, index, bond.identity_addr_type, &bond.identity_addr);
         tracing::info!(
             target: "le",
-            "Windows' LE keys of {} taken (identity {}, type {}, IRK {})",
-            addr_str(classic),
-            addr_str(&bond.identity_addr),
+            "Windows' LE keys of a device taken (identity type {}, IRK {})",
             bond.identity_addr_type,
             if bond.irk == [0u8; 16] { "none" } else { "taken" }
         );
@@ -340,7 +338,7 @@ fn on_complete(stack: &Stack, classic: [u8; 6], status: u8, reason: u8) {
     // keys, but SM only ended the pairing at the disconnection, with 0x13)
     if stack.le_keys_of_classic(&classic).is_some() {
         if status != ERROR_CODE_SUCCESS {
-            tracing::debug!(target: "le", "CTKD: {} has LE keys; SM ended with status {status:#04x}", addr_str(&classic));
+            tracing::debug!(target: "le", "CTKD: the device has LE keys; SM ended with status {status:#04x}");
         }
         return;
     }
@@ -364,13 +362,12 @@ fn on_identity(stack: &Stack, classic: [u8; 6], p: &[u8]) {
     // One bond per classic device: an older one of another identity goes
     note_bond(stack, &classic, index, entry.addr_type, &entry.addr);
     tracing::info!(
-        target: "le",
-        "CTKD: {} gave its LE keys (identity {}, type {}, IRK {})",
-        addr_str(&classic),
-        addr_str(&entry.addr),
-        entry.addr_type,
-        if entry.irk == [0u8; 16] { "none" } else { "received" }
-    );
+            target: "le",
+            "CTKD: {} gave its LE keys (identity type {}, IRK {})",
+    addr_str(&classic),
+            entry.addr_type,
+            if entry.irk == [0u8; 16] { "none" } else { "received" }
+        );
 }
 
 #[unsafe(no_mangle)]

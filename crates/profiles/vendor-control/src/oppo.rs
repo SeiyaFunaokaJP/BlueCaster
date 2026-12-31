@@ -267,7 +267,7 @@ impl<'a> Link<'a> {
         let deadline = Instant::now() + ANSWER_TIMEOUT;
         loop {
             while let Some(answer) = self.answers.pop_front() {
-                tracing::debug!(target: LOG_TARGET, "OPPO: received {:04X} {:02X?}", answer.command, answer.payload);
+                tracing::debug!(target: LOG_TARGET, "OPPO: received {:04X}, {} byte(s)", answer.command, answer.payload.len());
                 if answer.command == command | ANSWER && answer.sequence == self.sequence {
                     return Reply::Answer(answer.payload);
                 }
@@ -315,7 +315,7 @@ impl<'a> Link<'a> {
     fn write(&mut self, command: u16, payload: &[u8]) -> Option<Taken> {
         match self.request(command, payload) {
             Reply::Answer(answer) if answer.first() == Some(&0) => {
-                tracing::info!(target: LOG_TARGET, "OPPO: write {command:04X} {payload:02X?} taken");
+                tracing::info!(target: LOG_TARGET, "OPPO: write {command:04X} of {} byte(s) taken", payload.len());
                 Some(Taken::Kept)
             }
             Reply::Answer(answer) => {
