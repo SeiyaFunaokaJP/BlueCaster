@@ -43,7 +43,9 @@ fn source_of(s: Option<Signal>) -> Source {
 fn read(config: &Path) -> Option<Signal> {
     let path = crate::paths::measure_signal_file(config);
     let text = std::fs::read_to_string(&path).ok()?;
-    Signal::parse(&text).inspect_err(|e| tracing::warn!("measurements: {} not read ({e})", path.display())).ok()
+    Signal::parse(&text)
+        .inspect_err(|e| tracing::warn!("measurements: {} not read ({e})", crate::paths::file_name(&path)))
+        .ok()
 }
 
 /// Keep `s` in `config` (None or the tone: the file removed)

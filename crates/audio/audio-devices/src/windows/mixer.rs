@@ -62,6 +62,6 @@ pub fn set_mixer_app(key: &str, volume: Option<u8>, muted: Option<bool>) -> bool
     };
     let level = volume.map(|v| f32::from(v.min(100)) / 100.0);
     let r = audio_policy::set_output_sessions(|s| key_of(s).is_some_and(|(k, _)| k == key), level, muted);
-    tracing::debug!(target: LOG_TARGET, "mixer: {key}: volume {volume:?}, muted {muted:?}: {r:?}");
+    tracing::debug!(target: LOG_TARGET, "mixer: an app: volume {volume:?}, muted {muted:?}: {r:?}");
     r.is_ok_and(|n| n > 0)
 }

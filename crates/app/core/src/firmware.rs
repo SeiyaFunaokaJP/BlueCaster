@@ -290,9 +290,8 @@ pub fn download(dir: &Path, firmware_file: &str) -> Result<Vec<String>, Download
     let need_cfg = chips::config_file_state(&dir.join(&cfg_name)) != chips::FileState::Ok;
     let config = config_source(source, crate::stack::own_stack());
     tracing::debug!(
-        "firmware download: {} into {}: {fw_name} needed {need_fw} (from {}), {cfg_name} needed {need_cfg} (from {:?})",
+        "firmware download: {}: {fw_name} needed {need_fw} (from {}), {cfg_name} needed {need_cfg} (from {:?})",
         chip.chip_name,
-        dir.display(),
         source.firmware.name,
         config.map(|c| c.name)
     );
@@ -314,7 +313,7 @@ pub fn download(dir: &Path, firmware_file: &str) -> Result<Vec<String>, Download
     for (name, data) in [(fw_name, fw), (cfg_name, cfg)] {
         if let Some(data) = data {
             save(dir, &name, &data)?;
-            tracing::debug!("firmware download: saved {} ({} bytes)", dir.join(&name).display(), data.len());
+            tracing::debug!("firmware download: saved {name} ({} bytes)", data.len());
             saved.push(name);
         }
     }

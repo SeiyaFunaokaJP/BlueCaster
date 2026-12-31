@@ -48,7 +48,9 @@ pub fn puts_back(kept: &Kept, name: &str, headset_mic: &str, mic_muted: bool) ->
 pub fn read(config: &Path) -> Option<Kept> {
     let path = crate::paths::measure_mic_file(config);
     let text = std::fs::read_to_string(&path).ok()?;
-    serde_json::from_str(&text).inspect_err(|e| tracing::warn!("measurements: {} not read ({e})", path.display())).ok()
+    serde_json::from_str(&text)
+        .inspect_err(|e| tracing::warn!("measurements: {} not read ({e})", crate::paths::file_name(&path)))
+        .ok()
 }
 
 /// Keep `kept` in `config` (None: the file removed)

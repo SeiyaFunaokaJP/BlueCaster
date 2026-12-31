@@ -164,7 +164,7 @@ fn backup_to(
     keep: &dyn Fn(&std::ffi::OsStr) -> bool,
 ) -> std::io::Result<u64> {
     if tmp.exists() {
-        tracing::debug!("migrate: removing an interrupted backup {}", tmp.display());
+        tracing::debug!("migrate: removing an interrupted backup {}", paths::file_name(tmp));
         std::fs::remove_dir_all(tmp)?;
     }
     let result = paths::copy_dir(dir, tmp, keep).and_then(|bytes| {
@@ -222,12 +222,12 @@ fn crossfeed_into_profiles(dir: &Path, preset: ipc::Crossfeed) -> usize {
         && let Err(e) = profiles::save(dir, &list)
     {
         // The setting stays in settings.json for the next start
-        tracing::error!("crossfeed: cannot save {}: {e}", profiles::path(dir).display());
+        tracing::error!("crossfeed: cannot save {}: {e}", paths::file_name(&profiles::path(dir)));
         return 0;
     }
     settings.legacy_crossfeed = ipc::Crossfeed::Off;
     if let Err(e) = settings.save(dir) {
-        tracing::error!("crossfeed: cannot save {}: {e}", Settings::path(dir).display());
+        tracing::error!("crossfeed: cannot save {}: {e}", paths::file_name(&Settings::path(dir)));
     }
     tracing::info!("crossfeed {preset:?} for every device: given to {seeded} profile(s)");
     seeded
@@ -249,7 +249,7 @@ fn consolidate_profiles(dir: &Path) -> usize {
         && let Err(e) =
             std::fs::create_dir_all(paths::backup_dir(dir)).and_then(|()| std::fs::copy(profiles::path(dir), &backup))
     {
-        tracing::error!("profiles: cannot copy them to {}: {e}; not folded", backup.display());
+        tracing::error!("profiles: cannot copy them to {}: {e}; not folded", paths::file_name(&backup));
         return 0;
     }
     match profiles::save(dir, &list) {
@@ -258,12 +258,12 @@ fn consolidate_profiles(dir: &Path) -> usize {
                 "profiles: {} folded into the profile of their device ({} kept), the file before in {}",
                 folded.len(),
                 list.len(),
-                backup.display()
+                paths::file_name(&backup)
             );
             folded.len()
         }
         Err(e) => {
-            tracing::error!("profiles: cannot save {}: {e}", profiles::path(dir).display());
+            tracing::error!("profiles: cannot save {}: {e}", paths::file_name(&profiles::path(dir)));
             0
         }
     }
@@ -280,8 +280,7 @@ fn prepare_settings(dir: &Path) -> Report {
     };
     let mut report = Report { schema_before, from_v1, ..Report::default() };
     tracing::debug!(
-        "migrate: {}: schema {schema_before:?} (current {SCHEMA_VERSION}), v1 files {v1_files}, from v1 {from_v1}",
-        dir.display()
+        "migrate: schema {schema_before:?} (current {SCHEMA_VERSION}), v1 files {v1_files}, from v1 {from_v1}"
     );
     if !from_v1 {
         if schema_before.is_some_and(|n| n < SCHEMA_VERSION) {
@@ -296,13 +295,13 @@ fn prepare_settings(dir: &Path) -> Report {
         let to = paths::backup_v1_dir(dir);
         match backup(dir) {
             Ok(bytes) => {
-                tracing::info!("settings from v1: copied to {} ({bytes} bytes)", to.display());
+                tracing::info!("settings from v1: copied to {} ({bytes} bytes)", paths::file_name(&to));
                 report.backed_up = true;
             }
             Err(e) => {
                 tracing::error!(
                     "settings from v1: cannot copy them to {}: {e}; v1's files are left as they are",
-                    to.display()
+                    paths::file_name(&to)
                 );
                 return report;
             }
@@ -339,7 +338,7 @@ fn prepare_settings(dir: &Path) -> Report {
             }
             Err(e) => {
                 // Keep the old setting in settings.json: it is still used
-                tracing::error!("settings from v1: cannot save {}: {e}", profiles::path(dir).display());
+                tracing::error!("settings from v1: cannot save {}: {e}", paths::file_name(&profiles::path(dir)));
                 return report;
             }
         }
@@ -353,7 +352,7 @@ fn prepare_settings(dir: &Path) -> Report {
     if schema_before.is_some() {
         match settings.save(dir) {
             Ok(()) => report.schema_written = true,
-            Err(e) => tracing::error!("settings from v1: cannot save {}: {e}", Settings::path(dir).display()),
+            Err(e) => tracing::error!("settings from v1: cannot save {}: {e}", paths::file_name(&Settings::path(dir))),
         }
     }
     tracing::debug!("migrate: {report:?}");
@@ -405,11 +404,14 @@ fn drop_forgotten(dir: &Path, settings: &mut Settings) {
     if !backup.exists()
         && let Err(e) = std::fs::copy(profiles::path(dir), &backup)
     {
-        tracing::error!("profiles: cannot copy them to {}: {e}; forgotten devices' profiles kept", backup.display());
+        tracing::error!(
+            "profiles: cannot copy them to {}: {e}; forgotten devices' profiles kept",
+            paths::file_name(&backup)
+        );
         return;
     }
     if let Err(e) = profiles::save(dir, &kept) {
-        tracing::error!("profiles: cannot save {}: {e}", profiles::path(dir).display());
+        tracing::error!("profiles: cannot save {}: {e}", paths::file_name(&profiles::path(dir)));
         return;
     }
     tracing::info!("profiles: {} of forgotten devices removed", gone.len());
@@ -491,7 +493,7 @@ fn upgrade_v2(dir: &Path, report: &mut Report) {
     }
     match settings.save(dir) {
         Ok(()) => report.schema_written = true,
-        Err(e) => tracing::error!("settings: cannot save {}: {e}", Settings::path(dir).display()),
+        Err(e) => tracing::error!("settings: cannot save {}: {e}", paths::file_name(&Settings::path(dir))),
     }
     tracing::debug!(
         "migrate: schema {:?} -> {SCHEMA_VERSION}, written {}",
@@ -540,11 +542,11 @@ fn move_if_free(from: &Path, to: &Path) -> bool {
     }
     match std::fs::rename(from, to) {
         Ok(()) => {
-            tracing::info!("settings folder: {} moved to {}", from.display(), to.display());
+            tracing::info!("settings folder: moved to its new place");
             true
         }
         Err(e) => {
-            tracing::warn!("settings folder: cannot move {} to {}: {e}", from.display(), to.display());
+            tracing::warn!("settings folder: cannot be moved to its new place: {e}");
             false
         }
     }
@@ -579,9 +581,9 @@ pub fn relayout(dir: &Path, report: &mut Report) -> bool {
     let v2 = paths::backup_v2_dir(dir);
     if any_small && !v2.exists() {
         match backup_to(dir, &v2, &paths::backup_dir(dir).join("v2.tmp"), BACKUP_V2_README, &small) {
-            Ok(bytes) => tracing::info!("settings of 2.0.x: copied to {} ({bytes} bytes)", v2.display()),
+            Ok(bytes) => tracing::info!("settings of 2.0.x: copied to {} ({bytes} bytes)", paths::file_name(&v2)),
             Err(e) => {
-                tracing::error!("settings of 2.0.x: cannot copy them to {}: {e}; nothing moved", v2.display());
+                tracing::error!("settings of 2.0.x: cannot copy them to {}: {e}; nothing moved", paths::file_name(&v2));
                 return false;
             }
         }

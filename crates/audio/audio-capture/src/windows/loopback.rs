@@ -77,7 +77,13 @@ impl Opened {
             }
         }
         tracing::debug!(
-            "audio capture: opening {target:?}, preferred rate {:?}, fill silence {}, raw {}",
+            "audio capture: opening {}, preferred rate {:?}, fill silence {}, raw {}",
+            match &target {
+                Target::Device(None) => "the default output",
+                Target::Device(Some(_)) => "a chosen output",
+                Target::Process(_) => "an app",
+                Target::Input(_) => "a recording device",
+            },
             options.preferred_rate,
             options.fill_silence,
             options.raw
@@ -251,8 +257,7 @@ fn open_device(id: Option<&str>, flow: Direction, options: &CaptureOptions) -> R
     let input = flow == Direction::Capture;
     let name = device.get_friendlyname().unwrap_or_default();
     tracing::debug!(
-        "audio capture: device \"{name}\" id {} ({}), state {:?}",
-        device.get_id().unwrap_or_default(),
+        "audio capture: device opened ({}), state {:?}",
         match (input, id.is_some()) {
             (true, _) => "recording device",
             (false, true) => "chosen",

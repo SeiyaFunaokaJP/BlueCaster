@@ -1012,7 +1012,7 @@ fn other_radio_in_use(instance_id: &str) -> Option<String> {
     let state = win_sys::driver::driver_state(instance_id).ok()?;
     let name = blocking_radio(instance_id, state.problem_code, &win_sys::bt_radios::radios())?;
     tracing::warn!(
-        "driver: {instance_id} is back on {} but has problem code {:?}; Windows runs {name:?}",
+        "driver: the adapter is back on {} but has problem code {:?}; Windows runs another one",
         state.driver.service,
         state.problem_code
     );

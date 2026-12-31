@@ -34,7 +34,7 @@ fn launch_ui(arg: Option<&str>) {
     let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())) else { return };
     let ui = dir.join("bluecaster.exe");
     if !ui.exists() {
-        tracing::warn!("UI not found: {}", ui.display());
+        tracing::warn!("UI not found next to this program");
         return;
     }
     let mut cmd = std::process::Command::new(ui);
@@ -128,7 +128,7 @@ pub(crate) async fn hold_old_core_mutex() {
     loop {
         tick.tick().await;
         if let Ok(Some(guard)) = win_sys::single_instance::SingleInstance::acquire(&name) {
-            tracing::info!("the 2.0.x core has exited: {name} is held now");
+            tracing::info!("the 2.0.x core has exited: its mutex is held now");
             std::future::pending::<()>().await;
             drop(guard);
         }
@@ -402,7 +402,7 @@ pub fn run(args: &[String]) -> i32 {
             TaoEvent::UserEvent(UserEvent::QuickSettingsOpened) => act(ToCore::QuickSettingsOpened, &view),
             TaoEvent::UserEvent(UserEvent::Balloon(b)) => match &notifier {
                 Some(n) => show_balloon(n, b),
-                None => tracing::info!("no tray icon for the balloon \"{}\"", b.title),
+                None => tracing::info!("no tray icon for a balloon"),
             },
             TaoEvent::UserEvent(UserEvent::Menu(id)) => act(ToCore::Menu { id }, &view),
             TaoEvent::UserEvent(UserEvent::Quit) => {

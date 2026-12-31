@@ -176,7 +176,7 @@ fn unclaimed<P: EndpointProvider>(handover: &Mutex<MuteHandover>, provider: &P) 
 }
 
 fn unmute<E: Endpoint>(endpoint: &E) {
-    tracing::debug!("output mute: unmuting {}", endpoint.device_id());
+    tracing::debug!("output mute: unmuting the output device");
     if !endpoint.set_muted(false) {
         tracing::warn!("could not unmute the output device");
     }
@@ -197,7 +197,7 @@ fn mute<E: Endpoint>(endpoint: &E) -> bool {
             true
         }
         Some(true) => {
-            tracing::debug!("output mute: {} was muted already", endpoint.device_id());
+            tracing::debug!("output mute: the output device was muted already");
             false
         }
         _ => {
@@ -338,7 +338,7 @@ impl<P: EndpointProvider> Drop for OutputMute<P> {
             if h.next {
                 let ours = self.attached.as_ref().filter(|a| a.ours).map(|a| a.endpoint.device_id().to_string());
                 if let Some(id) = ours.or(self.inherited.take()) {
-                    tracing::debug!("output mute: {id} kept for the next session");
+                    tracing::debug!("output mute: the muted output is kept for the next session");
                     h.device = Some(id);
                     self.attached = None;
                 }

@@ -963,8 +963,8 @@ impl Profile {
             _ => VolumeSync::Auto,
         };
         tracing::debug!(
-            "profile \"{}\": codec {:?} quality {:?} rate {} depth {} capture {:?} volume sync {:?} payload {:?} (legacy {legacy_max_media_payload}) LE {}",
-            self.name,
+            "profile {}: codec {:?} quality {:?} rate {} depth {} capture {:?} volume sync {:?} payload {:?} (legacy {legacy_max_media_payload}) LE {}",
+            crate::diag::quoted(&self.name),
             self.codec,
             self.quality,
             self.sample_rate,
@@ -1139,9 +1139,9 @@ pub fn consolidate(list: &mut Vec<Profile>, last_profile: &str) -> Vec<String> {
         let card = p.card().to_string();
         let gives = !p.le_audio && card != "auto" && card != into.card() && !into.codec_settings.contains_key(&card);
         tracing::info!(
-            "profiles: \"{}\" folded into \"{}\" (same device){}",
-            p.name,
-            into.name,
+            "profiles: {} folded into {} (same device){}",
+            crate::diag::quoted(&p.name),
+            crate::diag::quoted(&into.name),
             if gives { format!(", its {card} settings kept") } else { String::new() }
         );
         if gives {
@@ -1670,7 +1670,7 @@ pub fn load_counted(dir: &Path) -> (Vec<Profile>, usize) {
     let text = match std::fs::read_to_string(path(dir)) {
         Ok(t) => t,
         Err(e) => {
-            tracing::debug!("profiles: {} not read ({e}), no profiles", path(dir).display());
+            tracing::debug!("profiles: {} not read ({e}), no profiles", crate::paths::file_name(&path(dir)));
             return (Vec::new(), 0);
         }
     };
@@ -1684,12 +1684,12 @@ pub fn load_counted(dir: &Path) -> (Vec<Profile>, usize) {
             tracing::debug!(
                 "profiles: loaded {} profile(s) from {}, {renamed} renamed",
                 f.profiles.len(),
-                path(dir).display()
+                crate::paths::file_name(&path(dir))
             );
             (f.profiles, renamed)
         }
         Err(e) => {
-            tracing::warn!("profiles: {} is not valid ({e})", path(dir).display());
+            tracing::warn!("profiles: {} is not valid ({e})", crate::paths::file_name(&path(dir)));
             (Vec::new(), 0)
         }
     }
@@ -1701,7 +1701,7 @@ pub fn save(dir: &Path, profiles: &[Profile]) -> std::io::Result<()> {
     let tmp = path(dir).with_extension("json.tmp");
     std::fs::write(&tmp, text)?;
     let r = std::fs::rename(&tmp, path(dir));
-    tracing::debug!("profiles: saved {} profile(s) to {}: {r:?}", profiles.len(), path(dir).display());
+    tracing::debug!("profiles: saved {} profile(s) to {}: {r:?}", profiles.len(), crate::paths::file_name(&path(dir)));
     r
 }
 

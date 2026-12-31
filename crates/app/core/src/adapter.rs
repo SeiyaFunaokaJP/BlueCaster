@@ -1039,7 +1039,7 @@ fn write_caps(dir: &Path, caps: &BTreeMap<String, AdapterCaps>) {
     let path = crate::paths::adapter_caps_file(dir);
     if let Err(e) = std::fs::create_dir_all(crate::paths::adapters_dir(dir)).and_then(|()| std::fs::write(&path, text))
     {
-        tracing::warn!("cannot write {}: {e}", path.display());
+        tracing::warn!("cannot write what is known of the adapter: {e}");
     }
 }
 

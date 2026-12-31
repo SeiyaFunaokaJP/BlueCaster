@@ -375,10 +375,10 @@ pub fn discover(host: Option<&str>, port: u16, timeout: Duration) -> Vec<Receive
             (h, port).to_socket_addrs().map(|a| a.filter(SocketAddr::is_ipv4).take(1).collect()).unwrap_or_default()
         }
     };
-    tracing::debug!("receiver discovery: asking {targets:?} (timeout {} ms)", timeout.as_millis());
+    tracing::debug!("receiver discovery: asking {} address(es) (timeout {} ms)", targets.len(), timeout.as_millis());
     for t in &targets {
         if let Err(e) = socket.send_to(DISCOVER_REQUEST, t) {
-            tracing::debug!("receiver discovery: send to {t} failed: {e}");
+            tracing::debug!("receiver discovery: send failed: {e}");
         }
     }
     let deadline = Instant::now() + timeout;
@@ -438,16 +438,16 @@ fn connect(host: &str, port: u16) -> Result<TcpStream, String> {
     }
     let mut error = "cannot connect".to_string();
     for addr in addrs {
-        tracing::debug!("receiver: connecting to {addr}");
+        tracing::debug!("receiver: connecting to port {}", addr.port());
         match TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT) {
             Ok(s) => {
-                tracing::debug!("receiver: connected to {addr}");
+                tracing::debug!("receiver: connected");
                 let _ = s.set_read_timeout(Some(READ_POLL));
                 let _ = s.set_nodelay(true);
                 return Ok(s);
             }
             Err(e) => {
-                tracing::debug!("receiver: {addr}: {e}");
+                tracing::debug!("receiver: not connected: {e}");
                 error = match e.kind() {
                     ErrorKind::ConnectionRefused => "connection refused".into(),
                     ErrorKind::TimedOut => "connection timed out".into(),
@@ -515,11 +515,11 @@ impl ReceiverClient {
         s.stats = None;
         s.info = None;
         let Some((host, port)) = split_target(target) else {
-            tracing::debug!("receiver: invalid target {target:?}");
+            tracing::debug!("receiver: invalid target ({} characters)", target.len());
             s.status = Some((ReceiverStatus::Failed, "invalid address (host or host:port)".into()));
             return;
         };
-        tracing::debug!("receiver: start, host {host} port {port}");
+        tracing::debug!("receiver: start, port {port}");
         s.stop = false;
         s.status = Some((ReceiverStatus::Connecting, String::new()));
         drop(s);

@@ -204,7 +204,7 @@ pub fn services(state: &CoreState, addr: &str, le_audio: bool) -> Result<Value, 
         Err(ServicesError::NotConnected) => return not_connected(),
         Err(ServicesError::Busy) => return Err(err("device.busy", "ipc.error.services_busy")),
         Err(e @ (ServicesError::NoAnswer | ServicesError::Failed(_))) => {
-            tracing::info!("services of {}: {e:?}", bt_api::addr_str(&addr));
+            tracing::info!("services of the device: {e:?}");
             // A link going down (a sudden disconnect: the stack still
             // has it until the supervision timeout) or an answer cut
             // short: the kept list rather than an error
@@ -302,7 +302,7 @@ fn import_le_keys(state: &CoreState, result: &Value, same_pairing: &[[u8; 6]], p
     let host = state.service.host();
     for (le_addr, bond) in le {
         let Some(classic) = classic_of(le_addr, same_pairing, pairs) else {
-            tracing::info!("Windows' LE keys of {}: no classic device of this pairing", bt_api::addr_str(&le_addr));
+            tracing::info!("Windows' LE keys of a device: no classic device of this pairing");
             continue;
         };
         match host.as_ref().and_then(|h| h.add_le_bond(classic, bond)) {
@@ -311,7 +311,7 @@ fn import_le_keys(state: &CoreState, result: &Value, same_pairing: &[[u8; 6]], p
             // LE off (or no stack): added when it starts
             Some(bt_api::LeBondAdded::NoLe) | None => {
                 bt_store::le_import::add(&pending, bt_store::le_import::PendingLeBond { classic, bond });
-                tracing::info!("Windows' LE keys of {}: kept until LE starts", bt_api::addr_str(&classic));
+                tracing::info!("Windows' LE keys of a device: kept until LE starts");
             }
         }
     }
@@ -368,7 +368,7 @@ pub fn import_windows(state: &Arc<CoreState>, adapter: &str, only: Option<&[Stri
             imported.push(bt_api::addr_str(&addr));
             same_pairing.push(addr);
         } else {
-            tracing::warn!("Windows' key of {} not stored: the stack did not answer", bt_api::addr_str(&addr));
+            tracing::warn!("Windows' key of a device not stored: the stack did not answer");
         }
     }
     let le_pairs = state.adapter_instance(adapter).map(|id| crate::system::bt_paired::le_of_classic_through(&id));
@@ -381,7 +381,7 @@ pub fn import_windows(state: &Arc<CoreState>, adapter: &str, only: Option<&[Stri
         None => Vec::new(),
     };
     tracing::info!(
-        "Windows' keys of {radio}: adapter found {adapter_found}, {} taken, {} kept, {} added",
+        "Windows' keys: adapter found {adapter_found}, {} taken, {} kept, {} added",
         imported.len(),
         kept.len(),
         added.len()
@@ -408,7 +408,7 @@ fn add_audio_devices(state: &Arc<CoreState>, instance_id: &str, with_key: &[Stri
         }
         match bluecaster_core::devices::save(&dir, &address, d.name.trim()) {
             Ok(()) => added.push(address),
-            Err(e) => tracing::warn!("Windows' device {address} not saved: {e}"),
+            Err(e) => tracing::warn!("Windows' device not saved: {e}"),
         }
     }
     if !added.is_empty() {

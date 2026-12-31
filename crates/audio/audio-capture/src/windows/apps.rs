@@ -65,13 +65,7 @@ pub fn audio_apps() -> Vec<AudioApp> {
     }
     let mut out: Vec<AudioApp> = by_exe.into_values().collect();
     out.sort_by_key(|a| a.name.to_lowercase());
-    if tracing::enabled!(tracing::Level::DEBUG) {
-        tracing::debug!("audio apps: {} apps with an audio session", out.len());
-        for a in &out {
-            // Names quoted: the session agent does not forward them
-            tracing::debug!("audio apps: \u{201C}{}\u{201D} (pid {})", a.name, a.process_id);
-        }
-    }
+    tracing::debug!("audio apps: {} apps with an audio session", out.len());
     out
 }
 
@@ -101,7 +95,7 @@ pub fn find_process(exe: &str) -> Option<u32> {
     let sessions = if matches.len() > 1 { session_pids() } else { Vec::new() };
     let picked = pick_process(&matches, &sessions);
     tracing::trace!(
-        "audio apps: \u{201C}{exe}\u{201D}: {} processes {matches:?} (pid, parent), sessions {sessions:?}, \
+        "audio apps: an app looked for: {} processes {matches:?} (pid, parent), sessions {sessions:?}, \
          picked {picked:?}",
         matches.len()
     );

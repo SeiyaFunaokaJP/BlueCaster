@@ -24,7 +24,7 @@ const OLD_NAME_RETRY: Duration = Duration::from_secs(5);
 pub async fn serve(state: impl Into<Starting>, name: String, old_name: String) -> std::io::Result<()> {
     let state = state.into();
     let server = win_sys::pipe::create_server(&name, true)?;
-    tracing::info!("IPC: listening on {name}");
+    tracing::info!("IPC: listening on the user's pipe");
     tokio::spawn(serve_old(state.clone(), old_name));
     accept(state, &name, server).await
 }
@@ -36,14 +36,14 @@ async fn serve_old(state: Starting, name: String) {
     loop {
         match win_sys::pipe::create_server(&name, true) {
             Ok(server) => {
-                tracing::info!("IPC: listening on {name} too (the 2.0.x name)");
+                tracing::info!("IPC: listening on the 2.0.x pipe name too");
                 told = false;
                 if let Err(e) = accept(state.clone(), &name, server).await {
-                    tracing::warn!("IPC: {name}: {e}");
+                    tracing::warn!("IPC: the 2.0.x pipe: {e}");
                 }
             }
             Err(e) if !told => {
-                tracing::warn!("IPC: cannot serve {name} (a 2.0.x core may still run): {e}");
+                tracing::warn!("IPC: cannot serve the 2.0.x pipe name (a 2.0.x core may still run): {e}");
                 told = true;
             }
             Err(_) => {}

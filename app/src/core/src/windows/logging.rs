@@ -30,7 +30,8 @@ pub fn system_text() -> String {
     format!("Windows build {}", audio_capture::windows_build())
 }
 
-/// The running program, for the log's first line
+/// The running program, for the log's first line: without its folder, which
+/// can hold the user's name
 pub fn program_text(exe: &Path) -> String {
-    exe.display().to_string()
+    exe.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }

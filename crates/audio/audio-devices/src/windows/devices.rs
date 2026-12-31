@@ -74,12 +74,10 @@ pub fn render_devices() -> Result<Vec<DeviceInfo>, CaptureError> {
         }
     }
     if tracing::enabled!(target: LOG_TARGET, tracing::Level::DEBUG) {
-        tracing::debug!(target: LOG_TARGET, "audio devices: {} active render endpoints, default {default_id:?}", out.len());
+        tracing::debug!(target: LOG_TARGET, "audio devices: {} active render endpoints, default {}", out.len(), if default_id.is_some() { "set" } else { "none" });
         for d in &out {
             tracing::debug!(target: LOG_TARGET,
-                "audio devices: \"{}\" id {}{}{}{}",
-                d.name,
-                d.id,
+                "audio devices: an output{}{}{}",
                 if d.is_default { " (default)" } else { "" },
                 if d.is_virtual {
                     " (virtual)"
@@ -88,7 +86,7 @@ pub fn render_devices() -> Result<Vec<DeviceInfo>, CaptureError> {
                 } else {
                     ""
                 },
-                d.capture_name.as_deref().map(|c| format!(" (records as \"{c}\")")).unwrap_or_default()
+                if d.capture_name.is_some() { " (has a recording side)" } else { "" }
             );
         }
     }
@@ -155,7 +153,7 @@ pub fn capture_devices() -> Result<Vec<DeviceInfo>, CaptureError> {
             capture_is_default: false,
         });
     }
-    tracing::debug!(target: LOG_TARGET, "audio devices: {} active capture endpoints, default {default_id:?}", out.len());
+    tracing::debug!(target: LOG_TARGET, "audio devices: {} active capture endpoints, default {}", out.len(), if default_id.is_some() { "set" } else { "none" });
     Ok(out)
 }
 
@@ -173,9 +171,9 @@ pub fn set_default_render_device(id: &str) -> Result<(), CaptureError> {
         return Err(CaptureError::DeviceNotFound(String::new()));
     }
     let _com = com()?;
-    tracing::debug!(target: LOG_TARGET, "audio devices: setting default render endpoint to {id}");
+    tracing::debug!(target: LOG_TARGET, "audio devices: setting the default render endpoint");
     audio_policy::set_default_endpoint(id).map_err(|e| {
-        tracing::debug!(target: LOG_TARGET, "audio devices: SetDefaultEndpoint({id}) failed: HRESULT 0x{:08x}", e.code().0 as u32);
+        tracing::debug!(target: LOG_TARGET, "audio devices: SetDefaultEndpoint failed: HRESULT 0x{:08x}", e.code().0 as u32);
         if not_found(e.code().0) {
             CaptureError::DeviceNotFound(id.to_owned())
         } else {
@@ -196,7 +194,7 @@ pub fn paired_capture_device(id: &str) -> Option<String> {
     let _com = com().ok()?;
     audio_policy::paired_capture_endpoint(id)
         .inspect_err(|e| {
-            tracing::debug!(target: LOG_TARGET, "audio devices: capture side of {id} not read: HRESULT 0x{:08x}", e.code().0 as u32)
+            tracing::debug!(target: LOG_TARGET, "audio devices: capture side of an output not read: HRESULT 0x{:08x}", e.code().0 as u32)
         })
         .ok()
         .flatten()
@@ -267,7 +265,7 @@ pub fn mix_rate(device_id: Option<&str>) -> Option<u32> {
     };
     let client = device.get_iaudioclient().ok()?;
     let mix = client.get_mixformat().ok()?;
-    tracing::debug!(target: LOG_TARGET, "audio devices: mix rate of {device_id:?}: {} Hz", mix.get_samplespersec());
+    tracing::debug!(target: LOG_TARGET, "audio devices: mix rate of the {} output: {} Hz", if device_id.is_some() { "chosen" } else { "default" }, mix.get_samplespersec());
     Some(mix.get_samplespersec())
 }
 
@@ -290,7 +288,8 @@ pub fn mix_format(device_id: Option<&str>) -> Option<MixFormat> {
         bits: if bits > 0 { bits } else { valid_bits(mix.get_validbitspersample(), mix.get_bitspersample()) },
     };
     tracing::debug!(target: LOG_TARGET,
-        "audio devices: format of {device_id:?}: {format:?} (device format {} bit, mix {} bit)",
+        "audio devices: format of the {} output: {format:?} (device format {} bit, mix {} bit)",
+        if device_id.is_some() { "chosen" } else { "default" },
         bits,
         mix.get_bitspersample()
     );

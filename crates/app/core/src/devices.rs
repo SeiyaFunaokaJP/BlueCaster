@@ -42,11 +42,16 @@ fn parse_line(line: &str) -> Option<(String, &str)> {
 
 fn read_lines(file: &Path) -> Vec<(String, String)> {
     let Ok(text) = std::fs::read_to_string(file) else {
-        tracing::trace!("devices: no {}", file.display());
+        tracing::trace!("devices: no {}", crate::paths::file_name(file));
         return Vec::new();
     };
     let lines: Vec<(String, String)> = text.lines().filter_map(parse_line).map(|(a, n)| (a, n.to_string())).collect();
-    tracing::trace!("devices: {}: {} device(s) of {} line(s)", file.display(), lines.len(), text.lines().count());
+    tracing::trace!(
+        "devices: {}: {} device(s) of {} line(s)",
+        crate::paths::file_name(file),
+        lines.len(),
+        text.lines().count()
+    );
     lines
 }
 
@@ -126,12 +131,12 @@ fn save_kind(dir: &Path, address: &str, name: &str, le_audio: bool, replace_name
             return Ok(());
         }
         None => {
-            tracing::debug!("devices: adding {address} \"{name}\" (LE Audio {le_audio})");
+            tracing::debug!("devices: adding a device (LE Audio {le_audio})");
             devices.push(SavedDevice { address, name: name.to_string(), le_audio });
         }
     }
     let r = write_all(dir, &devices);
-    tracing::debug!("devices: saved {} device(s) to {}: {r:?}", devices.len(), dir.display());
+    tracing::debug!("devices: saved {} device(s): {r:?}", devices.len());
     r
 }
 
@@ -149,7 +154,7 @@ fn remove_kind(dir: &Path, address: &str, le_audio: bool) -> std::io::Result<()>
     let before = devices.len();
     devices.retain(|d| !(d.le_audio == le_audio && d.address.eq_ignore_ascii_case(address)));
     let r = write_all(dir, &devices);
-    tracing::debug!("devices: removing {address} (LE Audio {le_audio}): {} removed, {r:?}", before - devices.len());
+    tracing::debug!("devices: removing a device (LE Audio {le_audio}): {} removed, {r:?}", before - devices.len());
     r
 }
 
@@ -291,7 +296,7 @@ pub fn keep_le_presets(dir: &Path, address: &str, sinks: Vec<String>, mics: Vec<
             .and_then(|_| std::fs::write(paths::device_le_presets_file(dir), t))
     });
     if let Err(e) = saved {
-        tracing::warn!("cannot save the LE Audio presets of {address}: {e}");
+        tracing::warn!("cannot save the LE Audio presets of a device: {e}");
     }
 }
 

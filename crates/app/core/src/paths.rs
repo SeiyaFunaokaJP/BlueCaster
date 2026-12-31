@@ -535,8 +535,8 @@ pub fn move_loose_firmware(config: &Path) {
             continue;
         }
         match std::fs::rename(e.path(), &to) {
-            Ok(()) => tracing::info!("firmware file {} moved to {}", e.path().display(), to.display()),
-            Err(err) => tracing::warn!("cannot move {} to {}: {err}", e.path().display(), to.display()),
+            Ok(()) => tracing::info!("firmware file {} moved to its new folder", file_name(&to)),
+            Err(err) => tracing::warn!("cannot move the firmware file {}: {err}", file_name(&to)),
         }
     }
 }
@@ -739,8 +739,20 @@ impl std::io::Write for DayLogFile {
     }
 }
 
+/// A file as a log line names it: without its folder, which can hold the
+/// user's name
+pub(crate) fn file_name(path: &Path) -> std::borrow::Cow<'_, str> {
+    path.file_name().unwrap_or_default().to_string_lossy()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_log_line_names_a_file_without_its_folder() {
+        let file = std::path::Path::new("someone").join("BlueCaster").join("profiles.json");
+        assert_eq!(super::file_name(&file), "profiles.json");
+    }
+
     use std::io::Write as _;
 
     use super::*;

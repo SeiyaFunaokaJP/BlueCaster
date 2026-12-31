@@ -248,7 +248,9 @@ fn load(target: Target, dir: &Path) -> MixFile {
         Ok(t) => serde_json::from_str(&t).unwrap_or_else(|e| {
             let aside = path.with_extension("json.bad");
             match std::fs::rename(&path, &aside) {
-                Ok(()) => tracing::warn!("{what}: settings not read ({e}), kept as {}", aside.display()),
+                Ok(()) => {
+                    tracing::warn!("{what}: settings not read ({e}), kept as {}", crate::paths::file_name(&aside))
+                }
                 Err(io) => tracing::warn!("{what}: settings not read ({e}) and not put aside ({io})"),
             }
             MixFile::default()

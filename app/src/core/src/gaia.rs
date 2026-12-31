@@ -588,7 +588,7 @@ impl Session {
             match self.link.recv(until) {
                 Ok(Some(p)) if p.feature == feature && p.command == command && p.kind == ANSWER => {
                     if self.gs.status != "ready" {
-                        tracing::debug!("GAIA: feature {feature} command {command}: {:02X?}", p.payload);
+                        tracing::debug!("GAIA: feature {feature} command {command}: {} byte(s)", p.payload.len());
                     }
                     return Some(Ok(p.payload));
                 }
@@ -675,7 +675,7 @@ impl Session {
                 return None;
             };
             let Some((more, page)) = feature_page(&p) else {
-                tracing::info!("GAIA: the feature list is not in Qualcomm's form: {p:02X?}");
+                tracing::info!("GAIA: the feature list is not in Qualcomm's form: {} byte(s)", p.len());
                 return None;
             };
             all.extend(page);

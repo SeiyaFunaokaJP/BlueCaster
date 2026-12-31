@@ -1194,7 +1194,7 @@ fn restore_records(dir: &std::path::Path, unrecorded: bool) -> (u8, Value) {
             RecordPlan::Skip { reason, remove } => (exit::OK, json!({ "ok": true, "skipped": reason }), remove),
         };
         if remove && let Err(e) = std::fs::remove_file(&path) {
-            tracing::warn!("cannot delete the record {}: {e}", path.display());
+            tracing::warn!("cannot delete the record: {e}");
         }
         result["record"] = json!(path.display().to_string());
         result["exit_code"] = json!(one);
