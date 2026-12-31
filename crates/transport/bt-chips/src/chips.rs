@@ -1252,8 +1252,7 @@ pub fn firmware_check(dir: &Path, chip_pid: u16, fw_stem: &str) -> Option<Firmwa
     let fw_state = firmware_file_state(&dir.join(&fw));
     let cfg_state = config_file_state(&dir.join(&cfg));
     tracing::debug!(target: LOG_TARGET,
-        "firmware check: chip 0x{chip_pid:04X} in {}: {fw} {fw_state:?}, {cfg} {cfg_state:?}",
-        dir.display()
+        "firmware check: chip 0x{chip_pid:04X}: {fw} {fw_state:?}, {cfg} {cfg_state:?}"
     );
     let invalid_file = if fw_state == FileState::Invalid {
         Some(fw)

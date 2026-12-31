@@ -1325,10 +1325,9 @@ impl<L: UsbLink> UsbTransport<L> {
             let takes = self.selector.takes(&c);
             let accepted = self.link.accepts(&c);
             tracing::debug!(
-                "USB: {:04X}:{:04X} {} driver {} bluetooth class {} known {} product {:?}: {}",
+                "USB: {:04X}:{:04X} driver {} bluetooth class {} known {} product {:?}: {}",
                 c.vid,
                 c.pid,
-                c.instance_id,
                 c.driver.as_deref().unwrap_or("(none)"),
                 c.bluetooth_class,
                 c.known,
@@ -1561,7 +1560,12 @@ impl<L: UsbLink> HciBackend for UsbTransport<L> {
         let mut last_error = String::new();
         let mut opened = None;
         set_open_failure(None);
-        tracing::debug!("USB: opening an adapter ({:?})", self.selector);
+        tracing::debug!(
+            "USB: opening an adapter (chosen {}, preferred {}, VID:PID {:04X?})",
+            self.selector.instance_id.is_some(),
+            self.selector.preferred.is_some(),
+            self.selector.vid_pid
+        );
         if let Err(e) = self.link.available() {
             tracing::warn!(target: "hci", "USB: {e}");
             set_open_failure(Some(OpenFailure::LinkUnavailable { method: self.link.method(), reason: e.clone() }));
@@ -1576,11 +1580,7 @@ impl<L: UsbLink> HciBackend for UsbTransport<L> {
         for info in candidates {
             let (vid, pid) = (info.vid, info.pid);
             let instance_id = info.instance_id.clone();
-            tracing::debug!(
-                "USB: trying {vid:04X}:{pid:04X} {instance_id} ({}, driver {:?})",
-                info.location,
-                info.driver
-            );
+            tracing::debug!("USB: trying {vid:04X}:{pid:04X} ({}, driver {:?})", info.location, info.driver);
             let failure = |make: fn(String, OpenRefusal, Option<u32>) -> OpenFailure, e: &LinkError| {
                 make(instance_id.clone(), e.refusal, e.code)
             };
@@ -1689,8 +1689,7 @@ impl<L: UsbLink> HciBackend for UsbTransport<L> {
         STATS.take();
         tracing::info!(
             target: "hci",
-            "USB: opened {vid:04X}:{pid:04X} {} (event 0x{event_addr:02x}, ACL 0x{acl_in_addr:02x}/0x{acl_out_addr:02x})",
-            info.instance_id
+            "USB: opened {vid:04X}:{pid:04X} (event 0x{event_addr:02x}, ACL 0x{acl_in_addr:02x}/0x{acl_out_addr:02x})"
         );
 
         let stop = Arc::new(AtomicBool::new(false));

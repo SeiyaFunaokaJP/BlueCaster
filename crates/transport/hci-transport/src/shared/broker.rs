@@ -338,7 +338,9 @@ impl Broker {
             match address_bytes(text) {
                 Some(raw) if !list.iter().any(|p| p.raw == raw) => list.push(Peer::new(raw)),
                 Some(_) => {}
-                None => tracing::warn!(target: "shared_radio", "not a peripheral address: {text:?}"),
+                None => {
+                    tracing::warn!(target: "shared_radio", "a peripheral address was not understood ({} characters)", text.len())
+                }
             }
         }
         Broker {

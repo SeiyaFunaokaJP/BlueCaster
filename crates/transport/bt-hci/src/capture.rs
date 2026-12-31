@@ -487,12 +487,12 @@ impl HciCapture {
         let result = std::fs::create_dir_all(dir).and_then(|()| self.write_recent(&path, &what));
         match result {
             Ok(bytes) => {
-                tracing::info!(target: LOG_TARGET, "HCI flight recorder saved ({bytes} bytes, {what}) -> {}", path.display());
+                tracing::info!(target: LOG_TARGET, "HCI flight recorder saved ({bytes} bytes, {what})");
                 prune_recordings(dir);
                 Some(path)
             }
             Err(e) => {
-                tracing::warn!(target: LOG_TARGET, "HCI flight recorder: cannot write {}: {e}", path.display());
+                tracing::warn!(target: LOG_TARGET, "HCI flight recorder: cannot write the recording: {e}");
                 None
             }
         }
@@ -650,15 +650,14 @@ impl HciCapture {
         s.file = Some(f);
         s.file_keep = keep;
         s.path = path.to_path_buf();
-        tracing::info!(target: LOG_TARGET, "HCI capture: started ({}) -> {}",
+        tracing::info!(target: LOG_TARGET, "HCI capture: started ({})",
             if keep.all() {
                 "keeps everything"
             } else if keep == Keep::default() {
                 "masked"
             } else {
                 "partly masked"
-            },
-            path.display()
+            }
         );
         Ok(())
     }
@@ -666,15 +665,15 @@ impl HciCapture {
     /// Returns once the file is complete
     pub fn stop(&self) {
         let _changing = self.changing.lock().unwrap_or_else(|e| e.into_inner());
-        let (f, path) = {
+        let f = {
             let mut s = self.lock();
             let Some(f) = s.file.take() else { return };
             f.push_last(record(s.clock.now(), 0xFC, b"BlueCaster: capture stopped"));
-            (f, s.path.clone())
+            f
         };
         // Waits for the disk
         drop(f);
-        tracing::info!(target: LOG_TARGET, "HCI capture: stopped ({} bytes) -> {}", self.bytes_written(), path.display());
+        tracing::info!(target: LOG_TARGET, "HCI capture: stopped ({} bytes)", self.bytes_written());
     }
 
     pub fn active(&self) -> bool {
