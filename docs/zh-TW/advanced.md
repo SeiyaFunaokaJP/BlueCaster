@@ -266,7 +266,7 @@ Opus 05 是 PipeWire 自有的 A2DP Opus 廠商編解碼器（廠商 ID 0x000005
 
 - **SSC** 卡片是 Samsung 用於 Galaxy Buds 的編解碼器。SSC 是 Samsung Scalable Codec 的縮寫；Samsung 將 24 位元模式稱為 Samsung Seamless Codec。
 - SSC 無論排在哪裡，都只在您選擇時使用。
-- SSC 可在 Galaxy Buds 2 上播放（請參閱[已驗證的硬體](hardware#headphones)）。其他 Galaxy Buds 型號尚未測試。
+- SSC 可在 Galaxy Buds 2 和 Galaxy Buds 4 Pro 上播放（請參閱[已驗證的硬體](hardware#headphones)）。其他 Galaxy Buds 型號尚未測試。
 
 | 取樣率 | 位元深度 | 位元率 | 使用 ABR 時 |
 |:--|:--|:--|:--|
@@ -280,6 +280,7 @@ Opus 05 是 PipeWire 自有的 A2DP Opus 廠商編解碼器（廠商 ID 0x000005
 - 在命令列中使用 `-c ssc`。要使用 96 kHz，請加上 `--rate 96000`。
 - 耳機必須列出 96 kHz 模式，才能使用該模式。
 - Galaxy Buds 2 列出 16 位元的 44.1 與 48 kHz，以及 24 位元的 48 kHz，但沒有 96 kHz 模式。因此 SSC 在這款耳機上以 48 kHz、24 位元、192 kbps 運作。
+- Galaxy Buds 4 Pro 列出 24 位元的 96 kHz 模式。若要使用該模式，請在 SSC 設定中選擇 96 kHz。此時 SSC 會以 584 kbps 運作。
 - BlueCaster 與 Samsung 沒有任何關係，BlueCaster 的 SSC 支援也未經 Samsung 認證。
 
 ### 遊戲模式（LE Audio） {#game-mode}

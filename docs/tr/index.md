@@ -81,7 +81,7 @@ Gecikme değerleri tipik değerlerdir, BlueCaster ile ölçülmemiştir.
 | Opus | Android'in A2DP Opus'u, 48 kHz, 256 kbps stereo. Otomatik bu codec'i aptX Adaptive'in altına koyar |
 | SBC XQ | Sony WH-1000XM4 ile doğrulandı (552 kbps). Kulaklık reddederse SBC'ye geri döner |
 | FastStream | Yalnızca müzik. Otomatik bu codec'i hiçbir zaman seçmez |
-| SSC | Galaxy Buds için. Galaxy Buds 2 ile doğrulandı (48 kHz, 24 bit, 192 kbps). Otomatik bu codec'i hiçbir zaman seçmez |
+| SSC | Galaxy Buds için. Galaxy Buds 2 (48 kHz, 24 bit, 192 kbps) ve Galaxy Buds 4 Pro (96 kHz, 24 bit, 584 kbps) ile doğrulandı. Otomatik bu codec'i hiçbir zaman seçmez |
 | LC3 | LE Audio kulaklıklar için. Sony WH-1000XM6 ve WF-1000XM5 ile doğrulandı (48 kHz, stereo 248 kbps) |
 | LC3 LL | Oyunlar için daha düşük gecikmeli LC3. EarFun Air Pro 4 ile doğrulandı (48 kHz) |
 

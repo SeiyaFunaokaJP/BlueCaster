@@ -81,7 +81,7 @@ Os valores de latência são típicos e não foram medidos com o BlueCaster.
 | Opus | Opus A2DP do Android, 48 kHz, 256 kbps estéreo. O modo Automático o classifica abaixo do aptX Adaptive |
 | SBC XQ | Confirmado com um Sony WH-1000XM4 (552 kbps). Se os fones recusarem o SBC XQ, o BlueCaster usa o SBC |
 | FastStream | Só música. O modo Automático nunca o escolhe |
-| SSC | Para Galaxy Buds. Confirmado com Galaxy Buds 2 (48 kHz, 24 bits, 192 kbps). O modo Automático nunca o escolhe |
+| SSC | Para Galaxy Buds. Confirmado com Galaxy Buds 2 (48 kHz, 24 bits, 192 kbps) e Galaxy Buds 4 Pro (96 kHz, 24 bits, 584 kbps). O modo Automático nunca o escolhe |
 | LC3 | Para fones LE Audio. Confirmado com os Sony WH-1000XM6 e WF-1000XM5 (48 kHz, 248 kbps em estéreo) |
 | LC3 LL | LC3 com latência menor, para jogos. Confirmado com os EarFun Air Pro 4 (48 kHz) |
 
