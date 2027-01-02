@@ -37,6 +37,7 @@ BlueCaster에서 사용해 본 어댑터와 헤드폰입니다. 관리자의 테
 | CSR8510 A10 동글 | CSR8510 | 0A12:0001 | USB 동글 | ✅ | 펌웨어 파일 불필요 | [#32](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/32) |
 | Intel AX211 | Intel AX211 | 8087:0033 | 내장 | ✅ | AAC와 LDAC. 펌웨어는 linux-firmware `intel/`의 `ibt-0180-0041` 또는 `ibt-1040-0041`(로그에 파일 이름 표시) | [#261](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/261), [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
 | Intel AX200 | Intel AX200 | 8087:0029 | 내장 | ✅ | LHDC V5 1000 kbps / 192 kHz | [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
+| Intel AX201 | Intel AX201 | – | 내장 | ✅ | – | [#1318](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1318) |
 | Intel Wireless-AC 9560 (9560NGW R) | Intel 9560 | 8087:0AAA | 내장 | ✅ | – | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
 | MediaTek MT7925 | MediaTek MT7925 | 0E8D:7925 | 내장 | ✅ | 펌웨어는 MediaTek의 Windows 드라이버에서 읽음. LE Audio는 아직 불안정 | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | MediaTek MT7922 (AMD RZ616) | MediaTek MT7922 | 0489:E0D8, 0E8D:0616 | 내장 | ✅ | LDAC 990 kbps. LE Audio(마이크 포함) | [#674](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/674), [#983](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/983) |
@@ -59,6 +60,7 @@ BlueCaster에서 사용해 본 어댑터와 헤드폰입니다. 관리자의 테
 | Sony WF-1000XM5 | 내장 RTL8852BU | ✅ LDAC 990 kbps, 96 kHz / 24비트 | | 3.1.9 | [#1316](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1316) |
 | Sony ULT WEAR (WH-ULT900N) | 내장 Intel 9560 | ✅ LDAC 990 kbps, 48 kHz / 24비트 | ABR 끔 | 3.0.5-beta.10 | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
 | Samsung Galaxy Buds 2 | 내장 Intel AX211 | ✅ SSC 192 kbps, 48 kHz / 24비트 · ✅ AAC · ✅ SBC | 이어폰이 96 kHz 모드를 알리지 않음 | 3.0.5-beta.11 | [#700](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/700) |
+| Samsung Galaxy Buds 3 Pro | 내장 Intel AX201 | ✅ SSC · ✅ AAC · ✅ SBC · ⚠️ LE Audio | 비트레이트 알 수 없음. PC가 절전 모드에서 깨어난 뒤 다시 연결되지 않을 때가 있음 | 3.1.9 | [#1318](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1318) |
 | Samsung Galaxy Buds 4 Pro | 내장 RTL8852BU | ✅ SSC 584 kbps, 96 kHz / 24비트 | SSC 설정에서 96 kHz를 선택하세요. ABR 끔 | 3.1.9 | [#1316](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1316) |
 | EarFun Air Pro 4+ | RTL8761B (0BDA:A729) | ✅ LDAC · ✅ AAC · ✅ SBC · ✅ SBC XQ · ✅ aptX · ✅ aptX Adaptive | | 2.0.2-beta.1, 2.0.2-beta.6 | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | EarFun Air Pro 4 | 내장 RTL8922A (0BDA:D922) | ✅ LC3 LL(192/248 kbps @ 48 kHz 스테레오 + LC3 16 kHz 마이크) · ✅ LC3 · ✅ LDAC · ✅ AAC · ✅ aptX · ✅ aptX Adaptive · ✅ aptX Adaptive LL · ✅ SBC · ✅ SBC XQ | 마이크가 켜져 있으면 LC3 LL은 48 kHz로 재생하고 16 kHz로 녹음함 | 3.0.5-beta.13 | [#686](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/686), [#730](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/730), [#731](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/731) |

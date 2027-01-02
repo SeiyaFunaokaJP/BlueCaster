@@ -266,7 +266,7 @@ Opus 05 是 PipeWire 自己的 A2DP Opus 厂商编解码器（Vendor ID 0x000005
 
 - **SSC** 卡片是三星用于 Galaxy Buds 的编解码器。SSC 是 Samsung Scalable Codec 的缩写。三星把 24 位模式称为 Samsung Seamless Codec。
 - SSC 无论排在哪里，都只在被选择时使用。
-- SSC 可以在 Galaxy Buds 2 和 Galaxy Buds 4 Pro 上播放（参见[已验证的硬件](hardware#headphones)）。其他 Galaxy Buds 型号尚未测试。
+- SSC 可以在 Galaxy Buds 2、Galaxy Buds 3 Pro 和 Galaxy Buds 4 Pro 上播放（参见[已验证的硬件](hardware#headphones)）。其他 Galaxy Buds 型号尚未测试。
 
 | 采样率 | 位深度 | 比特率 | 开启 ABR 时 |
 |:--|:--|:--|:--|
