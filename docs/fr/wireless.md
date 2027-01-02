@@ -49,6 +49,8 @@ Le Bluetooth intégré du PC continue d'émettre à côté de l'adaptateur de Bl
 
 Chaque connexion consomme du temps d'antenne. Tant que le multipoint (double connexion) est activé, certains casques proposent aussi moins de codecs ou un débit plus bas. De nombreux casques Sony désactivent le LDAC. L'application du casque compte aussi, même si vous ne l'utilisez que pour la batterie ou l'égaliseur.
 
+L'Accueil affiche un conseil lorsque le casque limite LHDC V5 à 500 kbps ou moins, ou lorsque LDAC avec ABR reste 30 secondes sous la qualité choisie.
+
 **Que faire**, pour le test :
 
 1. Désactivez la double connexion dans l'application du casque.

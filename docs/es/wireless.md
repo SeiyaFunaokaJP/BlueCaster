@@ -49,6 +49,8 @@ El Bluetooth integrado del PC sigue transmitiendo junto al adaptador de BlueCast
 
 Cada conexión consume tiempo de radio. Mientras el multipunto (conexión doble) está activado, algunos auriculares también ofrecen menos códecs o una tasa de bits menor. Muchos auriculares Sony desactivan LDAC. La app complementaria de los auriculares también cuenta, aunque solo la use para la batería o el ecualizador.
 
+Inicio muestra un aviso cuando los auriculares limitan LHDC V5 a 500 kbps o menos, o cuando LDAC con ABR permanece 30 segundos por debajo de la calidad elegida.
+
 **Qué hacer**, para la prueba:
 
 1. Desactive la conexión doble en la app de los auriculares.

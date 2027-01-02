@@ -49,6 +49,8 @@ Das integrierte Bluetooth des PCs sendet direkt neben dem Adapter von BlueCaster
 
 Jede Verbindung belegt Sendezeit. Bei eingeschaltetem Multipoint (Doppelverbindung) bieten manche Kopfhörer außerdem weniger Codecs oder eine niedrigere Bitrate an. Viele Sony-Kopfhörer schalten LDAC ab. Auch die Begleit-App der Kopfhörer zählt, selbst wenn Sie sie nur für Akkustand oder Equalizer verwenden.
 
+Start zeigt einen Hinweis, wenn die Kopfhörer LHDC V5 auf höchstens 500 kbps begrenzen oder LDAC mit ABR 30 Sekunden lang unter der gewählten Qualität bleibt.
+
 **Was Sie tun können**, für den Test:
 
 1. Schalten Sie die Doppelverbindung in der Kopfhörer-App aus.

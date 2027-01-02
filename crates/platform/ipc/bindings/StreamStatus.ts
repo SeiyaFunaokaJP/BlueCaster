@@ -57,6 +57,12 @@ codec_stop?: CodecStop | null,
  */
 slow_link?: number | null, 
 /**
+ * LDAC's ABR has stayed below the quality asked for (#1309): that
+ * quality's bit rate in kbps, until ABR is back at it. Some only while
+ * streaming.
+ */
+abr_low?: number | null, 
+/**
  * The stream is an Auracast broadcast of this name (developer mode,
  * stream.start_broadcast), from its start until it is Idle again
  */

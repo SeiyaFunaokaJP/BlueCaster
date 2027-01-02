@@ -167,6 +167,37 @@ fn shows_no_bitpool_without_abr_nor_for_other_codecs() {
 }
 
 #[test]
+fn says_why_the_bit_rate_stays_low() {
+    let lhdc = |kbps, abr, capped| StreamStatus {
+        state: StreamState::Streaming,
+        info: Some(StreamInfo {
+            codec: "LHDC V5".into(),
+            bitrate_kbps: kbps,
+            abr,
+            bitrate_capped: capped,
+            details: None,
+            ..sbc_info()
+        }),
+        ..StreamStatus::default()
+    };
+    let multipoint = "For a higher bit rate, try turning off multipoint in the headphones' settings.";
+    let limited = lhdc(400, false, true);
+    assert_eq!(low_bitrate_hint(&limited), ["The headphones limit the bit rate to 400 kbps.", multipoint]);
+    // Not limited, hardly limited, or ABR, which stays at 400 kbps or below
+    assert!(low_bitrate_hint(&lhdc(400, false, false)).is_empty());
+    assert!(low_bitrate_hint(&lhdc(900, false, true)).is_empty());
+    assert!(low_bitrate_hint(&lhdc(400, true, true)).is_empty());
+    // Multipoint known to be off: not suggested
+    let buds = |on| Some(ipc::BudsStatus { multipoint: Some(on), ..Default::default() });
+    assert_eq!(low_bitrate_hint(&StreamStatus { buds: buds(false), ..limited.clone() }).len(), 1);
+    assert_eq!(low_bitrate_hint(&StreamStatus { buds: buds(true), ..limited.clone() }).len(), 2);
+    assert!(low_bitrate_hint(&StreamStatus { state: StreamState::Reconnecting, ..limited }).is_empty());
+    // LDAC's ABR, which the core watches
+    let ldac = StreamStatus { abr_low: Some(990), ..lhdc(492, true, false) };
+    assert_eq!(low_bitrate_hint(&ldac), ["The connection is too weak for 990 kbps.", multipoint]);
+}
+
+#[test]
 fn calls_aacs_flag_vbr() {
     let aac = StreamInfo { codec: "AAC".into(), bitrate_kbps: 256, sample_rate: 44100, details: None, ..sbc_info() };
     assert_eq!(codec_details(&aac), ["256 kbps", "44.1 kHz", "16-bit", "VBR"]);

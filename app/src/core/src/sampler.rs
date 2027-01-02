@@ -286,6 +286,8 @@ pub(crate) async fn sampler(state: Arc<CoreState>) {
         // The bit rate lowered while the link is slow after a voice link
         let slow = stats.slow_link.load(std::sync::atomic::Ordering::Acquire);
         state.apply_slow_link(stats.live_codec().filter(|_| slow).map(|l| l.bitrate_kbps));
+        // LDAC's ABR that stays below the quality asked for
+        state.apply_abr_low(stats.live_codec(), now);
         // Classic surround's rear core samples its link always: the main
         // core shows its quality (classic.link)
         let rear = crate::classic::is_rear_core();
