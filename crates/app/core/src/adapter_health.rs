@@ -8,10 +8,11 @@
 //! both places: an `error.adapter_*` key of app/lang, and the repair the
 //! administrator helper can run for it (adapter.repair).
 
-use driver_info::DriverKind;
+use bt_chips::driver_facts::{self, FilterKind};
 use driver_info::node::{DevNodeStatus, problem};
 use driver_info::usb::UsbDevice;
 use driver_info::version::{DriverVer, is_update};
+use driver_info::{DriverInfo, DriverKind};
 use hci_transport::hci_socket::{OpenFailure as HciSocketFailure, Refusal};
 use hci_transport::usb::{OpenFailure, OpenRefusal};
 use hci_transport::usb_link::Unavailable;
@@ -107,6 +108,9 @@ pub struct Facts {
     pub own_driver_outdated: bool,
     /// Bound to BlueCaster, but a network adapter (adapter::not_bluetooth)
     pub not_bluetooth: bool,
+    /// The filter drivers on it and on its setup class that are not part of
+    /// Windows, by service name
+    pub filters: Vec<String>,
     /// Its chip did not answer at the last start of the stack
     /// (crate::silent_adapter)
     pub silent: Option<Silent>,
@@ -124,9 +128,15 @@ impl Facts {
             own_driver_outdated: d.driver_kind == DriverKind::OwnDriver
                 && is_update(shipped, DriverVer::of_device(&d.driver)),
             not_bluetooth: d.driver_kind.is_bluecaster() && crate::adapter::not_bluetooth(d),
+            filters: foreign_filters(&d.driver),
             ..Facts::default()
         }
     }
+}
+
+/// The filter drivers that are not part of Windows, by service name
+fn foreign_filters(d: &DriverInfo) -> Vec<String> {
+    driver_facts::filters(d).into_iter().filter(|f| f.kind != FilterKind::Windows).map(|f| f.service).collect()
 }
 
 fn health(issue: AdapterIssue, message: Msg, fix: Option<RepairAction>) -> Option<AdapterHealth> {
@@ -203,6 +213,17 @@ pub fn assess(f: &Facts) -> Option<AdapterHealth> {
         problem::FAILED_INSTALL => None,
         // Windows' own driver on the second radio while another runs
         problem::FAILED_ADD if !winusb && f.other_radio => None,
+        // A filter driver that refuses the start fails the whole device,
+        // whatever its own driver (issue #1322: one on the USBDevice class,
+        // where an adapter is only while it is on WinUSB). Another USB port
+        // does not help, so this stays the advice after a repair.
+        problem::FAILED_START | problem::FAILED_ADD | problem::REGISTRY | problem::DRIVER_FAILED_LOAD
+            if winusb && !f.filters.is_empty() =>
+        {
+            let message =
+                Msg { key: "error.adapter_filter".into(), args: vec![code.to_string(), f.filters.join(", ")] };
+            health(AdapterIssue::StartFailed, message, (!f.repair_failed).then_some(RepairAction::Restart))
+        }
         problem::FAILED_START | problem::FAILED_ADD | problem::FAILED_POST_START => {
             if f.repair_failed {
                 health(AdapterIssue::StartFailed, msg_code("error.adapter_faulty", code), None)
@@ -396,7 +417,7 @@ fn system_controller_key(failure: HciSocketFailure, blocked: bool) -> Option<&'s
 }
 
 /// Every message these rules give
-pub const KEYS: [&str; 26] = [
+pub const KEYS: [&str; 27] = [
     NO_ACCESS,
     "error.adapter_permission",
     "error.adapter_system_busy",
@@ -409,6 +430,7 @@ pub const KEYS: [&str; 26] = [
     "error.adapter_restart_pending",
     "error.adapter_replug",
     "error.adapter_start_failed",
+    "error.adapter_filter",
     "error.adapter_faulty",
     "error.adapter_problem",
     "error.adapter_none",
@@ -509,6 +531,41 @@ mod tests {
             key(&facts(DriverKind::WinUsb, with_problem(39))),
             Some((Problem, s("error.adapter_problem"), vec![s("39")], Some(RepairAction::Restart)))
         );
+    }
+
+    #[test]
+    fn a_filter_driver_is_named_when_the_adapter_does_not_start() {
+        let filtered =
+            |driver, code| Facts { filters: vec!["a".into(), "b".into()], ..facts(driver, with_problem(code)) };
+        let named = |code: u32, fix| {
+            Some((
+                AdapterIssue::StartFailed,
+                "error.adapter_filter".to_string(),
+                vec![code.to_string(), "a, b".into()],
+                fix,
+            ))
+        };
+        for code in [problem::FAILED_START, problem::FAILED_ADD, problem::REGISTRY, problem::DRIVER_FAILED_LOAD] {
+            let f = filtered(DriverKind::WinUsb, code);
+            assert_eq!(key(&f), named(code, Some(RepairAction::Restart)), "code {code}");
+            assert_eq!(key(&Facts { repair_failed: true, ..f }), named(code, None), "code {code}");
+        }
+        // Code 43 comes from the device, and Windows' driver is not ours to explain
+        for f in [filtered(DriverKind::WinUsb, problem::FAILED_POST_START), filtered(DriverKind::Bluetooth, 10)] {
+            assert_eq!(assess(&f).unwrap().message.key, "error.adapter_start_failed");
+        }
+        // A running adapter with a filter has nothing to tell
+        assert_eq!(assess(&Facts { status: running(), ..filtered(DriverKind::WinUsb, 10) }), None);
+    }
+
+    #[test]
+    fn the_filters_of_windows_are_left_out() {
+        let driver = DriverInfo {
+            lower_filters: vec!["WdmCompanionFilter".into()],
+            class_lower_filters: vec!["OtherUsb".into()],
+            ..Default::default()
+        };
+        assert_eq!(foreign_filters(&driver), ["OtherUsb"]);
     }
 
     #[test]

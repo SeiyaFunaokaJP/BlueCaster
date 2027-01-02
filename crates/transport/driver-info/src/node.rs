@@ -13,6 +13,9 @@ pub mod problem {
     pub const FAILED_START: u32 = 10;
     /// "This device cannot work properly until you restart your computer"
     pub const NEED_RESTART: u32 = 14;
+    /// "Windows cannot start this hardware device because its configuration
+    /// information (in the registry) is incomplete or damaged"
+    pub const REGISTRY: u32 = 19;
     /// "This device is disabled"
     pub const DISABLED: u32 = 22;
     /// "This device is not present, is not working properly, or does not
@@ -26,6 +29,8 @@ pub mod problem {
     /// "This device is not working properly because Windows cannot load the
     /// drivers required for this device"
     pub const FAILED_ADD: u32 = 31;
+    /// "Windows cannot load the device driver for this hardware"
+    pub const DRIVER_FAILED_LOAD: u32 = 39;
     /// "Windows has stopped this device because it has reported problems"
     pub const FAILED_POST_START: u32 = 43;
     /// "Currently, this hardware device is not connected to the computer"

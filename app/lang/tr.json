@@ -2207,6 +2207,7 @@
   "error.adapter_replug": "Sürücü değişikliğini tamamlamak için Bluetooth bağdaştırıcısını çıkarıp yeniden takın. Bağdaştırıcı yerleşikse Windows'u yeniden başlatın.",
   "error.adapter_reboot": "WinUSB sürücüsünün yüklenmesini tamamlamak için Windows'u yeniden başlatın.",
   "error.adapter_start_failed": "Windows Bluetooth bağdaştırıcısını başlatamadı (kod %s). Yeniden denemek için cihazı yeniden başlatın.",
+  "error.adapter_filter": "Windows Bluetooth bağdaştırıcısını başlatamadı (kod %s). Başka bir programın sürücüsü bağdaştırıcıyı engelliyor olabilir: %s. Bu programı güncelleştirin veya kaldırın, ardından cihazı yeniden başlatın.",
   "error.adapter_faulty": "Windows Bluetooth bağdaştırıcısını hâlâ başlatamıyor (kod %s). Bağdaştırıcıyı başka bir USB bağlantı noktasına takın veya çıkarıp 10 saniye bekledikten sonra yeniden takın. Hiçbir bağlantı noktasında çalışmıyorsa bağdaştırıcı arızalı olabilir.",
   "error.adapter_problem": "Windows, Bluetooth bağdaştırıcısında bir sorun bildiriyor (kod %s). Yeniden denemek için cihazı yeniden başlatın.",
   "error.adapter_no_access": "Bluetooth bağdaştırıcısı başlatılamadı. Kullanıcı hesabınızın bağdaştırıcıya erişim izni olduğunu denetleyin.",

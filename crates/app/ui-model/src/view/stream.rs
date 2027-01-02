@@ -927,7 +927,7 @@ const FIRMWARE_ERRORS: [&str; 4] = [
 /// Errors with a cause on the user's side (the device off or out of range,
 /// pairing, the adapter's setup, a choice the profile lacks): their fix is
 /// the answer, a bug report would only say "it does not connect"
-const USER_SIDE_ERRORS: [&str; 54] = [
+const USER_SIDE_ERRORS: [&str; 55] = [
     "error.pairings_locked",
     "error.le_audio_pairing_refused",
     "error.firmware_missing",
@@ -967,6 +967,7 @@ const USER_SIDE_ERRORS: [&str; 54] = [
     "error.adapter_replug",
     "error.adapter_reboot",
     "error.adapter_start_failed",
+    "error.adapter_filter",
     "error.adapter_faulty",
     "error.adapter_problem",
     "error.adapter_none",

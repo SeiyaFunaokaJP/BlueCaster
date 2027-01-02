@@ -1348,6 +1348,9 @@ struct DriverJson {
     description: String,
     class_name: String,
     class_guid: String,
+    /// The filter drivers on the device and its class (issue #1322)
+    #[serde(skip_serializing_if = "String::is_empty")]
+    filters: String,
 }
 
 impl From<&DriverInfo> for DriverJson {
@@ -1361,6 +1364,7 @@ impl From<&DriverInfo> for DriverJson {
             description: d.description.clone(),
             class_name: d.class_name.clone(),
             class_guid: d.class_guid.clone(),
+            filters: d.filters_text(),
         }
     }
 }
