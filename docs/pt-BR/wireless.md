@@ -49,6 +49,8 @@ O Bluetooth integrado do PC continua transmitindo ao lado do adaptador do BlueCa
 
 Cada conexão ocupa tempo de rádio. Com o multiponto (conexão dupla) ativado, alguns fones também oferecem menos codecs ou uma taxa de bits menor. Muitos fones Sony desativam o LDAC. O app complementar dos fones também conta, mesmo que você só o use para ver a bateria ou ajustar o EQ.
 
+A tela Início mostra um aviso quando os fones limitam o LHDC V5 a 500 kbps ou menos, ou quando o LDAC com ABR fica 30 segundos abaixo da qualidade escolhida.
+
 **O que fazer**, durante o teste:
 
 1. Desative a conexão dupla no app dos fones.

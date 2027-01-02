@@ -1200,6 +1200,12 @@ pub struct StreamStatus {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub slow_link: Option<u32>,
+    /// LDAC's ABR has stayed below the quality asked for (#1309): that
+    /// quality's bit rate in kbps, until ABR is back at it. Some only while
+    /// streaming.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub abr_low: Option<u32>,
     /// The stream is an Auracast broadcast of this name (developer mode,
     /// stream.start_broadcast), from its start until it is Idle again
     #[serde(default)]

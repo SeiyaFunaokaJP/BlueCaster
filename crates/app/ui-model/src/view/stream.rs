@@ -276,6 +276,30 @@ pub fn bitrate_note(info: &StreamInfo) -> Option<String> {
     bitrate_note_key(info.abr, info.bitrate_capped).map(|key| format!("{} kbps{}", info.bitrate_kbps, t(key)))
 }
 
+/// The highest LHDC V5 limit worth a hint: one of 900 kbps is no loss to
+/// speak of
+const LOW_LIMIT_KBPS: u32 = 500;
+
+/// Why the bit rate is well below the one asked for, and what may raise it,
+/// a line each (#1309): the headphones' own limit (LHDC V5 without ABR), or
+/// LDAC's ABR that stays low. Empty when there is nothing to say. Multipoint
+/// goes unmentioned when the headphones report it off.
+pub fn low_bitrate_hint(s: &StreamStatus) -> Vec<String> {
+    let Some(info) = s.info.as_ref().filter(|_| s.state == StreamState::Streaming) else { return Vec::new() };
+    let why = if info.bitrate_capped && !info.abr && info.bitrate_kbps <= LOW_LIMIT_KBPS {
+        crate::t!("ui.codec.device_limit", info.bitrate_kbps)
+    } else if let Some(asked) = s.abr_low {
+        crate::t!("ui.codec.abr_low", asked)
+    } else {
+        return Vec::new();
+    };
+    let mut lines = vec![why];
+    if super::buds::multipoint(s) != Some(false) {
+        lines.push(t("ui.codec.try_multipoint_off"));
+    }
+    lines
+}
+
 /// Beside the codec's name when it is not the one chosen: "(Opus is
 /// unsupported)", in use elsewhere, or developer mode only (issue #86); the
 /// reason is the core's message, the status line just says "Connected"

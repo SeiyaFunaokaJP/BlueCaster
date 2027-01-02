@@ -49,6 +49,8 @@ Bilgisayarın yerleşik Bluetooth'u, BlueCaster'ın bağdaştırıcısının yan
 
 Her bağlantı, radyo kanalında süre kaplar. Çoklu nokta (çift bağlantı) açıkken bazı kulaklıklar daha az codec veya daha düşük bir bit hızı da sunar. Birçok Sony kulaklık LDAC'ı kapatır. Kulaklığın yardımcı uygulamasını yalnızca pil veya ekolayzer için kullansanız bile bu uygulama da bir bağlantı sayılır.
 
+Kulaklık LHDC V5'i 500 kbps veya daha düşük bir değerle sınırladığında ya da ABR açıkken LDAC 30 saniye boyunca seçilen kalitenin altında kaldığında Giriş ekranında bir ipucu gösterilir.
+
 **Yapılacaklar** (test için):
 
 1. Kulaklığın uygulamasında çift bağlantıyı kapatın.

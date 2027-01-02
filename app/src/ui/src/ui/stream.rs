@@ -904,6 +904,23 @@ pub fn codec_badge(opts: CodecBadge, cx: &App) -> Option<AnyElement> {
             .child(div().flex_1().min_w_0().child(t("ui.codec.slow_link")))
     });
 
+    // Why the bit rate stays low (#1309): on the device's card, which has
+    // the room
+    let low =
+        if paused || slow.is_some() || opts.pill || opts.compact { Vec::new() } else { model::low_bitrate_hint(s) };
+    let low_line = (!low.is_empty()).then(|| {
+        div()
+            .id("codec-low-bitrate")
+            .flex()
+            .items_start()
+            .gap(theme::S1)
+            .min_w_0()
+            .text_size(theme::FS_SMALL)
+            .text_color(p.text_2)
+            .child(div().flex_none().text_color(p.warn_text).child(icon(IconName::Warning).small()))
+            .child(div().flex_1().min_w_0().flex().flex_col().children(low.into_iter().map(|l| div().child(l))))
+    });
+
     Some(
         div()
             .flex()
@@ -926,6 +943,7 @@ pub fn codec_badge(opts: CodecBadge, cx: &App) -> Option<AnyElement> {
             .child(name.when(paused, |d| d.opacity(0.45)))
             .child(line)
             .children(slow_line)
+            .children(low_line)
             .into_any_element(),
     )
 }

@@ -48,6 +48,8 @@ The PC's built-in Bluetooth keeps transmitting next to BlueCaster's adapter. The
 
 Every connection uses air time. While multipoint (dual connection) is on, some headphones also offer fewer codecs or a lower bit rate. Many Sony headphones turn LDAC off. The headphones' companion app counts too, even if you only use it for battery or EQ.
 
+Home shows a hint when the headphones limit LHDC V5 to 500 kbps or less, or when LDAC with ABR stays below the chosen quality for 30 seconds.
+
 **What to do**, for the test:
 
 1. Turn dual connection off in the headphones' app.

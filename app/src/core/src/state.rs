@@ -303,6 +303,8 @@ pub struct CoreState {
     /// The session starting is the profile in use started again with what
     /// was saved ([`CoreState::restart_profile`]): no balloon for it
     quiet_connect: AtomicBool,
+    /// How long LDAC's ABR has been below the quality asked for (#1309)
+    abr_low: Mutex<AbrLow>,
     /// Both modes: what the session's fallback to the device's other mode
     /// knows ([`CoreState::fall_back`])
     fallback: Mutex<Fallback>,
@@ -2457,6 +2459,32 @@ fn custom_qos_fits(q: &ipc::CustomLc3Qos) -> bool {
         && q.presentation_delay_us < 1 << 24
 }
 
+/// How long LDAC's ABR stays below the quality asked for before the window
+/// says so (#1309): a short dip is ABR doing its work
+pub const ABR_LOW_AFTER: Duration = Duration::from_secs(30);
+
+/// LDAC's ABR below the quality asked for (#1309)
+#[derive(Debug, Default)]
+struct AbrLow {
+    /// That quality's bit rate in kbps; None: not LDAC under ABR
+    asked: Option<u32>,
+    /// Below it since then, without a break
+    since: Option<Instant>,
+}
+
+impl AbrLow {
+    /// The bit rate asked for, once `live` has been below it long enough
+    fn tick(&mut self, live: Option<u32>, now: Instant) -> Option<u32> {
+        let asked = self.asked?;
+        if live.is_none_or(|kbps| kbps >= asked) {
+            self.since = None;
+            return None;
+        }
+        let since = *self.since.get_or_insert(now);
+        (now.duration_since(since) >= ABR_LOW_AFTER).then_some(asked)
+    }
+}
+
 /// The stream info with what an ABR encoder runs at now (the encode
 /// thread's [`LinkStats::live_codec`]): the bit rate, and SBC's bitpool,
 /// frame length and frames per packet. None when nothing changed, or the
@@ -3939,6 +3967,7 @@ impl CoreState {
             connect_announce: AtomicBool::new(false),
             battery_deadline: Mutex::new(None),
             quiet_connect: AtomicBool::new(false),
+            abr_low: Mutex::default(),
             fallback: Mutex::new(Fallback::default()),
             restarting: AtomicBool::new(false),
             default_input: new_default_input(),
@@ -4251,6 +4280,24 @@ impl CoreState {
         let _ = self.events.send((g.0, Arc::new(event)));
     }
 
+    /// LDAC's ABR below the quality asked for, for [`ABR_LOW_AFTER`] (the
+    /// sampler): published when it changed. Not while a voice link pauses
+    /// the codec, nor for a slow link after it, which has its own warning.
+    pub fn apply_abr_low(&self, live: Option<media_queue::LiveCodec>, now: Instant) {
+        let mut g = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+        let s = &g.1.stream;
+        let runs = s.state == StreamState::Streaming && s.voice.is_none() && s.slow_link.is_none();
+        let live = live.filter(|_| runs).map(|l| l.bitrate_kbps);
+        let low = self.abr_low.lock().unwrap_or_else(|e| e.into_inner()).tick(live, now);
+        if g.1.stream.abr_low == low {
+            return;
+        }
+        g.1.stream.abr_low = low;
+        g.0 += 1;
+        let event = Event::Stream(g.1.stream.clone());
+        let _ = self.events.send((g.0, Arc::new(event)));
+    }
+
     /// Windows' audio devices changed (resident.rs: watch_audio_endpoints):
     /// a cable that came is taken into use, and the UI reads its lists again
     pub fn audio_endpoints_changed(&self) {
@@ -4505,6 +4552,7 @@ impl CoreState {
                     stream.buds = None;
                     stream.voice = None;
                     stream.slow_link = None;
+                    stream.abr_low = None;
                     stream.voice_codecs.clear();
                     stream.mic_rates.clear();
                 }
@@ -4516,6 +4564,7 @@ impl CoreState {
                     stream.buds = None;
                     stream.voice = None;
                     stream.slow_link = None;
+                    stream.abr_low = None;
                     stream.voice_codecs.clear();
                     stream.mic_rates.clear();
                     if state == CoreStreamState::Idle {
@@ -4564,6 +4613,11 @@ impl CoreState {
             ServiceEvent::StreamInfo(i) => {
                 // LE Audio (experimental): what the stream was set up with
                 let le = self.service.le_stream().map(|d| to_ipc_le_stream(&d));
+                // The bit rate the encoder starts at: the quality asked for
+                let asked =
+                    (i.abr && le.is_none() && i.codec == codec::CodecKind::Ldac.name()).then_some(i.bitrate_kbps);
+                *self.abr_low.lock().unwrap_or_else(|e| e.into_inner()) = AbrLow { asked, since: None };
+                stream.abr_low = None;
                 stream.info = Some(ipc::StreamInfo {
                     codec: if le.is_some() { le_codec(&i.codec) } else { i.codec },
                     bitrate_kbps: i.bitrate_kbps,
@@ -6768,6 +6822,7 @@ impl CoreState {
             voice: None,
             codec_stop: None,
             slow_link: None,
+            abr_low: None,
             broadcast,
             buds: None,
         }));
@@ -13534,6 +13589,30 @@ mod tests {
     }
 
     #[test]
+    fn abr_below_the_quality_asked_for_is_told_after_a_while() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut low = AbrLow { asked: Some(990), since: None };
+        assert_eq!(low.tick(Some(990), at(0)), None);
+        assert_eq!(low.tick(Some(492), at(1)), None);
+        // Another step below it: the same dip
+        assert_eq!(low.tick(Some(660), at(30)), None);
+        assert_eq!(low.tick(Some(660), at(31)), Some(990));
+        // Back at it, then a short dip: told anew only after a whole one
+        assert_eq!(low.tick(Some(990), at(32)), None);
+        assert_eq!(low.tick(Some(660), at(33)), None);
+        assert_eq!(low.tick(Some(990), at(50)), None);
+        assert_eq!(low.tick(Some(660), at(51)), None);
+        assert_eq!(low.tick(Some(660), at(70)), None);
+        // A voice link pauses the codec: counted from its end
+        assert_eq!(low.tick(None, at(75)), None);
+        assert_eq!(low.tick(Some(660), at(90)), None);
+        assert_eq!(low.tick(Some(660), at(120)), Some(990));
+        // Not LDAC under ABR
+        assert_eq!(AbrLow::default().tick(Some(330), at(999)), None);
+    }
+
+    #[test]
     fn live_codec_updates_only_a_streaming_snapshot() {
         crate::os::install();
         let dir = std::env::temp_dir().join(format!("bluecaster-state-live-{}", std::process::id()));
@@ -13592,10 +13671,25 @@ mod tests {
         state.apply_slow_link(None);
         assert_eq!(state.snapshot().1.stream.slow_link, None);
         let _ = published();
+        // ABR below the quality asked for: once, and gone when it is back
+        let t0 = Instant::now();
+        *state.abr_low.lock().unwrap() = AbrLow { asked: Some(990), since: None };
+        state.apply_abr_low(Some(live), t0);
+        assert!(published().is_empty());
+        state.apply_abr_low(Some(live), t0 + ABR_LOW_AFTER);
+        assert_eq!(state.snapshot().1.stream.abr_low, Some(990));
+        assert_eq!(published().len(), 1);
+        state.apply_abr_low(Some(live), t0 + ABR_LOW_AFTER * 2);
+        assert!(published().is_empty());
+        state.apply_abr_low(Some(media_queue::LiveCodec { bitrate_kbps: 990, ..live }), t0 + ABR_LOW_AFTER * 2);
+        assert_eq!(state.snapshot().1.stream.abr_low, None);
+        let _ = published();
         // Not while the link is down
         set(StreamState::Reconnecting);
         let _ = published();
         state.apply_slow_link(Some(330));
+        state.apply_abr_low(Some(live), t0 + ABR_LOW_AFTER * 3);
+        state.apply_abr_low(Some(live), t0 + ABR_LOW_AFTER * 5);
         assert!(published().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
