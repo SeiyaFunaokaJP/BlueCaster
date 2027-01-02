@@ -542,6 +542,7 @@
   "tooltip.codec_fallback_help_system": "Cihaz %s sunmadı, bu nedenle BlueCaster %s kullanıyor.\n\nCihazın diğer telefon veya bilgisayarlarla bağlantısını kesip yeniden bağlanın. Sony cihazlarda \"Aynı anda 2 cihaza bağlan\" seçeneğini de kapatın.",
   "tooltip.codec_fallback_developer": "%s için geliştirici modu gerekir. Bunun yerine %s kullanılıyor.",
   "volume.label": "Ses düzeyi",
+  "ui.window_stuck": "BlueCaster penceresi açılmadı.\n\nTamam'a tıklayın ve BlueCaster'ı yeniden başlatın. Sorun devam ederse sorunu GitHub'da bildirin ve bu klasör ile içindeki crash klasöründe bulunan en yeni dosyaları ekleyin:\n%s",
   "ui.nav.toggle": "Menü etiketlerini göster veya gizle",
   "ui.nav.home": "Giriş",
   "ui.nav.codecs": "Codec'ler",

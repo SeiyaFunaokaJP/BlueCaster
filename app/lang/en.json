@@ -542,6 +542,7 @@
   "tooltip.codec_fallback_help_system": "The device did not offer %s, so BlueCaster uses %s.\n\nDisconnect the device from other phones or computers and reconnect. On Sony devices, also turn off \"Connect to 2 devices simultaneously\".",
   "tooltip.codec_fallback_developer": "%s needs developer mode. Using %s instead.",
   "volume.label": "Volume",
+  "ui.window_stuck": "BlueCaster's window did not open.\n\nClick OK, then start BlueCaster again. If this keeps happening, report the problem on GitHub and attach the newest files from this folder and its crash folder:\n%s",
   "ui.nav.toggle": "Show or hide the menu labels",
   "ui.nav.home": "Home",
   "ui.nav.codecs": "Codecs",

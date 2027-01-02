@@ -46,6 +46,9 @@ mod shot;
 #[path = "os/portable/socket_test.rs"]
 mod socket_test;
 mod speech;
+#[cfg(windows)]
+#[path = "os/windows/start_watch.rs"]
+mod start_watch;
 #[cfg(target_os = "macos")]
 #[path = "os/macos/status_item.rs"]
 mod status_item;
@@ -113,8 +116,13 @@ fn main() {
     // <computer> in the masked log, copies and reports
     ui_model::format::know_computers(os_host::HostOs {}.computer_names());
     let launches = primary.as_mut().and_then(|p| p.launches());
+    // A demo window may take its time (a debug build, a picture)
+    #[cfg(windows)]
+    let start = primary.is_some().then(start_watch::StartWatch::begin);
 
     let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets).with_quit_mode(QuitMode::Explicit);
+    // Fonts are loaded; the graphics device comes next (app.run)
+    tracing::info!("window system ready");
     // A click on the Dock icon while no window is open
     #[cfg(target_os = "macos")]
     app.on_reopen(|cx| windows::show_main(None, true, cx));
@@ -184,6 +192,10 @@ fn main() {
             }
         } else {
             on_launch(launch, cx);
+        }
+        #[cfg(windows)]
+        if let Some(start) = &start {
+            start.done();
         }
         // Where the application stays in the Dock, only the user ends it
         if !host::offers(cx).menu_bar {

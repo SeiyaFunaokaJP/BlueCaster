@@ -17,9 +17,18 @@ use windows::Win32::System::Threading::{
     ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, GetPriorityClass, HIGH_PRIORITY_CLASS,
     IDLE_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS, OpenProcess, PROCESS_CREATION_FLAGS, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW, REALTIME_PRIORITY_CLASS,
-    SetPriorityClass, WaitForSingleObject,
+    SetPriorityClass, TerminateProcess, WaitForSingleObject,
 };
 use windows::core::{PCWSTR, PWSTR, s, w};
+
+/// Ends this process at once with `code`, without the DLLs' clean-up: that
+/// waits for a lock which a thread stuck in Windows' loader or a driver can
+/// hold, so a normal exit could hang as well.
+pub fn end_now(code: u32) -> ! {
+    // SAFETY: the current process pseudo-handle is always valid.
+    let _ = unsafe { TerminateProcess(GetCurrentProcess(), code) };
+    std::process::abort()
+}
 
 fn current_class() -> PROCESS_CREATION_FLAGS {
     // SAFETY: the current process pseudo-handle is always valid.
