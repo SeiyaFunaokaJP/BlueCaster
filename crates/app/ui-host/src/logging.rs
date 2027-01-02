@@ -141,6 +141,12 @@ pub fn init() -> Option<WorkerGuard> {
     Some(guard)
 }
 
+/// Writes a report of this process as it is now to the crash reports' folder
+/// (on Windows with every thread's stack) -> its file
+pub fn write_report(reason: &str) -> Option<std::path::PathBuf> {
+    system::write_crash_report(reason, "")
+}
+
 /// The filter: `base`, BlueCaster's own modules at `verbose` when set (the
 /// window's crates, bluecaster*, this one and the screens' rules)
 fn filter_for(base: &str, verbose: Option<&str>) -> tracing_subscriber::EnvFilter {

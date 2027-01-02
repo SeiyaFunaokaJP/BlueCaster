@@ -542,6 +542,7 @@
   "tooltip.codec_fallback_help_system": "デバイスが %s を提示しなかったため、%s を使用しています。\n\nほかのスマートフォンやコンピューターとの接続を切ってから、再接続してください。Sony のデバイスでは「2台の機器と同時接続」もオフにしてください。",
   "tooltip.codec_fallback_developer": "%s には開発者モードが必要なため、%s を使用しています。",
   "volume.label": "音量",
+  "ui.window_stuck": "BlueCaster のウィンドウを開けませんでした。\n\n[OK] をクリックしてから、BlueCaster をもう一度起動してください。何度も起きる場合は、GitHub で問題を報告し、次のフォルダーとその中の crash フォルダーにある最新のファイルを添付してください。\n%s",
   "ui.nav.toggle": "メニューの表示名を切り替え",
   "ui.nav.home": "ホーム",
   "ui.nav.codecs": "コーデック",

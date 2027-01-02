@@ -542,6 +542,7 @@
   "tooltip.codec_fallback_help_system": "장치가 %s을(를) 제공하지 않아 %s을(를) 사용합니다.\n\n다른 휴대폰이나 컴퓨터에서 장치의 연결을 끊은 후 다시 연결하세요. Sony 장치에서는 \"2대의 기기와 동시 연결\"도 끄세요.",
   "tooltip.codec_fallback_developer": "%s은(는) 개발자 모드가 필요하므로 대신 %s을(를) 사용합니다.",
   "volume.label": "볼륨",
+  "ui.window_stuck": "BlueCaster 창이 열리지 않았습니다.\n\n[확인]을 클릭한 다음 BlueCaster를 다시 시작하세요. 문제가 계속되면 GitHub에 문제를 보고하고 다음 폴더와 그 안의 crash 폴더에 있는 최신 파일을 첨부하세요.\n%s",
   "ui.nav.toggle": "메뉴 이름 표시 또는 숨기기",
   "ui.nav.home": "홈",
   "ui.nav.codecs": "코덱",

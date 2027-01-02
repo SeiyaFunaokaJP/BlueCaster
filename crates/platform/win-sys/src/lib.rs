@@ -39,6 +39,7 @@ pub mod input_inject;
 pub mod job;
 pub mod locale;
 pub mod media_keys;
+pub mod message_box;
 pub mod mmcss;
 pub mod notify;
 pub mod perf;

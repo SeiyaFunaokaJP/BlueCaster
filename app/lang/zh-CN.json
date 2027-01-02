@@ -542,6 +542,7 @@
   "tooltip.codec_fallback_help_system": "设备未提供 %s，因此 BlueCaster 使用 %s。\n\n请在其他手机或电脑上断开该设备，然后重新连接。Sony 设备还需关闭“同时连接 2 台设备”。",
   "tooltip.codec_fallback_developer": "%s 需要开发者模式，因此改用 %s。",
   "volume.label": "音量",
+  "ui.window_stuck": "BlueCaster 窗口未能打开。\n\n请单击“确定”，然后重新启动 BlueCaster。如果问题仍然存在，请在 GitHub 上反馈，并附上以下文件夹及其 crash 子文件夹中的最新文件：\n%s",
   "ui.nav.toggle": "显示或隐藏菜单文字",
   "ui.nav.home": "主页",
   "ui.nav.codecs": "编解码器",
