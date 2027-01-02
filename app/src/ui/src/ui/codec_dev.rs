@@ -6,12 +6,14 @@
 //! show it in the warning colour.
 
 use gpui_kit::TestSupportExt as _;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Div, Entity, InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _, Window,
-    div, px,
+    AnyElement, App, Div, Entity, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
+    Styled as _, Window, div, px,
 };
 use ipc::Settings;
 use ui_model::i18n::t;
@@ -257,7 +259,11 @@ pub fn panel(
                         },
                         cx,
                     ))
-                });
+                })
+                // Custom presets (the codec tester's "show in codecs" ones): the
+                // feature switch only — each device's marked presets are listed in
+                // its own group below.
+                .child(custom_presets_toggle(d, cx));
             let body = body.child(super::hint(t("ui.codecs.dev_le_hint"), cx));
             match entry.filter(|e| e.le_audio) {
                 // Theirs, then everyone's: each group under its own title
@@ -265,7 +271,10 @@ pub fn panel(
                     .child(
                         super::section(t!("ui.codecs.dev_le_device_title", e.name.clone()), None, cx)
                             .child(super::hint(t("ui.codecs.dev_le_device_hint"), cx))
-                            .child(device_le_rows(e, cx)),
+                            .child(device_le_rows(e, cx))
+                            // This device's "show in codecs" custom presets, here in
+                            // its own group, not the "every device" one below.
+                            .when(d.le_custom_presets, |sec| sec.child(device_custom_presets(e, cx))),
                     )
                     .child(
                         super::section(t("ui.codecs.dev_le_all_title"), None, cx)
@@ -277,6 +286,112 @@ pub fn panel(
         }
         Some(CodecOverrides::Opus) | None => body,
     }
+}
+
+/// The LC3 Developer tab's "Custom presets" on/off switch, under Game Mode, in
+/// the "every device" group: it only turns the feature on (the codec tester's
+/// "show in codecs" presets become selectable codecs). The marked presets
+/// themselves are each a single device's, so they are listed in that device's
+/// own group, by [`device_custom_presets`]. Mirrors `dev_debug.le_custom_presets`.
+fn custom_presets_toggle(d: &ipc::DevDebug, cx: &App) -> Div {
+    div().child(super::toggle(
+        "dev-le-custom-presets",
+        t("ui.dev.le_custom_presets"),
+        Some(t("ui.dev.le_custom_presets_hint").into()),
+        d.le_custom_presets,
+        false,
+        |v: &bool, _, cx| {
+            let v = *v;
+            app::save_settings(move |s| s.dev_debug.le_custom_presets = v, cx);
+        },
+        cx,
+    ))
+}
+
+/// Every custom preset of this device, in its own group (not the "every device"
+/// one — a custom preset belongs to one device): one line each (name + QoS) with
+/// an unlabeled switch = "show in device codecs", saved at once; on surfaces the
+/// preset as a codec card here and in the tray, off keeps it listed here only.
+/// A small New button (into the codec tester on this device) sits on the right —
+/// on the note's row when there are none yet, else under the list. New closes the
+/// codec card's settings dialog first (a no-op when the tab is shown inline, not
+/// in a modal). Only rendered when `dev_debug.le_custom_presets` is on.
+fn device_custom_presets(entry: &ui_model::profile::AudioEntry, cx: &App) -> Div {
+    let customs =
+        app::core(cx).read(cx).snap().map(|s| ui_model::view::codecs::device_customs_all(s, entry)).unwrap_or_default();
+    let device = entry.address.clone();
+    // A small New button (not full width, standard fill so it reads as a button)
+    // — into the codec tester on this device. Closes the codec card's settings
+    // dialog first (a no-op inline).
+    let new_button = {
+        let device = device.clone();
+        super::button("dev-le-custom-new", t("ui.dev.le_custom_new"), super::ButtonKind::Default).on_click(
+            move |_, window, cx| {
+                window.close_dialog(cx);
+                app::open_codec_test(device.clone(), None, cx);
+            },
+        )
+    };
+    if customs.is_empty() {
+        // Nothing yet: the note on the left, the small New on the right, one row.
+        return div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(theme::S3)
+            .child(super::hint(t("ui.dev.le_custom_presets_empty"), cx))
+            .child(new_button);
+    }
+    let mut list = div().flex().flex_col().gap(theme::S2);
+    for (i, p) in customs.iter().enumerate() {
+        let (dev, name) = (device.clone(), p.name.clone());
+        // One line per preset: name + QoS on the left, an unlabeled switch on the
+        // right. The switch is the codec tester's "show in device codecs" flag,
+        // saved at once (no separate save) — on shows it as a codec card here and
+        // in the tray, off keeps it listed here only.
+        let row = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(theme::S3)
+            .child(
+                div().flex().items_center().gap(theme::S2).child(SharedString::from(p.name.clone())).child(
+                    div()
+                        .text_size(theme::FS_SMALL)
+                        .text_color(cx.palette().text_3)
+                        .child(SharedString::from(custom_qos_summary(p))),
+                ),
+            )
+            .child(Switch::new(("dev-le-custom-show", i)).checked(p.show_in_codecs).on_change(
+                move |v: &bool, _window, cx| {
+                    let (device, name, show) = (dev.clone(), name.clone(), *v);
+                    app::run(
+                        app::request::<serde_json::Value>(ipc::Method::CodecTestCustomShow { device, name, show }, cx),
+                        cx,
+                    )
+                    .detach();
+                },
+            ));
+        list = list.child(row);
+    }
+    // The small New on the right, under the list.
+    div().flex().flex_col().gap(theme::S3).child(list).child(div().flex().justify_end().child(new_button))
+}
+
+/// A custom preset's sink QoS as one line: "48 kHz · 10 ms · 120 B · RTN 2 · 20 ms".
+fn custom_qos_summary(p: &ipc::CustomCodecPreset) -> String {
+    let q = &p.sink;
+    let khz = if q.rate_hz.is_multiple_of(1000) {
+        format!("{} kHz", q.rate_hz / 1000)
+    } else {
+        format!("{:.1} kHz", q.rate_hz as f32 / 1000.0)
+    };
+    let frame = if q.frame_us == 7_500 { "7.5 ms".to_string() } else { format!("{} ms", q.frame_us / 1000) };
+    let mut s = format!("{khz} · {frame} · {} B · RTN {} · {} ms", q.octets, q.rtn, q.max_transport_latency_ms);
+    if p.duplex {
+        s.push_str(" · +mic");
+    }
+    s
 }
 
 /// Game Mode's own settings, in its card's settings (no Developer tab
