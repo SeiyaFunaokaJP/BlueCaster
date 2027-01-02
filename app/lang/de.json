@@ -2203,6 +2203,7 @@
   "error.adapter_replug": "Ziehen Sie den Bluetooth-Adapter ab und stecken Sie ihn wieder ein, um den Treiberwechsel abzuschließen. Ist der Adapter eingebaut, starten Sie stattdessen Windows neu.",
   "error.adapter_reboot": "Starten Sie Windows neu, um die Installation des WinUSB-Treibers abzuschließen.",
   "error.adapter_start_failed": "Windows konnte den Bluetooth-Adapter nicht starten (Code %s). Starten Sie das Gerät neu, um es erneut zu versuchen.",
+  "error.adapter_filter": "Windows konnte den Bluetooth-Adapter nicht starten (Code %s). Möglicherweise blockiert ein Treiber eines anderen Programms den Adapter: %s. Aktualisieren oder deinstallieren Sie dieses Programm, und starten Sie dann das Gerät neu.",
   "error.adapter_faulty": "Windows kann den Bluetooth-Adapter weiterhin nicht starten (Code %s). Stecken Sie den Adapter in einen anderen USB-Anschluss, oder ziehen Sie ihn für 10 Sekunden ab und stecken Sie ihn wieder ein. Funktioniert der Adapter an keinem Anschluss, ist er möglicherweise defekt.",
   "error.adapter_problem": "Windows meldet ein Problem mit dem Bluetooth-Adapter (Code %s). Starten Sie das Gerät neu, um es erneut zu versuchen.",
   "error.adapter_no_access": "Der Bluetooth-Adapter konnte nicht gestartet werden. Prüfen Sie, ob Ihr Benutzerkonto darauf zugreifen darf.",

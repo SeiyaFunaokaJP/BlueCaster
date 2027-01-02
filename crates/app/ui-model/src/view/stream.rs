@@ -943,6 +943,7 @@ const USER_SIDE_ERRORS: [&str; 54] = [
     "error.adapter_replug",
     "error.adapter_reboot",
     "error.adapter_start_failed",
+    "error.adapter_filter",
     "error.adapter_faulty",
     "error.adapter_problem",
     "error.adapter_none",

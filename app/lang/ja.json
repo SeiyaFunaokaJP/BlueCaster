@@ -2203,6 +2203,7 @@
   "error.adapter_replug": "ドライバーの変更を完了するには、Bluetooth アダプターを抜いて挿し直してください。内蔵アダプターの場合は Windows を再起動してください。",
   "error.adapter_reboot": "WinUSB ドライバーのインストールを完了するには、Windows を再起動してください。",
   "error.adapter_start_failed": "Windows が Bluetooth アダプターを起動できませんでした (コード %s)。デバイスを再起動してもう一度お試しください。",
+  "error.adapter_filter": "Windows が Bluetooth アダプターを起動できませんでした (コード %s)。別のプログラムのドライバーがアダプターの動作を妨げている可能性があります: %s。そのプログラムを更新するかアンインストールしてから、デバイスを再起動してください。",
   "error.adapter_faulty": "Windows が Bluetooth アダプターを起動できない状態が続いています (コード %s)。アダプターを別の USB ポートに挿すか、10 秒ほど抜いてから挿し直してください。どのポートでも動かない場合は、アダプターが故障している可能性があります。",
   "error.adapter_problem": "Windows が Bluetooth アダプターの問題を報告しています (コード %s)。デバイスを再起動してもう一度お試しください。",
   "error.adapter_no_access": "Bluetooth アダプターを起動できませんでした。お使いのユーザー アカウントにアダプターへのアクセス権があるか確認してください。",

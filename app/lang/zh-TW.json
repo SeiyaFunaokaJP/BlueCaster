@@ -2203,6 +2203,7 @@
   "error.adapter_replug": "請拔下藍牙介面卡後重新插入，以完成驅動程式變更。如果是內建介面卡，請改為重新啟動 Windows。",
   "error.adapter_reboot": "請重新啟動 Windows 以完成 WinUSB 驅動程式的安裝。",
   "error.adapter_start_failed": "Windows 無法啟動藍牙介面卡 (代碼 %s)。請重新啟動裝置後再試一次。",
+  "error.adapter_filter": "Windows 無法啟動藍牙介面卡 (代碼 %s)。其他程式的驅動程式可能阻止了介面卡啟動：%s。請更新或解除安裝該程式，然後重新啟動裝置。",
   "error.adapter_faulty": "Windows 仍無法啟動藍牙介面卡 (代碼 %s)。請將介面卡插入其他 USB 連接埠，或拔下 10 秒後再重新插入。如果每個連接埠都無法使用，介面卡可能已故障。",
   "error.adapter_problem": "Windows 回報藍牙介面卡發生問題 (代碼 %s)。請重新啟動裝置後再試一次。",
   "error.adapter_no_access": "藍牙介面卡無法啟動。請確認您的使用者帳戶有權存取該介面卡。",

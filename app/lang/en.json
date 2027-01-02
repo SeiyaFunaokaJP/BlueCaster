@@ -2203,6 +2203,7 @@
   "error.adapter_replug": "Unplug the Bluetooth adapter and plug it back in to finish the driver change. If the adapter is built in, restart Windows instead.",
   "error.adapter_reboot": "Restart Windows to finish installing the WinUSB driver.",
   "error.adapter_start_failed": "Windows could not start the Bluetooth adapter (code %s). Restart the device to try again.",
+  "error.adapter_filter": "Windows could not start the Bluetooth adapter (code %s). A driver from another program may be blocking the adapter: %s. Update or uninstall that program, then restart the device.",
   "error.adapter_faulty": "Windows still cannot start the Bluetooth adapter (code %s). Plug the adapter into another USB port, or unplug it for 10 seconds and plug it back in. If no port works, the adapter may be faulty.",
   "error.adapter_problem": "Windows reports a problem with the Bluetooth adapter (code %s). Restart the device to try again.",
   "error.adapter_no_access": "The Bluetooth adapter could not start. Check that your user account has access to the adapter.",
