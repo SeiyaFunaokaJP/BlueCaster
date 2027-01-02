@@ -266,7 +266,7 @@ Opus 05 — собственный кодек производителя A2DP Op
 
 - Карточка **SSC** — это кодек Samsung для Galaxy Buds. SSC означает Samsung Scalable Codec; 24-битные режимы Samsung называет Samsung Seamless Codec.
 - BlueCaster использует SSC только при явном выборе, где бы ни стояла его карточка.
-- SSC работает на Galaxy Buds 2 и Galaxy Buds 4 Pro (см. [Проверенное оборудование](hardware#headphones)). Другие модели Galaxy Buds ещё не проверялись.
+- SSC работает на Galaxy Buds 2, Galaxy Buds 3 Pro и Galaxy Buds 4 Pro (см. [Проверенное оборудование](hardware#headphones)). Другие модели Galaxy Buds ещё не проверялись.
 
 | Частота дискретизации | Разрядность | Битрейт | С ABR |
 |:--|:--|:--|:--|

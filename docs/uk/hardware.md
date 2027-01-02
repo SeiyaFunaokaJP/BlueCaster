@@ -37,6 +37,7 @@ nav_order: 2.5
 | Донгл CSR8510 A10 | CSR8510 | 0A12:0001 | USB-донгл | ✅ | Файли мікропрограми не потрібні | [#32](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/32) |
 | Intel AX211 | Intel AX211 | 8087:0033 | Вбудований | ✅ | AAC і LDAC. Мікропрограма `ibt-0180-0041` або `ibt-1040-0041` з linux-firmware `intel/` (назву вказано в журналі) | [#261](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/261), [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
 | Intel AX200 | Intel AX200 | 8087:0029 | Вбудований | ✅ | LHDC V5 1000 kbps / 192 kHz | [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
+| Intel AX201 | Intel AX201 | – | Вбудований | ✅ | – | [#1318](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1318) |
 | Intel Wireless-AC 9560 (9560NGW R) | Intel 9560 | 8087:0AAA | Вбудований | ✅ | – | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
 | MediaTek MT7925 | MediaTek MT7925 | 0E8D:7925 | Вбудований | ✅ | Мікропрограма з драйвера MediaTek для Windows. LE Audio поки що працює ненадійно | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | MediaTek MT7922 (AMD RZ616) | MediaTek MT7922 | 0489:E0D8, 0E8D:0616 | Вбудований | ✅ | LDAC 990 kbps. LE Audio, разом із мікрофоном | [#674](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/674), [#983](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/983) |
@@ -59,6 +60,7 @@ nav_order: 2.5
 | Sony WF-1000XM5 | Вбудований RTL8852BU | ✅ LDAC 990 kbps, 96 kHz / 24 біт | | 3.1.9 | [#1316](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1316) |
 | Sony ULT WEAR (WH-ULT900N) | Вбудований Intel 9560 | ✅ LDAC 990 kbps, 48 kHz / 24 біт | ABR вимкнено | 3.0.5-beta.10 | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
 | Samsung Galaxy Buds 2 | Вбудований Intel AX211 | ✅ SSC 192 kbps, 48 kHz / 24 біт · ✅ AAC · ✅ SBC | Навушники не вказують режим 96 kHz | 3.0.5-beta.11 | [#700](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/700) |
+| Samsung Galaxy Buds 3 Pro | Вбудований Intel AX201 | ✅ SSC · ✅ AAC · ✅ SBC · ⚠️ LE Audio | Бітрейт не вказано. Після виходу ПК з режиму сну навушники не завжди підключаються знову | 3.1.9 | [#1318](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1318) |
 | Samsung Galaxy Buds 4 Pro | Вбудований RTL8852BU | ✅ SSC 584 kbps, 96 kHz / 24 біт | Виберіть 96 kHz у параметрах SSC. ABR вимкнено | 3.1.9 | [#1316](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1316) |
 | EarFun Air Pro 4+ | RTL8761B (0BDA:A729) | ✅ LDAC · ✅ AAC · ✅ SBC · ✅ SBC XQ · ✅ aptX · ✅ aptX Adaptive | | 2.0.2-beta.1, 2.0.2-beta.6 | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | EarFun Air Pro 4 | Вбудований RTL8922A (0BDA:D922) | ✅ LC3 LL (192/248 kbps @ 48 kHz стерео + мікрофон LC3 16 kHz) · ✅ LC3 · ✅ LDAC · ✅ AAC · ✅ aptX · ✅ aptX Adaptive · ✅ aptX Adaptive LL · ✅ SBC · ✅ SBC XQ | З увімкненим мікрофоном LC3 LL відтворює звук на 48 kHz, а записує на 16 kHz | 3.0.5-beta.13 | [#686](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/686), [#730](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/730), [#731](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/731) |

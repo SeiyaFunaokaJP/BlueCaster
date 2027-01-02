@@ -266,7 +266,7 @@ PipeWire는 A2DP 싱크로서 0.3.57부터 Opus 05를, 1.2.0부터 Android의 Op
 
 - **SSC** 카드는 Galaxy Buds용 Samsung 코덱입니다. SSC는 Samsung Scalable Codec의 약자입니다. Samsung은 24비트 모드를 Samsung Seamless Codec이라고 부릅니다.
 - SSC는 어느 위치에 있든 직접 골랐을 때만 사용됩니다.
-- SSC는 Galaxy Buds 2와 Galaxy Buds 4 Pro에서 재생됩니다([검증된 하드웨어](hardware#headphones) 참고). 다른 Galaxy Buds 모델은 아직 시험하지 않았습니다.
+- SSC는 Galaxy Buds 2, Galaxy Buds 3 Pro, Galaxy Buds 4 Pro에서 재생됩니다([검증된 하드웨어](hardware#headphones) 참고). 다른 Galaxy Buds 모델은 아직 시험하지 않았습니다.
 
 | 샘플링 속도 | 비트 심도 | 비트레이트 | ABR 사용 시 |
 |:--|:--|:--|:--|

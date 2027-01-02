@@ -266,7 +266,7 @@ PipeWire, A2DP alıcısı olarak Opus 05'i 0.3.57 sürümünden, Android'in Opus
 
 - **SSC** kartı, Samsung'un Galaxy Buds için geliştirdiği codec'tir. SSC, Samsung Scalable Codec'in kısaltmasıdır; Samsung 24 bit modlara Samsung Seamless Codec adını verir.
 - BlueCaster, kartı nerede olursa olsun SSC'yi yalnızca siz seçtiğinizde kullanır.
-- SSC, Galaxy Buds 2 ve Galaxy Buds 4 Pro'da çalışır (bkz. [Doğrulanmış donanım](hardware#headphones)). Diğer Galaxy Buds modelleri henüz test edilmemiştir.
+- SSC, Galaxy Buds 2, Galaxy Buds 3 Pro ve Galaxy Buds 4 Pro'da çalışır (bkz. [Doğrulanmış donanım](hardware#headphones)). Diğer Galaxy Buds modelleri henüz test edilmemiştir.
 
 | Örnekleme hızı | Bit derinliği | Bit hızı | ABR ile |
 |:--|:--|:--|:--|

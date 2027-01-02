@@ -37,6 +37,7 @@ nav_order: 2.5
 | CSR8510 A10 适配器 | CSR8510 | 0A12:0001 | USB 适配器 | ✅ | 无需固件文件 | [#32](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/32) |
 | Intel AX211 | Intel AX211 | 8087:0033 | 内置 | ✅ | AAC 和 LDAC。固件为 linux-firmware `intel/` 中的 `ibt-0180-0041` 或 `ibt-1040-0041`（日志中会写明） | [#261](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/261)、[#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
 | Intel AX200 | Intel AX200 | 8087:0029 | 内置 | ✅ | LHDC V5 1000 kbps / 192 kHz | [#237](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/237) |
+| Intel AX201 | Intel AX201 | – | 内置 | ✅ | – | [#1318](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1318) |
 | Intel Wireless-AC 9560 (9560NGW R) | Intel 9560 | 8087:0AAA | 内置 | ✅ | – | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
 | MediaTek MT7925 | MediaTek MT7925 | 0E8D:7925 | 内置 | ✅ | 固件来自 MediaTek 的 Windows 驱动程序。LE Audio 尚不能稳定工作 | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | MediaTek MT7922 (AMD RZ616) | MediaTek MT7922 | 0489:E0D8, 0E8D:0616 | 内置 | ✅ | LDAC 990 kbps。LE Audio，包括麦克风 | [#674](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/674), [#983](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/983) |
@@ -59,6 +60,7 @@ nav_order: 2.5
 | Sony WF-1000XM5 | 内置 RTL8852BU | ✅ LDAC 990 kbps，96 kHz / 24 bit | | 3.1.9 | [#1316](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1316) |
 | Sony ULT WEAR (WH-ULT900N) | 内置 Intel 9560 | ✅ LDAC 990 kbps，48 kHz / 24 bit | ABR 关闭 | 3.0.5-beta.10 | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
 | Samsung Galaxy Buds 2 | 内置 Intel AX211 | ✅ SSC 192 kbps，48 kHz / 24 bit · ✅ AAC · ✅ SBC | 耳机没有列出 96 kHz 模式 | 3.0.5-beta.11 | [#700](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/700) |
+| Samsung Galaxy Buds 3 Pro | 内置 Intel AX201 | ✅ SSC · ✅ AAC · ✅ SBC · ⚠️ LE Audio | 未提供比特率。电脑从睡眠中唤醒后，有时无法重新连接 | 3.1.9 | [#1318](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1318) |
 | Samsung Galaxy Buds 4 Pro | 内置 RTL8852BU | ✅ SSC 584 kbps，96 kHz / 24 bit | 请在 SSC 设置中选择 96 kHz。ABR 关闭 | 3.1.9 | [#1316](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1316) |
 | EarFun Air Pro 4+ | RTL8761B (0BDA:A729) | ✅ LDAC · ✅ AAC · ✅ SBC · ✅ SBC XQ · ✅ aptX · ✅ aptX Adaptive | | 2.0.2-beta.1、2.0.2-beta.6 | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | EarFun Air Pro 4 | 内置 RTL8922A（0BDA:D922） | ✅ LC3 LL（192/248 kbps @ 48 kHz 立体声 + LC3 16 kHz 麦克风） · ✅ LC3 · ✅ LDAC · ✅ AAC · ✅ aptX · ✅ aptX Adaptive · ✅ aptX Adaptive LL · ✅ SBC · ✅ SBC XQ | 麦克风开启时，LC3 LL 以 48 kHz 播放，以 16 kHz 录音 | 3.0.5-beta.13 | [#686](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/686), [#730](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/730), [#731](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/731) |

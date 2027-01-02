@@ -266,7 +266,7 @@ En tant que récepteur A2DP, PipeWire décode Opus 05 depuis la 0.3.57 et l'Opus
 
 - La carte **SSC** correspond au codec de Samsung pour les Galaxy Buds. SSC signifie Samsung Scalable Codec ; Samsung appelle les modes 24 bits Samsung Seamless Codec.
 - BlueCaster n'utilise SSC que si vous le choisissez, quelle que soit la place de sa carte.
-- SSC fonctionne avec les Galaxy Buds 2 et les Galaxy Buds 4 Pro (voir [Matériel vérifié](hardware#headphones)). Les autres modèles de Galaxy Buds n'ont pas encore été testés.
+- SSC fonctionne avec les Galaxy Buds 2, les Galaxy Buds 3 Pro et les Galaxy Buds 4 Pro (voir [Matériel vérifié](hardware#headphones)). Les autres modèles de Galaxy Buds n'ont pas encore été testés.
 
 | Fréquence d'échantillonnage | Profondeur de bits | Débit | Avec ABR |
 |:--|:--|:--|:--|
