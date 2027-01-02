@@ -81,7 +81,7 @@ Les latences sont des valeurs typiques, non mesurées avec BlueCaster.
 | Opus | Opus A2DP d'Android, 48 kHz, 256 kbps en stéréo. Auto le place après aptX Adaptive |
 | SBC XQ | Confirmé avec un Sony WH-1000XM4 (552 kbps). Repasse en SBC si le casque le refuse |
 | FastStream | Musique uniquement. Auto ne le choisit jamais |
-| SSC | Pour les Galaxy Buds. Confirmé avec des Galaxy Buds 2 (48 kHz, 24 bits, 192 kbps). Auto ne le choisit jamais |
+| SSC | Pour les Galaxy Buds. Confirmé avec des Galaxy Buds 2 (48 kHz, 24 bits, 192 kbps) et des Galaxy Buds 4 Pro (96 kHz, 24 bits, 584 kbps). Auto ne le choisit jamais |
 | LC3 | Pour les casques et écouteurs LE Audio. Confirmé avec les Sony WH-1000XM6 et WF-1000XM5 (48 kHz, 248 kbps en stéréo) |
 | LC3 LL | LC3 avec une latence réduite, pour le jeu. Confirmé avec les EarFun Air Pro 4 (48 kHz) |
 

@@ -81,7 +81,7 @@ BlueCaster 能以 **LDAC@96 kHz**、**LHDC V5@192 kHz** 與 **aptX Adaptive** �
 | Opus | Android 的 A2DP Opus，48 kHz、256 kbps 立體聲。「自動」會把它排在 aptX Adaptive 之後 |
 | SBC XQ | 已用 Sony WH-1000XM4 確認（552 kbps）。耳機拒絕時改用 SBC |
 | FastStream | 僅限音樂。「自動」不會選擇它 |
-| SSC | 用於 Galaxy Buds。已用 Galaxy Buds 2 確認（48 kHz、24 位元、192 kbps）。「自動」不會選擇它 |
+| SSC | 用於 Galaxy Buds。已用 Galaxy Buds 2（48 kHz、24 位元、192 kbps）和 Galaxy Buds 4 Pro（96 kHz、24 位元、584 kbps）確認。「自動」不會選擇它 |
 | LC3 | 用於 LE Audio 耳機。已用 Sony WH-1000XM6 與 WF-1000XM5 確認（48 kHz、立體聲 248 kbps） |
 | LC3 LL | 延遲較低的 LC3，適合遊戲。已用 EarFun Air Pro 4 確認（48 kHz） |
 

@@ -27,7 +27,7 @@ BlueCaster에서 사용해 본 어댑터와 헤드폰입니다. 관리자의 테
 |:--|:--|:--|:--|:--|:--|:--|
 | TP-Link UB500 | Realtek RTL8761BU | 2357:0604 | USB 동글 | ✅ 가장 많이 테스트됨 | 펌웨어 `rtl8761bu`. LE Audio 미지원 | 관리자; [#84](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/84), [#87](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/87) |
 | 범용 RTL8761B 동글 | Realtek RTL8761BU | 0BDA:A729 | USB 동글 | ✅ | 펌웨어 `rtl8761bu`. LE Audio 미지원 | [#66](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/66), [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
-| 노트북 내장 Realtek RTL8852BE | Realtek RTL8852BU | 0BDA:4853 | 내장 | ✅ | 펌웨어 `rtl8852bu` | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81) |
+| 노트북 내장 Realtek RTL8852BE | Realtek RTL8852BU | 0BDA:4853, 0489:E123 | 내장 | ✅ | 펌웨어 `rtl8852bu` | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81), [#1316](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1316) |
 | 노트북 내장 Realtek RTL8922A | Realtek RTL8922A | 0BDA:D922 | 내장 | ✅ | LE Audio(마이크 포함) | [#662](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/662), [#686](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/686) |
 | ASUS BT400 | Broadcom BCM20702 | 0B05:17CB | USB 동글 | ✅ | 펌웨어 파일 불필요 | [#18](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/18), [#27](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/27), [#30](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/30) |
 | ASUS USB-BT600 | Realtek RTL8761C | 0B05:1D70 | USB 동글 | ✅ | LE Audio와 Auracast(동시에 최대 2개 브로드캐스트) | [#498](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/498), [#1212](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1212) |
@@ -56,8 +56,10 @@ BlueCaster에서 사용해 본 어댑터와 헤드폰입니다. 관리자의 테
 | Sony WH-1000XM6 | 내장 RTL8852BU | ✅ LDAC 990 kbps, 48 kHz / 24비트(5분간 손실 패킷 없음) | 헤드폰의 LE Audio를 끄세요. 처음 연결할 때는 페어링 모드를 사용하세요 | 2.0.1, 2.0.2-beta.1 | [#81](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/81) |
 | Sony WH-1000XM6 | 내장 MediaTek MT7922 | ✅ LC3 248 kbps, 48 kHz | 마이크도 작동함. 3.1.4 테스트에서 한 번, 다시 연결한 뒤에야 소리가 남 | 3.1.4, 3.1.6 | [#674](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/674) |
 | Sony WF-1000XM5 | 내장 MediaTek MT7922 | ✅ LC3 248 kbps, 48 kHz | 양쪽 이어폰 모두 재생됨 | 3.0.5-beta.9 | [#674](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/674) |
+| Sony WF-1000XM5 | 내장 RTL8852BU | ✅ LDAC 990 kbps, 96 kHz / 24비트 | | 3.1.9 | [#1316](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1316) |
 | Sony ULT WEAR (WH-ULT900N) | 내장 Intel 9560 | ✅ LDAC 990 kbps, 48 kHz / 24비트 | ABR 끔 | 3.0.5-beta.10 | [#602](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/602) |
 | Samsung Galaxy Buds 2 | 내장 Intel AX211 | ✅ SSC 192 kbps, 48 kHz / 24비트 · ✅ AAC · ✅ SBC | 이어폰이 96 kHz 모드를 알리지 않음 | 3.0.5-beta.11 | [#700](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/700) |
+| Samsung Galaxy Buds 4 Pro | 내장 RTL8852BU | ✅ SSC 584 kbps, 96 kHz / 24비트 | SSC 설정에서 96 kHz를 선택하세요. ABR 끔 | 3.1.9 | [#1316](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/1316) |
 | EarFun Air Pro 4+ | RTL8761B (0BDA:A729) | ✅ LDAC · ✅ AAC · ✅ SBC · ✅ SBC XQ · ✅ aptX · ✅ aptX Adaptive | | 2.0.2-beta.1, 2.0.2-beta.6 | [#86](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/86) |
 | EarFun Air Pro 4 | 내장 RTL8922A (0BDA:D922) | ✅ LC3 LL(192/248 kbps @ 48 kHz 스테레오 + LC3 16 kHz 마이크) · ✅ LC3 · ✅ LDAC · ✅ AAC · ✅ aptX · ✅ aptX Adaptive · ✅ aptX Adaptive LL · ✅ SBC · ✅ SBC XQ | 마이크가 켜져 있으면 LC3 LL은 48 kHz로 재생하고 16 kHz로 녹음함 | 3.0.5-beta.13 | [#686](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/686), [#730](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/730), [#731](https://github.com/SeiyaFunaokaJP/BlueCaster/pull/731) |
 | Grado GW100x | "MA530" | ✅ aptX | aptX Adaptive는 아직 시험하지 않음 | 1.0.9 | [#9](https://github.com/SeiyaFunaokaJP/BlueCaster/issues/9) |
